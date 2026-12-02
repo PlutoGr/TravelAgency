@@ -60,7 +60,7 @@ export default function ManagerCardFace({
   const chips = (tags ?? []).filter((tag) => tag.trim());
 
   return (
-    <article className="overflow-hidden rounded-[28px] border border-sand bg-warm-white text-dark shadow-card">
+    <article className="overflow-hidden rounded-[28px] bg-warm-white text-dark shadow-card">
       <CardFaceBanner compact={compact} />
       <div className={compact ? 'relative z-10 px-5 pb-6' : 'relative z-10 px-5 pb-6 sm:px-7'}>
         <div className="-mt-[46px] mb-3 w-fit rounded-full ring-4 ring-warm-white">

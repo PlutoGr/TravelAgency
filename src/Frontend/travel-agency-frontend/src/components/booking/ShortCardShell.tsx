@@ -111,7 +111,7 @@ export function ShortCardLoading() {
     <div
       role="status"
       aria-label="Загрузка"
-      className="overflow-hidden rounded-[28px] border border-sand bg-warm-white shadow-card"
+      className="overflow-hidden rounded-[28px] bg-warm-white shadow-card"
     >
       <CardFaceBanner compact />
       <div className="px-5 pb-6">
@@ -125,7 +125,7 @@ export function ShortCardLoading() {
 
 export function ShortCardError({ message }: { message: string }) {
   return (
-    <div className="overflow-hidden rounded-[28px] border border-sand bg-warm-white text-center shadow-card">
+    <div className="overflow-hidden rounded-[28px] bg-warm-white text-center shadow-card">
       <CardFaceBanner compact />
       <p role="alert" className="px-5 py-8 font-heading text-base font-semibold text-dark">
         {message}
