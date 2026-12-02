@@ -23,13 +23,16 @@ export default function ShortCardShell({ title, dialogLabel, onClose, children }
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose();
     }
     document.addEventListener('keydown', onKey);
-    dialogRef.current?.focus();
     return () => {
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKey);

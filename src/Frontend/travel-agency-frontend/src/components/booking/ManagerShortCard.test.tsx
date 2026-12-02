@@ -122,4 +122,21 @@ describe('ManagerShortCard', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/dashboard/bookings/booking-1');
     expect(screen.getByTestId('location').textContent).not.toContain('manager-1');
   });
+
+  it('смена onClose не забирает фокус с кнопки закрытия', async () => {
+    const loadCard = async () => fullCard;
+    const view = render(
+      <MemoryRouter>
+        <ManagerShortCard userId="manager-1" onClose={() => undefined} loadCard={loadCard} />
+      </MemoryRouter>,
+    );
+    const close = await screen.findByRole('button', { name: 'Закрыть' });
+    close.focus();
+    view.rerender(
+      <MemoryRouter>
+        <ManagerShortCard userId="manager-1" onClose={() => undefined} loadCard={loadCard} />
+      </MemoryRouter>,
+    );
+    expect(document.activeElement).toBe(close);
+  });
 });

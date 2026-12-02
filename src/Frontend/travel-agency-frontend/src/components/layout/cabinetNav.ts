@@ -54,6 +54,14 @@ export function cabinetKind(pathname: string): CabinetKind {
   return 'client';
 }
 
+/** Заголовок левой колонки текущего кабинета. */
+export function cabinetTitle(pathname: string): string {
+  const kind = cabinetKind(pathname);
+  if (kind === 'admin') return 'Администрирование';
+  if (kind === 'manager') return 'Панель менеджера';
+  return 'Личный кабинет';
+}
+
 /** Пункты текущего кабинета: те же названия и адреса, что в левой колонке. */
 export function headerCabinetItems(pathname: string, role: string | null | undefined): SidebarItem[] {
   const kind = cabinetKind(pathname);

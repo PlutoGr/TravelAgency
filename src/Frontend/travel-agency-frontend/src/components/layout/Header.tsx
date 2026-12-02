@@ -9,7 +9,7 @@ import { useUIStore } from '@/store/uiStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { usePublicSiteSettings } from '@/store/siteSettingsStore';
 import { Button, Avatar } from '@/components/ui';
-import { headerCabinetItems, headerExtraItems } from './cabinetNav';
+import { headerCabinetItems, headerExtraItems, cabinetTitle } from './cabinetNav';
 
 const NAV_LINKS = [
   { label: 'Туры', href: '/tours' },
@@ -287,7 +287,10 @@ export default function Header() {
                       <p className="text-sm text-warm-gray">{user.email}</p>
                     </div>
                   </div>
-                  <div role="group" aria-label="Меню кабинета" className="flex flex-col gap-2">
+                  <div role="group" aria-labelledby="cabinet-menu-title" className="flex flex-col gap-2">
+                    <p id="cabinet-menu-title" className="px-4 font-heading text-sm font-semibold text-dark/70">
+                      {cabinetTitle(pathname)}
+                    </p>
                     {cabinetItems.map((item) => (
                       <button
                         key={item.path}
