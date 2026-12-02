@@ -24,7 +24,7 @@ export default function ClientCardFace({
   return (
     <article className="overflow-hidden rounded-[28px] border border-sand bg-warm-white text-dark shadow-card">
       <CardFaceBanner compact />
-      <div className="relative z-10 px-5 pb-5">
+      <div className="relative z-10 px-5 pb-6">
         <div className="-mt-[46px] mb-3 w-fit rounded-full ring-4 ring-warm-white">
           <Avatar src={avatarUrl} name={displayName} size="xl" />
         </div>

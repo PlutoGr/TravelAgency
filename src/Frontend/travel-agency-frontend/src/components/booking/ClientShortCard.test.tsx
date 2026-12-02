@@ -54,6 +54,7 @@ describe('ClientShortCard', () => {
     renderCard(loadCard);
 
     const dialog = await screen.findByRole('dialog', { name: 'Карточка клиента' });
+    expect(within(dialog).queryByRole('heading', { name: 'Карточка клиента' })).not.toBeInTheDocument();
     expect(dialog).not.toHaveTextContent('anna@example.com');
     expect(dialog).not.toHaveTextContent('просит вылет после 15 мая');
     expect(within(dialog).getByRole('img', { name: 'Анна Соколова' })).toHaveAttribute(

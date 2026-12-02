@@ -36,7 +36,7 @@ Do not add a second button, card, field or avatar.
 - Header and sidebar are shared chrome. Change them when the task names them, or when the touched screen collides with them (content under the fixed header). Do not restyle them otherwise.
 
 ## Short cards
-`ClientShortCard` and `ManagerShortCard` share `ShortCardShell`. From `md` (768px) it is a right panel sized to its content. Below `md` it is a bottom sheet. The shell is glass (`bg-white/45 backdrop-blur-2xl`): the title and close sit on the glass, the card face is solid warm white. Both faces use the firefly night-forest header (`/profile/card-header-fireflies.jpg`). Profile pages do not use this shell.
+`ClientShortCard` and `ManagerShortCard` share `ShortCardShell`. On every width it is one centered modal: a full-page backdrop and, on it, only the card. The backdrop is a light tint of `dark` plus a modest `backdrop-filter: blur(8px)` (class `short-card-backdrop`). When blur is unavailable, only the solid tint remains. There is no outer title strip and no glass around the card. The close control (`CloseButton` variant `onPhoto`) sits inside the card, top-right on the firefly header. The card face is warm white with radius 28px and the firefly night-forest header (`/profile/card-header-fireflies.jpg`). A short card has `max-w-[440px]`, margins, a max-height and scroll inside. Profile pages do not use this shell, this backdrop or glass.
 
 ## Empty, loading, error
 - There is no shared empty component. The repeated empty block is centered, about `min-h-[40vh]`: a round `bg-sand` icon well, a `font-heading` title, `text-sm text-warm-gray`, one action.
@@ -46,4 +46,4 @@ Do not add a second button, card, field or avatar.
 - Toasts are `react-hot-toast`. Modal overlay is blur, except the profile dialog, which uses a solid overlay.
 
 ## Mobile
-Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Short cards switch at the same `md`: right panel from 768px, bottom sheet below it. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
+Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Short cards do not switch: the same centered modal on desktop and on a phone, with margins and scroll inside the card. No right panel and no bottom sheet. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.

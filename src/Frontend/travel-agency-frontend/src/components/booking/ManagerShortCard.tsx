@@ -44,7 +44,7 @@ export default function ManagerShortCard({ userId, onClose, loadCard }: ManagerS
   }, [userId, loadCard]);
 
   return (
-    <ShortCardShell title="Ваш менеджер" dialogLabel="Карточка менеджера" onClose={onClose}>
+    <ShortCardShell dialogLabel="Карточка менеджера" onClose={onClose}>
       {phase === 'loading' && <ShortCardLoading />}
       {phase === 'error' && <ShortCardError message={CARD_ERROR} />}
       {phase === 'ready' && card && (
