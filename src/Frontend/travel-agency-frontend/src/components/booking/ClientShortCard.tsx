@@ -44,7 +44,7 @@ export default function ClientShortCard({ clientId, onClose, loadCard }: ClientS
   }, [clientId, loadCard]);
 
   return (
-    <ShortCardShell title="Карточка клиента" dialogLabel="Карточка клиента" onClose={onClose}>
+    <ShortCardShell dialogLabel="Карточка клиента" onClose={onClose}>
       {phase === 'loading' && <ShortCardLoading />}
       {phase === 'error' && <ShortCardError message={CARD_ERROR} />}
       {phase === 'ready' && card && (

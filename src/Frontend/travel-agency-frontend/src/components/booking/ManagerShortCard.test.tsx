@@ -52,6 +52,8 @@ describe('ManagerShortCard', () => {
         expect(document.body.innerHTML).not.toMatch(/minio|amazonaws|blob\.core/i);
       }
       expect(await screen.findByTestId('manager-card-name')).toHaveTextContent('Марина Иванова');
+      expect(screen.queryByRole('heading', { name: 'Ваш менеджер' })).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Карточка менеджера' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'О себе' })).not.toBeInTheDocument();
       expect(screen.queryByText(/В туризме/)).not.toBeInTheDocument();
       expect(screen.queryByText(/Языки/)).not.toBeInTheDocument();

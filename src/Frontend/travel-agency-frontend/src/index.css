@@ -68,3 +68,16 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-terracotta);
 }
+
+/* Короткая карточка: лёгкая заливка всегда. Размытие только если браузер его умеет. */
+.short-card-backdrop {
+  background-color: rgb(26 26 46 / 0.5);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .short-card-backdrop {
+    background-color: rgb(26 26 46 / 0.28);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+}

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import clsx from "clsx";
 
 type CloseButtonProps = Omit<ComponentPropsWithoutRef<"button">, "children"> & {
-  variant?: "default" | "overlay";
+  variant?: "default" | "overlay" | "onPhoto";
   floating?: boolean;
   iconSize?: number;
 };
@@ -11,6 +11,8 @@ type CloseButtonProps = Omit<ComponentPropsWithoutRef<"button">, "children"> & {
 const variantClass = {
   default: "h-8 w-8 text-warm-gray hover:bg-sand hover:text-dark",
   overlay: "h-11 w-11 bg-white/10 text-white hover:bg-white/20",
+  /** Светлый кружок на тёмной шапке карточки и на светлом поле ошибки. */
+  onPhoto: "h-11 w-11 bg-white/92 text-dark shadow-card ring-1 ring-dark/10 hover:bg-white",
 } as const;
 
 export default function CloseButton({
