@@ -1,29 +1,15 @@
-import { LayoutDashboard, Briefcase, Map, Settings, Users } from 'lucide-react';
 import { hasAtLeastRole } from '@/domain/roles';
 import { useAuthStore } from '@/store/authStore';
 import Header from './Header';
 import Sidebar from './Sidebar';
-import type { SidebarItem } from './Sidebar';
+import { ADMIN_SECTION_NAV, MANAGER_CABINET_NAV } from './cabinetNav';
 import RoutedOutlet from './RoutedOutlet';
-
-const SIDEBAR_ITEMS: SidebarItem[] = [
-  { icon: LayoutDashboard, label: 'Дашборд', path: '/manager' },
-  { icon: Briefcase, label: 'Бронирования', path: '/manager/bookings' },
-  { icon: Map, label: 'Туры', path: '/manager/tours' },
-  { icon: Users, label: 'Клиенты', path: '/manager/clients' },
-];
-
-const ADMIN_SECTION_ITEM: SidebarItem = {
-  icon: Settings,
-  label: 'Администрирование',
-  path: '/admin',
-};
 
 export default function ManagerLayout() {
   const role = useAuthStore((s) => s.user?.role);
   const items = hasAtLeastRole(role, 'admin')
-    ? [...SIDEBAR_ITEMS, ADMIN_SECTION_ITEM]
-    : SIDEBAR_ITEMS;
+    ? [...MANAGER_CABINET_NAV, ADMIN_SECTION_NAV]
+    : MANAGER_CABINET_NAV;
 
   return (
     <div className="flex min-h-screen flex-col">

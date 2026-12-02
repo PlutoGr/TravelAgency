@@ -1,17 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Heart,
-  Menu,
-  X,
-  User,
-  LogOut,
-  LayoutDashboard,
-  ChevronDown,
-  Settings,
-} from 'lucide-react';
-import { hasAtLeastRole } from '@/domain/roles';
+import { Heart, Menu, X, LogOut, ChevronDown, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { isE164Phone } from '@/domain/siteSettings';
 import { useAuthStore } from '@/store/authStore';
@@ -19,6 +9,7 @@ import { useUIStore } from '@/store/uiStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { usePublicSiteSettings } from '@/store/siteSettingsStore';
 import { Button, Avatar } from '@/components/ui';
+import { headerCabinetItems, headerExtraItems, cabinetTitle } from './cabinetNav';
 
 const NAV_LINKS = [
   { label: 'Туры', href: '/tours' },
@@ -33,10 +24,11 @@ export default function Header() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const { user, isAuthenticated, logout } = useAuthStore();
-  const showManagerPanel = hasAtLeastRole(user?.role, 'manager');
-  const showAdminSection = hasAtLeastRole(user?.role, 'admin');
+  const cabinetItems = headerCabinetItems(pathname, user?.role);
+  const extraItems = headerExtraItems(pathname, user?.role);
   const { isMobileMenuOpen, toggleMobileMenu, closeMobileMenu, openAuthModal } =
     useUIStore();
   const favoriteCount = useFavoritesStore((s) => s.count);
@@ -70,6 +62,12 @@ export default function Header() {
     logout();
     setDropdownOpen(false);
     navigate('/');
+  }
+
+  function openCabinetPath(path: string) {
+    navigate(path);
+    setDropdownOpen(false);
+    closeMobileMenu();
   }
 
   const fullName = user ? `${user.firstName} ${user.lastName}` : '';
@@ -169,6 +167,8 @@ export default function Header() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 8 }}
                     transition={{ duration: 0.15 }}
+                    role="group"
+                    aria-label="Меню кабинета"
                     className="absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border border-sand bg-white py-2 shadow-card"
                   >
                     <div className="border-b border-sand px-4 pb-2 pt-1">
@@ -181,50 +181,14 @@ export default function Header() {
                     </div>
 
                     <div className="py-1">
-                      <DropdownLink
-                        icon={LayoutDashboard}
-                        label="Личный кабинет"
-                        onClick={() => {
-                          navigate('/dashboard');
-                          setDropdownOpen(false);
-                        }}
-                      />
-                      <DropdownLink
-                        icon={Heart}
-                        label="Мои бронирования"
-                        onClick={() => {
-                          navigate('/dashboard/bookings');
-                          setDropdownOpen(false);
-                        }}
-                      />
-                      <DropdownLink
-                        icon={User}
-                        label="Профиль"
-                        onClick={() => {
-                          navigate('/dashboard/profile');
-                          setDropdownOpen(false);
-                        }}
-                      />
-                      {showManagerPanel && (
+                      {[...cabinetItems, ...extraItems].map((item) => (
                         <DropdownLink
-                          icon={LayoutDashboard}
-                          label="Панель менеджера"
-                          onClick={() => {
-                            navigate('/manager');
-                            setDropdownOpen(false);
-                          }}
+                          key={item.path}
+                          icon={item.icon}
+                          label={item.label}
+                          onClick={() => openCabinetPath(item.path)}
                         />
-                      )}
-                      {showAdminSection && (
-                        <DropdownLink
-                          icon={Settings}
-                          label="Администрирование"
-                          onClick={() => {
-                            navigate('/admin');
-                            setDropdownOpen(false);
-                          }}
-                        />
-                      )}
+                      ))}
                     </div>
 
                     <div className="border-t border-sand pt-1">
@@ -323,55 +287,38 @@ export default function Header() {
                       <p className="text-sm text-warm-gray">{user.email}</p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      navigate('/dashboard');
-                      closeMobileMenu();
-                    }}
-                    className="cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-dark transition-colors hover:bg-sand"
-                  >
-                    Личный кабинет
-                  </button>
-                  <button
-                    onClick={() => {
-                      navigate('/dashboard/bookings');
-                      closeMobileMenu();
-                    }}
-                    className="cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-dark transition-colors hover:bg-sand"
-                  >
-                    Мои бронирования
-                  </button>
-                  {showManagerPanel && (
+                  <div role="group" aria-labelledby="cabinet-menu-title" className="flex flex-col gap-2">
+                    <p id="cabinet-menu-title" className="px-4 font-heading text-sm font-semibold text-dark/70">
+                      {cabinetTitle(pathname)}
+                    </p>
+                    {cabinetItems.map((item) => (
+                      <button
+                        key={item.path}
+                        onClick={() => openCabinetPath(item.path)}
+                        className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-dark transition-colors hover:bg-sand"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                    {extraItems.map((item) => (
+                      <button
+                        key={item.path}
+                        onClick={() => openCabinetPath(item.path)}
+                        className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-primary transition-colors hover:bg-sand"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
                     <button
                       onClick={() => {
-                        navigate('/manager');
+                        handleLogout();
                         closeMobileMenu();
                       }}
-                      className="cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-primary transition-colors hover:bg-sand"
+                      className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-red-500 transition-colors hover:bg-red-50"
                     >
-                      Панель менеджера
+                      Выход
                     </button>
-                  )}
-                  {showAdminSection && (
-                    <button
-                      onClick={() => {
-                        navigate('/admin');
-                        closeMobileMenu();
-                      }}
-                      className="cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-primary transition-colors hover:bg-sand"
-                    >
-                      Администрирование
-                    </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      handleLogout();
-                      closeMobileMenu();
-                    }}
-                    className="cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-red-500 transition-colors hover:bg-red-50"
-                  >
-                    Выход
-                  </button>
+                  </div>
                 </>
               ) : (
                 <Button
@@ -398,7 +345,7 @@ function DropdownLink({
   onClick,
   danger = false,
 }: {
-  icon: typeof User;
+  icon: LucideIcon;
   label: string;
   onClick: () => void;
   danger?: boolean;
