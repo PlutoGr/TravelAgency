@@ -10,10 +10,10 @@ Narrow helpers only, when the orchestrator asks:
 You are not the default author of either piece.
 
 ## Read first
-The launch's links: the `Epic-` page («Исходные пожелания», «Ожидания» or a legacy «Бизнес и сценарии»), the `Feature-` page when the task is a feature, the `Doc-` pages named in the launch, the page template. Do not read the whole rule set.
+The launch's links: the `Epic-` page («Исходные пожелания», «Ожидания» or a legacy «Бизнес и сценарии»), the `Feature-` page when the task is a feature, the `Doc-` pages named in the launch, the page template. A mock scaffold also reads [screen mock](../lifecycle/03-epic-business-analysis.md#screen-mock) and [frontend style](frontend-style.md). Do not read the whole rule set.
 
 ## Bar
-- Epic helper: notes or a mock the orchestrator can put in front of the owner. No six-block essay, no field catalog, no services.
+- Epic helper: notes or a mock the orchestrator can put in front of the owner. A mock scaffold is a copy of the current screen; only the in-scope parts change in that same file; out of scope stays as on the site ([screen mock](../lifecycle/03-epic-business-analysis.md#screen-mock)). No six-block essay, no field catalog, no services.
 - Feature helper: a short addition to the thin TZ. Do not restate the epic as a second business analysis. Do not open a column. A proposed screen says how it is used, not which font it wears.
 - Open questions as «Решения» rows with «Выбрано» empty. No status line.
 - A real defect or risk outside the ask goes in the report under Smells. Do not hunt for smells.

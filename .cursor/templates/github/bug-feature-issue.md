@@ -24,3 +24,4 @@ Title: `исправление(<сервис>): <что исправляется
 - Эпик: #NN
 - Страница: [Feature-<Name>](https://github.com/PlutoGr/TravelAgency/wiki/Feature-<Name>)
 ```
+For `Вид: фронт`, the criteria are the change list plus the eye check in [Приёмка](../../lifecycle/11-deploy-and-acceptance.md). A check that the screens merely open is not acceptance.

@@ -3,7 +3,7 @@
 
 | Section | Filled when | Bar |
 |---|---|---|
-| «Бизнес и сценарии» | split, or [take](../../lifecycle/README.md#take) when the feature was opened outside a split | the thin TZ: what changes and why it meets the epic «Ожидания» ([split](../../lifecycle/05-epic-split.md)) |
+| «Бизнес и сценарии» | split, or [take](../../lifecycle/README.md#take) when the feature was opened outside a split | the thin TZ: what changes and why it meets the epic «Ожидания». For `фронт`, a list of changes, each with a short description and a link to its screen in the «Эталон» ([split](../../lifecycle/05-epic-split.md)) |
 | «Решения» | whenever a question is open | [decisions log](decisions-log.md) |
 | «Тест-кейсы» | Тест-кейсы when Крупная and `Тесты: сначала сценарии`; otherwise at take (a policy line, or a short scenario list for Малая with that policy) | [Тест-кейсы](../../lifecycle/08-test-cases.md) |
 
