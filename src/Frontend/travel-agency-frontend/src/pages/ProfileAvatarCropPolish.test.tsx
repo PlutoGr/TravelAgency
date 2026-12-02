@@ -119,6 +119,52 @@ function previewOf(node: HTMLElement = dialog()) {
   return preview;
 }
 
+const DARK_RING = /^(?:#1a1a2e|rgb\(26, 26, 46\))$/i;
+
+function boxShadowLayers(style: string): string[][] {
+  const declared = /(?:^|;)\s*box-shadow:\s*([^;]*)/i.exec(style)?.[1];
+  if (!declared) return [];
+  const layers: string[][] = [];
+  let tokens: string[] = [];
+  let rest = declared.trim();
+  while (rest) {
+    if (rest.startsWith(',')) {
+      layers.push(tokens);
+      tokens = [];
+      rest = rest.slice(1).trimStart();
+      continue;
+    }
+    const color = /^(?:rgba?\([^)]*\)|#[0-9A-Fa-f]+)/.exec(rest);
+    const length = /^-?(?:\d+\.\d+|\d+|\.\d+)(?:px|em|rem|%)?/.exec(rest);
+    const match = color ?? length;
+    if (!match) return [];
+    tokens.push(match[0]);
+    rest = rest.slice(match[0].length).trimStart();
+  }
+  if (tokens.length > 0) layers.push(tokens);
+  return layers;
+}
+
+function isZeroLength(token: string) {
+  return token === '0' || token === '0px';
+}
+
+// Кольцо 1px цвета #1A1A2E: jsdom 30 пишет цвет после длин, jsdom 31 — перед ними.
+function expectOnePixelDarkRing(style: string) {
+  const ring = boxShadowLayers(style).find((tokens) => {
+    const colorFirst = DARK_RING.test(tokens[0] ?? '');
+    const colorLast = DARK_RING.test(tokens[tokens.length - 1] ?? '');
+    if (colorFirst === colorLast) return false;
+    const lengths = colorFirst ? tokens.slice(1) : tokens.slice(0, -1);
+    const hardEdge =
+      (lengths.length === 1 && lengths[0] === '1px') ||
+      (lengths.length === 4 && lengths.slice(0, 3).every(isZeroLength) && lengths[3] === '1px');
+    return hardEdge;
+  });
+  expect(ring, style).toBeTruthy();
+  expect(style).toContain('rgba(20, 16, 12, 0.45)');
+}
+
 function spin(target: Element, init: WheelEventInit = {}) {
   const event = new WheelEvent('wheel', {
     bubbles: true,
@@ -213,8 +259,7 @@ describe('Avatar crop polish', () => {
       expect(ring).toBeInstanceOf(HTMLElement);
       expect(ring?.className).toContain('border-2');
       const ringStyle = ring?.getAttribute('style') ?? '';
-      expect(ringStyle).toMatch(/1px (?:#1A1A2E|rgb\(26, 26, 46\))/);
-      expect(ringStyle).toContain('rgba(20, 16, 12, 0.45)');
+      expectOnePixelDarkRing(ringStyle);
       expect(ringStyle).toContain('calc(100% - 32px)');
       expect(preview.querySelectorAll('[style*="9999px"]')).toHaveLength(1);
 
