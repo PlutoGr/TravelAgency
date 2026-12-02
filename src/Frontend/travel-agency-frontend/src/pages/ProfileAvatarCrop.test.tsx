@@ -296,22 +296,29 @@ describe('Profile avatar crop', () => {
     const file = jpegFile();
 
     const closers = [
-      () => fireEvent.click(screen.getByRole('button', { name: 'Отмена' })),
-      () => fireEvent.click(screen.getByRole('button', { name: 'Закрыть' })),
-      () => {
-        const dialog = screen.getByRole('dialog', { name: 'Обрезка фото' });
+      (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' })),
+      (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })),
+      (dialog: HTMLElement) => {
         const backdrop = dialog.parentElement?.querySelector('[data-overlay]');
         if (!(backdrop instanceof HTMLElement)) throw new Error('backdrop missing');
         fireEvent.click(backdrop);
       },
-      () => fireEvent.keyDown(document, { key: 'Escape' }),
+      (dialog: HTMLElement) => {
+        if (!dialog.isConnected) throw new Error('dialog missing');
+        fireEvent.keyDown(document, { key: 'Escape' });
+      },
     ];
 
     for (const close of closers) {
-      await openCrop(file);
+      const dialog = await openCrop(file);
       expect(screen.getByTestId('location').textContent).toBe('/dashboard/profile');
-      close();
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Обрезка фото' })).not.toBeInTheDocument());
+      expect(within(dialog).getByRole('button', { name: 'Отмена' })).toBeEnabled();
+      close(dialog);
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: 'Обрезка фото' })).not.toBeInTheDocument();
+        expect(document.body.style.overflow).toBe('');
+      });
       expect(uploadAvatar).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByRole('img', { name: 'Анна Смирнова' })).toHaveAttribute('src', MEDIA);
