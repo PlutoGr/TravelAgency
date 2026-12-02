@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import type { ManagerPublicCard, ManagerTripPhoto } from '@/api/managerCard';
@@ -113,6 +113,45 @@ describe('фото из поездок', () => {
     expect(await screen.findByText('0 из 6')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Фото из поездки 1' })).not.toBeInTheDocument();
     view.unmount();
+  });
+
+  it('ошибка типа или размера показывает русский текст из errors', async () => {
+    renderPage(
+      <WorkspaceHarness
+        onAdd={async () => {
+          throw {
+            response: {
+              data: {
+                detail: 'One or more validation errors occurred.',
+                errors: { file: ['Файл больше 5 МБ.'] },
+              },
+            },
+          };
+        }}
+      />,
+    );
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['a'], 'big.jpg', { type: 'image/jpeg' })] } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Файл больше 5 МБ.');
+    expect(screen.queryByText(/One or more validation errors/)).not.toBeInTheDocument();
+  });
+
+  it('ошибка удаления видна после закрытия окна и не говорит о загрузке', async () => {
+    renderPage(
+      <DeleteHarness
+        onDelete={async () => {
+          throw { response: { data: { detail: 'One or more validation errors occurred.' } } };
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить фото 1' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Удалить фото?' })).getByRole('button', { name: 'Удалить' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось удалить фото. Попробуйте ещё раз.');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Удалить фото?' })).not.toBeInTheDocument());
+    expect(screen.getByRole('img', { name: 'Фото из поездки 1' })).toBeInTheDocument();
   });
 
   it('ТК-17 шесть снимков без слота добавления', () => {

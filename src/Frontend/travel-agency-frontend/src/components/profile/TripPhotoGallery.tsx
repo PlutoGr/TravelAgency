@@ -14,13 +14,36 @@ type TripPhotoGalleryProps = {
   };
 };
 
-function problemText(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'response' in error) {
-    const data = (error as { response?: { data?: { detail?: unknown } } }).response?.data;
-    if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim();
+const UPLOAD_FAILED = 'Не удалось загрузить фото. Попробуйте ещё раз.';
+const DELETE_FAILED = 'Не удалось удалить фото. Попробуйте ещё раз.';
+const VALIDATION_BOILERPLATE = 'One or more validation errors occurred.';
+
+function texts(value: unknown): string[] {
+  if (typeof value === 'string' && value.trim()) return [value.trim()];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []));
+}
+
+function problemText(error: unknown, fallback: string): string {
+  const data =
+    typeof error === 'object' && error !== null && 'response' in error
+      ? (error as { response?: { data?: unknown } }).response?.data
+      : undefined;
+  if (typeof data === 'object' && data !== null && 'errors' in data) {
+    const errors = (data as { errors?: unknown }).errors;
+    if (typeof errors === 'object' && errors !== null && !Array.isArray(errors)) {
+      for (const value of Object.values(errors)) {
+        const text = texts(value)[0];
+        if (text) return text;
+      }
+    }
   }
-  if (error instanceof Error && error.message.trim()) return error.message.trim();
-  return 'Не удалось загрузить фото. Попробуйте ещё раз.';
+  if (typeof data === 'object' && data !== null && 'detail' in data) {
+    const detail = texts((data as { detail?: unknown }).detail)[0];
+    if (detail && detail !== VALIDATION_BOILERPLATE) return detail;
+  }
+  if (error instanceof Error && error.message.trim() && !('response' in error)) return error.message.trim();
+  return fallback;
 }
 
 function photoName(index: number): string {
@@ -74,7 +97,7 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
     try {
       await manage.onAdd(file);
     } catch (err) {
-      setError(problemText(err));
+      setError(problemText(err, UPLOAD_FAILED));
     } finally {
       setBusy(false);
     }
@@ -88,7 +111,8 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
       await manage.onDelete(pendingId);
       setPendingId(null);
     } catch (err) {
-      setError(problemText(err));
+      setPendingId(null);
+      setError(problemText(err, DELETE_FAILED));
     } finally {
       setBusy(false);
     }
