@@ -23,6 +23,14 @@ namespace TravelAgency.Catalog.IntegrationTests.Seeding;
 /// </summary>
 public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
 {
+    /// <summary>
+    /// День внутри окна старых предложений (2026-09-01 … 2026-12-01), не календарное «сейчас».
+    /// </summary>
+    private static readonly TimeProvider Clock =
+        new FixedClock(new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero));
+
+    private static DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
         .WithDatabase("catalog_legacy_seed")
         .WithUsername("postgres")
@@ -61,9 +69,9 @@ public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
             await IdentityDataSeeder.SeedAsync(identity, hasher, password, NullLogger.Instance, CancellationToken.None);
 
         await using (var catalog = new CatalogDbContext(catalogOptions))
-            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None);
+            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None, Clock);
         await using (var catalog = new CatalogDbContext(catalogOptions))
-            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None);
+            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None, Clock);
 
         await using var usersDb = new IdentityDbContext(identityOptions);
         var users = await usersDb.Users.AsNoTracking().ToListAsync();
@@ -111,7 +119,7 @@ public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
             tour.Status.Should().Be(TourStatus.Published);
             tour.OwnerId.Should().Be(DemoSeedIds.ManagerId);
             tour.Images.Should().HaveCount(DemoSeedIds.PhotosPerTour);
-            tour.GetMissingPublishRequirements(DateTime.UtcNow).Should().BeEmpty();
+            tour.GetMissingPublishRequirements(Now).Should().BeEmpty();
             tour.Offers.Select(o => o.Id).Should().Contain(legacy.Offers.Where(o => o.TourId == snapshot.Id).Select(o => o.Id));
         }
     }
@@ -159,7 +167,7 @@ public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
         }
 
         await using (var catalog = new CatalogDbContext(options))
-            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None);
+            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None, Clock);
 
         await using (var catalog = new CatalogDbContext(options))
         {
@@ -191,7 +199,7 @@ public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
         }
 
         await using (var catalog = new CatalogDbContext(options))
-            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None);
+            await CatalogDataSeeder.SeedAsync(catalog, NullLogger.Instance, CancellationToken.None, Clock);
 
         await using (var catalog = new CatalogDbContext(options))
         {
@@ -339,6 +347,11 @@ public sealed class LegacyDemoSeedPostgresTests : IAsyncLifetime
 
     private static DateTime Utc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
 
     private sealed record OfferSnapshot(
         Guid Id,

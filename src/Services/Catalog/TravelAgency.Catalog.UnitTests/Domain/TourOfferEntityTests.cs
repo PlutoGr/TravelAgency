@@ -5,8 +5,8 @@ namespace TravelAgency.Catalog.UnitTests.Domain;
 
 public class TourOfferEntityTests
 {
-    private static readonly DateTime ValidFrom = DateTime.UtcNow.AddDays(1);
-    private static readonly DateTime ValidTo = DateTime.UtcNow.AddDays(8);
+    private static readonly DateTime ValidFrom = new(2026, 10, 9, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime ValidTo = new(2026, 10, 16, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     public void Create_WithValidData_ReturnsTourOffer()
@@ -51,8 +51,8 @@ public class TourOfferEntityTests
     [Fact]
     public void Create_WithValidFromAfterValidTo_ThrowsCatalogDomainException()
     {
-        var from = DateTime.UtcNow.AddDays(10);
-        var to = DateTime.UtcNow.AddDays(5);
+        var from = new DateTime(2026, 10, 18, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 10, 13, 0, 0, 0, DateTimeKind.Utc);
 
         var act = () => TourOffer.Create(Guid.NewGuid(), from, to, 500m, "USD", 10);
 

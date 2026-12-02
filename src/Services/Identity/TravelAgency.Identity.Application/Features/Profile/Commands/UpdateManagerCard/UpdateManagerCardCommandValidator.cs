@@ -6,7 +6,7 @@ namespace TravelAgency.Identity.Application.Features.Profile.Commands.UpdateMana
 
 public sealed class UpdateManagerCardCommandValidator : AbstractValidator<UpdateManagerCardCommand>
 {
-    public UpdateManagerCardCommandValidator()
+    public UpdateManagerCardCommandValidator(TimeProvider clock)
     {
         RuleFor(x => x.Request.Position)
             .Must(value => ManagerCardText.NormalizeOptional(value) is not { Length: > User.MaxPositionLength })
@@ -14,7 +14,7 @@ public sealed class UpdateManagerCardCommandValidator : AbstractValidator<Update
             .OverridePropertyName("position");
 
         RuleFor(x => x.Request.TourismSince)
-            .Must(year => year is null || (year >= User.MinTourismSinceYear && year <= DateTime.UtcNow.Year))
+            .Must(year => year is null || (year >= User.MinTourismSinceYear && year <= clock.GetUtcNow().Year))
             .WithMessage("Укажите год с 1980 по текущий.")
             .OverridePropertyName("tourismSince");
 

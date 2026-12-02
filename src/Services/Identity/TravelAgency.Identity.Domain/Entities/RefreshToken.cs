@@ -39,7 +39,7 @@ public class RefreshToken
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
     }
 
-    public static RefreshToken Create(Guid userId, string token, DateTime expiresAt)
+    public static RefreshToken Create(Guid userId, string token, DateTime expiresAt, TimeProvider? clock = null)
     {
         return new RefreshToken
         {
@@ -47,16 +47,16 @@ public class RefreshToken
             UserId = userId,
             Token = Hash(token),
             ExpiresAt = expiresAt,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime
         };
     }
 
-    public void Revoke(string? replacedByToken = null)
+    public void Revoke(string? replacedByToken = null, TimeProvider? clock = null)
     {
         if (IsRevoked)
             throw new IdentityDomainException("Refresh token has already been revoked.");
 
-        RevokedAt = DateTime.UtcNow;
+        RevokedAt = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         ReplacedByToken = replacedByToken is null ? null : Hash(replacedByToken);
     }
 }
