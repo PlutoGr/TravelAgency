@@ -20,4 +20,9 @@ public interface IImageProcessingService
     /// Center-crops to a square, resizes to <paramref name="sidePixels"/>, strips EXIF/IPTC/XMP, saves as JPEG.
     /// </summary>
     Task<ResizedImage> CreateSquareAvatarAsync(Stream source, int sidePixels, CancellationToken ct = default);
+
+    /// <summary>
+    /// Applies EXIF orientation, then saves the same pixels without EXIF, IPTC or XMP (including GPS).
+    /// </summary>
+    Task<ResizedImage> CopyWithoutMetadataAsync(Stream source, CancellationToken ct = default);
 }

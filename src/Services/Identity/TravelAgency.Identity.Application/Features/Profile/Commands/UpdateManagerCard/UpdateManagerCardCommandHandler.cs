@@ -11,6 +11,7 @@ namespace TravelAgency.Identity.Application.Features.Profile.Commands.UpdateMana
 public sealed class UpdateManagerCardCommandHandler(
     ICurrentUserService currentUserService,
     IUserRepository userRepository,
+    IManagerTripPhotoStore photos,
     IUnitOfWork unitOfWork) : IRequestHandler<UpdateManagerCardCommand, ManagerPublicCardDto>
 {
     public async Task<ManagerPublicCardDto> Handle(UpdateManagerCardCommand command, CancellationToken cancellationToken)
@@ -32,6 +33,7 @@ public sealed class UpdateManagerCardCommandHandler(
             now);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ProfileMapper.ToPublicCard(user);
+        var stored = await photos.ListAsync(user.Id, cancellationToken);
+        return ProfileMapper.ToPublicCard(user, stored);
     }
 }

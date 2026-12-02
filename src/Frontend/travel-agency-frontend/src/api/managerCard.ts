@@ -9,6 +9,13 @@ export type ManagerPublicCard = {
   tourismSince?: number | null;
   about?: string | null;
   tags?: string[];
+  photos?: ManagerTripPhoto[];
+};
+
+export type ManagerTripPhoto = {
+  id: string;
+  url: string;
+  fullUrl: string;
 };
 
 export type ManagerCardWrite = {
@@ -26,6 +33,7 @@ type ManagerPublicCardDto = {
   tourismSince?: unknown;
   about?: unknown;
   tags?: unknown;
+  photos?: unknown;
 };
 
 function readText(value: unknown): string | null {
@@ -48,7 +56,24 @@ export function mapManagerCard(data: ManagerPublicCardDto): ManagerPublicCard {
     tourismSince,
     about: typeof data.about === 'string' && data.about.trim() ? data.about : null,
     tags,
+    photos: mapPhotos(data.photos),
   };
+}
+
+function mapPhotos(value: unknown): ManagerTripPhoto[] {
+  if (!Array.isArray(value)) return [];
+  const photos: ManagerTripPhoto[] = [];
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) continue;
+    const row = item as { id?: unknown; url?: unknown; fullUrl?: unknown };
+    if (typeof row.id !== 'string' || typeof row.url !== 'string' || !row.id || !row.url) continue;
+    photos.push({
+      id: row.id,
+      url: row.url,
+      fullUrl: typeof row.fullUrl === 'string' && row.fullUrl ? row.fullUrl : row.url,
+    });
+  }
+  return photos;
 }
 
 export async function getManagerCard(userId: string): Promise<ManagerPublicCard> {
@@ -63,5 +88,17 @@ export async function updateManagerCard(body: ManagerCardWrite): Promise<Manager
     about: body.about,
     tags: body.tags,
   });
+  return mapManagerCard(data);
+}
+
+export async function addManagerTripPhoto(file: File): Promise<ManagerPublicCard> {
+  const body = new FormData();
+  body.append('file', file);
+  const { data } = await apiClient.postForm<ManagerPublicCardDto>('/auth/me/manager-card/photos', body);
+  return mapManagerCard(data);
+}
+
+export async function deleteManagerTripPhoto(photoId: string): Promise<ManagerPublicCard> {
+  const { data } = await apiClient.delete<ManagerPublicCardDto>(`/auth/me/manager-card/photos/${photoId}`);
   return mapManagerCard(data);
 }

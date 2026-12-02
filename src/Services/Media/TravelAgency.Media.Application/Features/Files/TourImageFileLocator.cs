@@ -32,7 +32,9 @@ internal static class TourImageFileLocator
         var file = await repository.GetByIdAsync(id, ct);
         if (file is null
             || file.Status == MediaFileStatus.Deleted
-            || !(MediaPurposes.IsTourImage(file.Purpose) || MediaPurposes.IsAvatar(file.Purpose)))
+            || !(MediaPurposes.IsTourImage(file.Purpose)
+                || MediaPurposes.IsAvatar(file.Purpose)
+                || MediaPurposes.IsTripPhoto(file.Purpose)))
         {
             throw new MediaNotFoundException(id);
         }

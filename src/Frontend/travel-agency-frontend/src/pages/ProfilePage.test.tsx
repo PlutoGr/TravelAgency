@@ -213,7 +213,7 @@ describe('ProfilePage', () => {
       lastName: 'Ковалева',
     });
     expect(screen.getAllByText('Мария Ковалева').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Мария')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Личные данные' })).getByText('Мария')).toBeInTheDocument();
     expect(getMe).not.toHaveBeenCalled();
   });
 

@@ -61,19 +61,20 @@ export default function ManagerShortCard({ userId, onClose, loadCard }: ManagerS
 
   return createPortal(
     <div className="fixed inset-0 z-50">
-      <div data-card-overlay="" className="absolute inset-0 bg-[#1c1915]/45" onClick={onClose} />
+      <div data-card-overlay="" className="absolute inset-0 bg-dark/45" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Карточка менеджера"
         className={
           wide
-            ? 'absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col bg-[#fffcf8] shadow-[0_24px_60px_#30241214]'
-            : 'absolute inset-x-0 bottom-0 flex max-h-[min(92vh,100%)] flex-col rounded-t-[28px] bg-[#fffcf8] shadow-[0_24px_60px_#30241214]'
+            ? 'absolute top-3 right-3 flex max-h-[calc(100%-1.5rem)] w-full max-w-[460px] flex-col overflow-hidden rounded-[28px] bg-warm-white shadow-modal'
+            : 'absolute inset-x-0 bottom-0 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[28px] bg-warm-white shadow-modal'
         }
       >
-        <div className="flex items-center justify-between px-5 py-4">
-          <h2 className="font-heading text-lg font-semibold text-[#1c1915]">Ваш менеджер</h2>
+        {wide ? null : <span aria-hidden="true" className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-sand" />}
+        <div className="flex shrink-0 items-center justify-between px-5 py-4">
+          <h2 className="font-heading text-lg font-semibold text-dark">Ваш менеджер</h2>
           <CloseButton onClick={onClose} />
         </div>
         <div className="overflow-y-auto px-4 pb-6">
@@ -81,18 +82,20 @@ export default function ManagerShortCard({ userId, onClose, loadCard }: ManagerS
             <div
               role="status"
               aria-label="Загрузка"
-              className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-sand border-t-[#6e7f62]"
+              className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-sand border-t-olive"
             />
           )}
           {phase === 'error' && <p role="alert">{CARD_ERROR}</p>}
           {phase === 'ready' && card && (
             <ManagerCardFace
+              compact
               displayName={card.displayName}
               avatarUrl={card.avatarUrl}
               position={card.position}
               tourismSince={card.tourismSince}
               about={card.about}
               tags={card.tags}
+              photos={card.photos}
             />
           )}
         </div>

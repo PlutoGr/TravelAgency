@@ -70,6 +70,27 @@ namespace TravelAgency.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("EmailChangeRequests", (string)null);
                 });
 
+            modelBuilder.Entity("TravelAgency.Identity.Domain.Entities.ManagerTripPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MediaFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("ManagerTripPhotos", (string)null);
+                });
+
             modelBuilder.Entity("TravelAgency.Identity.Domain.Entities.PasswordResetToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -365,6 +386,15 @@ namespace TravelAgency.Identity.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TravelAgency.Identity.Domain.Entities.ManagerTripPhoto", b =>
+                {
+                    b.HasOne("TravelAgency.Identity.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TravelAgency.Identity.Domain.Entities.PasswordResetToken", b =>

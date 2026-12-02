@@ -28,14 +28,15 @@ public sealed class UploadMediaCommandValidator : AbstractValidator<UploadMediaC
             .GreaterThan(0).WithMessage("File must not be empty.")
             .LessThanOrEqualTo(s.MaxFileSizeBytes)
             .WithMessage($"File size must not exceed {s.MaxFileSizeBytes / (1024 * 1024)} MB.")
-            .When(x => !MediaPurposes.IsAvatar(x.Purpose));
+            .When(x => !MediaPurposes.IsAvatar(x.Purpose) && !MediaPurposes.IsTripPhoto(x.Purpose));
 
         RuleFor(x => x.Purpose)
             .Must(purpose =>
                 string.IsNullOrWhiteSpace(purpose)
                 || MediaPurposes.IsTourImage(purpose)
-                || MediaPurposes.IsAvatar(purpose))
-            .WithMessage("Purpose must be 'tour-image' or 'avatar' when provided.");
+                || MediaPurposes.IsAvatar(purpose)
+                || MediaPurposes.IsTripPhoto(purpose))
+            .WithMessage("Purpose must be 'tour-image', 'avatar' or 'trip-photo' when provided.");
 
         When(x => MediaPurposes.IsTourImage(x.Purpose), () =>
         {
@@ -53,6 +54,18 @@ public sealed class UploadMediaCommandValidator : AbstractValidator<UploadMediaC
             RuleFor(x => x.SizeBytes)
                 .GreaterThan(0).WithMessage("File must not be empty.")
                 .LessThanOrEqualTo(AvatarSizes.MaxFileSizeBytes)
+                .WithMessage("Файл больше 5 МБ.");
+        });
+
+        When(x => MediaPurposes.IsTripPhoto(x.Purpose), () =>
+        {
+            RuleFor(x => x.ContentType)
+                .Must(TourImageContentTypes.IsAllowed)
+                .WithMessage("Подходят JPG, PNG или WebP.");
+
+            RuleFor(x => x.SizeBytes)
+                .GreaterThan(0).WithMessage("File must not be empty.")
+                .LessThanOrEqualTo(TripPhotoSizes.MaxFileSizeBytes)
                 .WithMessage("Файл больше 5 МБ.");
         });
 

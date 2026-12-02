@@ -98,4 +98,29 @@ public sealed class ImageProcessingService : IImageProcessingService
         ms.Position = 0;
         return new ResizedImage(ms, sidePixels, sidePixels, "image/jpeg");
     }
+
+    public async Task<ResizedImage> CopyWithoutMetadataAsync(Stream source, CancellationToken ct = default)
+    {
+        if (source.CanSeek)
+            source.Position = 0;
+
+        using var image = await Image.LoadAsync(source, ct);
+        image.Mutate(x => x.AutoOrient());
+        var width = image.Width;
+        var height = image.Height;
+        if (width <= 0 || height <= 0)
+            throw new InvalidOperationException("Image dimensions are empty.");
+
+        image.Metadata.ExifProfile = null;
+        image.Metadata.IptcProfile = null;
+        image.Metadata.XmpProfile = null;
+
+        var format = image.Metadata.DecodedImageFormat
+            ?? throw new InvalidOperationException("Image format is not recognized.");
+
+        var ms = new MemoryStream();
+        await image.SaveAsync(ms, format, ct);
+        ms.Position = 0;
+        return new ResizedImage(ms, width, height, format.DefaultMimeType);
+    }
 }

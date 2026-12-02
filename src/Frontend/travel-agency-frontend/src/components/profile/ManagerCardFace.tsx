@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
+import type { ManagerTripPhoto } from '@/api/managerCard';
 import { tenureLabel } from '@/domain/managerCardForm';
+import TripPhotoGallery from './TripPhotoGallery';
 
 export const CARD_HEADER_SRC = '/profile/card-header-fireflies.jpg';
-
-const serif = { fontFamily: 'Georgia, "Times New Roman", serif' };
 
 type ManagerCardFaceProps = {
   displayName: string;
@@ -13,6 +13,13 @@ type ManagerCardFaceProps = {
   tourismSince?: number | null;
   about?: string | null;
   tags?: string[];
+  photos?: ManagerTripPhoto[];
+  /** Короткая карточка: шапка ниже, чем на своей визитке. */
+  compact?: boolean;
+  managePhotos?: {
+    onAdd: (file: File) => Promise<void>;
+    onDelete: (photoId: string) => Promise<void>;
+  };
   footer?: ReactNode;
 };
 
@@ -28,6 +35,9 @@ export default function ManagerCardFace({
   tourismSince,
   about,
   tags,
+  photos,
+  compact = false,
+  managePhotos,
   footer,
 }: ManagerCardFaceProps) {
   const role = filled(position);
@@ -36,27 +46,32 @@ export default function ManagerCardFace({
   const chips = (tags ?? []).filter((tag) => tag.trim());
 
   return (
-    <article className="overflow-hidden rounded-[28px] border border-[#30281c]/10 bg-[#fffcf8] text-[#1c1915] shadow-[0_24px_60px_#30241214]">
-      <div className="relative h-36 bg-[#14110e]">
-        <img src={CARD_HEADER_SRC} alt="" className="h-full w-full object-cover" />
+    <article className="overflow-hidden rounded-[28px] border border-sand bg-warm-white text-dark shadow-card">
+      <div className={compact ? 'relative z-0 h-[104px] bg-dark' : 'relative z-0 h-[132px] bg-dark'}>
+        <img
+          src={CARD_HEADER_SRC}
+          alt=""
+          className="h-full w-full object-cover"
+          style={{ objectPosition: 'center 64%' }}
+        />
       </div>
-      <div className="px-6 pb-6">
-        <div className="-mt-10 mb-3 w-fit rounded-full ring-4 ring-[#fffcf8]">
+      <div className="relative z-10 px-5 pb-6 sm:px-7">
+        <div className="-mt-[46px] mb-3 w-fit rounded-full ring-4 ring-warm-white">
           <Avatar src={avatarUrl} name={displayName} size="xl" />
         </div>
-        <h2 data-testid="manager-card-name" className="text-[2rem] leading-tight font-medium" style={serif}>
+        <h2 data-testid="manager-card-name" className="font-heading text-[2rem] leading-tight font-semibold">
           {displayName}
         </h2>
-        {role ? <p className="mt-1 text-sm text-[#5c564e]">{role}</p> : null}
+        {role ? <p className="mt-1 text-sm text-warm-gray">{role}</p> : null}
         {tenure ? (
-          <p className="mt-4 inline-flex rounded-full bg-[#f3eee6] px-3 py-1 text-sm text-[#3a342c]">{tenure}</p>
+          <p className="mt-4 inline-flex rounded-full bg-sand px-3 py-1 text-sm text-dark">{tenure}</p>
         ) : null}
         {chips.length > 0 ? (
           <section className="mt-6">
-            <h3 className="text-xs tracking-[0.14em] text-[#7a7268] uppercase">В чём разбираюсь</h3>
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-warm-gray uppercase">В чём разбираюсь</h3>
             <ul className="mt-3 flex flex-wrap gap-2">
               {chips.map((tag) => (
-                <li key={tag} className="rounded-full border border-[#30281c]/15 bg-white px-3 py-1.5 text-sm">
+                <li key={tag} className="rounded-full border border-sand bg-white px-3 py-1.5 text-sm">
                   {tag}
                 </li>
               ))}
@@ -65,10 +80,11 @@ export default function ManagerCardFace({
         ) : null}
         {story ? (
           <section className="mt-6">
-            <h3 className="text-xs tracking-[0.14em] text-[#7a7268] uppercase">О себе</h3>
-            <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-wrap text-[#3a342c]">{story}</p>
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-warm-gray uppercase">О себе</h3>
+            <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-wrap text-dark/80">{story}</p>
           </section>
         ) : null}
+        <TripPhotoGallery photos={photos ?? []} manage={managePhotos} />
         {footer}
       </div>
     </article>
