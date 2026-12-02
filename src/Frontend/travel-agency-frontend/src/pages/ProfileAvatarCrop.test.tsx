@@ -1,6 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { User as UserIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -294,24 +294,33 @@ describe('Profile avatar crop', () => {
     });
     renderProfile();
     const file = jpegFile();
+    const pointer = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
 
     const closers = [
-      () => fireEvent.click(screen.getByRole('button', { name: 'Отмена' })),
-      () => fireEvent.click(screen.getByRole('button', { name: 'Закрыть' })),
-      () => {
-        const dialog = screen.getByRole('dialog', { name: 'Обрезка фото' });
+      (dialog: HTMLElement) => pointer.click(within(dialog).getByRole('button', { name: 'Отмена' })),
+      (dialog: HTMLElement) => pointer.click(within(dialog).getByRole('button', { name: 'Закрыть' })),
+      (dialog: HTMLElement) => {
         const backdrop = dialog.parentElement?.querySelector('[data-overlay]');
         if (!(backdrop instanceof HTMLElement)) throw new Error('backdrop missing');
-        fireEvent.click(backdrop);
+        return pointer.click(backdrop);
       },
-      () => fireEvent.keyDown(document, { key: 'Escape' }),
+      async (dialog: HTMLElement) => {
+        if (!dialog.isConnected) throw new Error('dialog missing');
+        await pointer.keyboard('{Escape}');
+      },
     ];
 
     for (const close of closers) {
-      await openCrop(file);
+      const dialog = await openCrop(file);
       expect(screen.getByTestId('location').textContent).toBe('/dashboard/profile');
-      close();
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Обрезка фото' })).not.toBeInTheDocument());
+      await waitFor(() => expect(dialog).toHaveStyle({ opacity: '1' }));
+      expect(within(dialog).getByRole('button', { name: 'Отмена' })).toBeEnabled();
+      await close(dialog);
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: 'Обрезка фото' })).not.toBeInTheDocument();
+        expect(document.body.style.overflow).toBe('');
+      });
       expect(uploadAvatar).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByRole('img', { name: 'Анна Смирнова' })).toHaveAttribute('src', MEDIA);
