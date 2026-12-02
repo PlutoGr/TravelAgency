@@ -13,7 +13,7 @@ Recorded here, on each split line, and copied onto the child issue and the Featu
   - `без новых`: no new automated tests. Usual for docs, copy and visual polish.
   - `поправить существующие`: adjust the tests named on the feature.
   - `сначала сценарии`: an important new API. Крупная writes the cases in Тест-кейсы; Малая writes a short scenario list at [take](README.md#take), not in a column. Then tests first and code in the same PR. The brief forbids fitting tests to bad code.
-- A stable test that cannot be written is omitted. A fragile test, including one tied to a calendar date, is forbidden.
+- A stable test that cannot be written is omitted. A fragile test is forbidden: it must not depend on the current date or time, including a calendar date.
 - `статус: тест-кейсы` is taken only for Крупная with `сначала сценарии` ([Тест-кейсы](08-test-cases.md)). Every other feature goes to Разработка at take with a visible policy line and does not take the label.
 
 A bug-feature opened later (acceptance miss or epic-demo gap) gets `Размер`, `Вид`, `Тесты`, the thin TZ and «Эталон» at [take](README.md#take), not a second split. Often `без новых` or `поправить существующие`; new tests only when a stable check is worth it ([bugs](bugs.md)).

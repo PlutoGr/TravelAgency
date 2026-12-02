@@ -266,7 +266,7 @@ public class ManagerCardFieldsIntegrationTests : IClassFixture<CustomWebApplicat
     [Fact]
     public async Task Tk4_Limits_RejectTheRow_AndBoundariesAreStored()
     {
-        var year = DateTime.UtcNow.Year;
+        var year = _factory.Services.GetRequiredService<TimeProvider>().GetUtcNow().Year;
         var manager = await SeedAsync(
             UserRole.Manager, "limits.card@example.com", "+79995550041", "Марина", "Иванова", null);
         var initial = CardJson("Было", 2001, "Текст", ["Один"]);

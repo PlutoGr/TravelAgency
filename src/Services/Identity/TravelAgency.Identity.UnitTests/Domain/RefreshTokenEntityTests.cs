@@ -10,11 +10,10 @@ public class RefreshTokenEntityTests
     public void Create_WithValidParameters_SetsAllPropertiesCorrectly()
     {
         var userId = Guid.NewGuid();
-        var expires = DateTime.UtcNow.AddDays(7);
-        var before = DateTime.UtcNow;
+        var clock = new FixedClock(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
+        var expires = new DateTime(2026, 10, 8, 12, 0, 0, DateTimeKind.Utc);
 
-        var token = RefreshToken.Create(userId, "abc123token", expires);
-        var after = DateTime.UtcNow;
+        var token = RefreshToken.Create(userId, "abc123token", expires, clock);
 
         token.Id.Should().NotBe(Guid.Empty);
         token.UserId.Should().Be(userId);
@@ -22,7 +21,7 @@ public class RefreshTokenEntityTests
         token.Token.Should().NotBe("abc123token");
         token.Token.Should().MatchRegex("^[0-9a-f]{64}$");
         token.ExpiresAt.Should().Be(expires);
-        token.CreatedAt.Should().BeOnOrAfter(before).And.BeOnOrBefore(after);
+        token.CreatedAt.Should().Be(clock.GetUtcNow().UtcDateTime);
         token.RevokedAt.Should().BeNull();
         token.ReplacedByToken.Should().BeNull();
     }
@@ -31,7 +30,7 @@ public class RefreshTokenEntityTests
     public void Create_EachCall_GeneratesUniqueId()
     {
         var userId = Guid.NewGuid();
-        var expires = DateTime.UtcNow.AddDays(7);
+        var expires = new DateTime(2026, 10, 8, 12, 0, 0, DateTimeKind.Utc);
 
         var t1 = RefreshToken.Create(userId, "token1", expires);
         var t2 = RefreshToken.Create(userId, "token2", expires);
@@ -42,7 +41,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsExpired_WhenExpiresAtIsInFuture_ReturnsFalse()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddHours(1));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.IsExpired.Should().BeFalse();
     }
@@ -50,7 +49,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsExpired_WhenExpiresAtIsInPast_ReturnsTrue()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddSeconds(-1));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.IsExpired.Should().BeTrue();
     }
@@ -58,7 +57,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsRevoked_WhenNotRevoked_ReturnsFalse()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.IsRevoked.Should().BeFalse();
     }
@@ -66,7 +65,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsRevoked_AfterRevoke_ReturnsTrue()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         token.Revoke();
 
         token.IsRevoked.Should().BeTrue();
@@ -75,7 +74,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsActive_WhenNotExpiredAndNotRevoked_ReturnsTrue()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.IsActive.Should().BeTrue();
     }
@@ -83,7 +82,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsActive_WhenExpired_ReturnsFalse()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddSeconds(-1));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.IsActive.Should().BeFalse();
     }
@@ -91,7 +90,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void IsActive_WhenRevoked_ReturnsFalse()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         token.Revoke();
 
         token.IsActive.Should().BeFalse();
@@ -125,20 +124,18 @@ public class RefreshTokenEntityTests
     [Fact]
     public void Revoke_SetsRevokedAtToUtcNow()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
-        var before = DateTime.UtcNow;
+        var clock = new FixedClock(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc), clock);
 
-        token.Revoke();
-        var after = DateTime.UtcNow;
+        token.Revoke(clock: clock);
 
-        token.RevokedAt.Should().NotBeNull();
-        token.RevokedAt!.Value.Should().BeOnOrAfter(before).And.BeOnOrBefore(after);
+        token.RevokedAt.Should().Be(clock.GetUtcNow().UtcDateTime);
     }
 
     [Fact]
     public void Revoke_WithReplacedByToken_SetsReplacedByToken()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.Revoke("newToken123");
 
@@ -149,7 +146,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void Revoke_WithoutReplacedByToken_LeavesReplacedByTokenNull()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         token.Revoke();
 
@@ -161,7 +158,7 @@ public class RefreshTokenEntityTests
     [Fact]
     public void Revoke_WhenAlreadyRevoked_ThrowsIdentityDomainException()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         token.Revoke();
 
         var act = () => token.Revoke();
@@ -173,14 +170,12 @@ public class RefreshTokenEntityTests
     [Fact]
     public void Revoke_WhenNotRevoked_SetsRevokedAt()
     {
-        var token = RefreshToken.Create(Guid.NewGuid(), "t", DateTime.UtcNow.AddDays(7));
-        var before = DateTime.UtcNow;
+        var clock = new FixedClock(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
+        var token = RefreshToken.Create(Guid.NewGuid(), "t", new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc), clock);
 
-        token.Revoke();
-        var after = DateTime.UtcNow;
+        token.Revoke(clock: clock);
 
-        token.RevokedAt.Should().NotBeNull();
-        token.RevokedAt!.Value.Should().BeOnOrAfter(before).And.BeOnOrBefore(after);
+        token.RevokedAt.Should().Be(clock.GetUtcNow().UtcDateTime);
         token.IsRevoked.Should().BeTrue();
     }
 }

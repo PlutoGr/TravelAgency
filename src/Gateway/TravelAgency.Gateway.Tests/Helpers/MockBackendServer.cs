@@ -57,9 +57,9 @@ public sealed class MockBackendServer : IAsyncDisposable
     /// <summary>
     /// Срок refresh-токена, который мок отдаёт в JSON как refreshExpiresAt.
     /// </summary>
-    public static readonly DateTime AuthAccessExpiresAt = DateTime.UtcNow.AddHours(1);
+    public static readonly DateTime AuthAccessExpiresAt = new(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public static readonly DateTime AuthRefreshExpiresAt = DateTime.UtcNow.AddDays(30);
+    public static readonly DateTime AuthRefreshExpiresAt = new(2099, 6, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
     /// Starts a mock backend on a random port. Returns 200 for any path and echoes

@@ -23,13 +23,16 @@ namespace TravelAgency.Catalog.IntegrationTests.Seeding;
 
 public class DemoCatalogSeedTests
 {
+    private static readonly TimeProvider Clock =
+        new FixedClock(new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero));
+
     [Fact]
     public async Task Seed_PublishesFiveTours_AndSecondRunDoesNotDuplicate()
     {
         await using var db = await CreateDbAsync();
 
-        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None);
-        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None);
+        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None, Clock);
+        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None, Clock);
 
         var tours = await db.Tours.AsNoTracking()
             .Include(t => t.Images)
@@ -53,7 +56,7 @@ public class DemoCatalogSeedTests
             tour.Images.Should().HaveCount(DemoSeedIds.PhotosPerTour);
             tour.Images.Should().ContainSingle(i => i.IsCover);
             tour.Images.Single(i => i.IsCover).WidthPx.Should().BeGreaterThanOrEqualTo(TourContentLimits.CoverMinWidthPx);
-            tour.GetMissingPublishRequirements(DateTime.UtcNow).Should().BeEmpty();
+            tour.GetMissingPublishRequirements(Clock.GetUtcNow().UtcDateTime).Should().BeEmpty();
             tour.ImageUrl.Should().NotBeNull();
         }
 
@@ -63,7 +66,7 @@ public class DemoCatalogSeedTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None);
+        await CatalogDataSeeder.SeedAsync(db, NullLogger.Instance, CancellationToken.None, Clock);
 
         var restored = await db.Tours.AsNoTracking().Include(t => t.Images).SingleAsync(t => t.Id == maldivesId);
         restored.Images.Should().HaveCount(DemoSeedIds.PhotosPerTour);
@@ -283,6 +286,11 @@ public class DemoCatalogSeedTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
     private sealed class TestEnvironment(string name) : IHostEnvironment

@@ -32,7 +32,7 @@ public static class JwtTokenHelper
             issuer: GatewayWebApplicationFactory.JwtIssuer,
             audience: GatewayWebApplicationFactory.JwtAudience,
             claims: claims,
-            expires: DateTime.UtcNow.AddHours(1),
+            expires: new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             signingCredentials: creds);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
