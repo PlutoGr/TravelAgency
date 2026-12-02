@@ -251,7 +251,7 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
                 aria-modal="true"
                 aria-label="Просмотр фото"
                 tabIndex={-1}
-                className="relative z-10 flex max-h-full w-full max-w-5xl flex-col items-center gap-3 outline-none"
+                className="relative z-10 flex max-h-full w-fit max-w-[calc(100%-2rem)] flex-col items-center gap-3 outline-none"
               >
                 <div className="flex w-full justify-end">
                   <CloseButton variant="overlay" aria-label="Закрыть просмотр" onClick={closeViewer} />
