@@ -31,13 +31,13 @@ Acceptance on dev is not a cloud launch: the orchestrator has dev access ([Пр�
 - Edit the wiki, the board, a label or a Projects field.
 - Secrets or server access.
 - `closes`/`fix`/`fixes`, `addCloseIssueReferences`, closedBy.
-- Leave the issue scope or the epic's «Ожидания».
+- Leave the issue scope or the epic's «Ожидания». On a frontend slice, coherence of the touched screens and the area right next to them is inside that scope ([developer](../briefs/developer.md)). Backend the task did not list, another epic, and a large redesign of an unrelated area are not.
 - Talk to the owner.
 - Open anything other than a regular PR into `main` when the result is code.
 
 ## During the run
 - A blocking doubt is raised to the orchestrator with the [question template](../templates/agents/question.md) (in the PR, the report, or the agent thread) and the run ends with `RESULT blocked` so the orchestrator wakes. Do not leave the run open waiting for an answer. Every question blocks; there is no «continue meanwhile». The orchestrator answers in that wake with the [answer template](../templates/agents/answer.md) as a reply to the same cloud agent, which resumes the run (owner-needed: pause in place with the `Question` and the blocked agent id per the [row lifecycle](memory.md#row-lifecycle), then the same reply once the owner answers). The agent does not guess around a gap in the page.
-- A real defect, risk or smell outside the task is named in the report under Smells. Do not hunt for smells and do not invent them. Do not silently expand the task to fix one.
+- A real defect, risk or smell outside the task is named in the report under Smells. Do not hunt for smells and do not invent them. Do not silently expand the task to fix one. A frontend improvement on a touched screen is «Сверх задачи», not a smell ([developer](../briefs/developer.md)).
 - Text deliverables (architecture, a large split, test cases, a narrow analysis helper, `Doc-`) are returned as ready Russian section text, not a wiki push.
 - **Code deliverables (Разработка):** the agent opens the PR, watches CI, Secret scan and Cursor Automations at the [depth of the feature](automations.md#depth-by-size), fixes red CI that belongs to the PR, answers or marks every bot finding, and only when the [ready predicate](../lifecycle/10-review-and-merge.md#ready-predicate) holds marks the PR ready and reports. Until that report, the agent owns the PR; the orchestrator does not merge early.
 - Final report: [agent report](../templates/agents/agent-report.md) (for code: state each part of the [ready predicate](../lifecycle/10-review-and-merge.md#ready-predicate)).

@@ -21,7 +21,7 @@ On that finish wake the orchestrator clears `Agent` in memory, writes `Waiting o
 ## 2. Full orchestrator review
 - Strip Cursor PR-body markers (`CURSOR_AGENT_PR_BODY`, artifact links) and the «Open in Cursor» footer (`gh pr edit --body-file`).
 - Re-read the issue, the agent's report and solution, the whole PR diff, every comment and fix.
-- Confirm every bot finding is answered, no critical defect remains, scope matches the page and the epic «Ожидания», formats and secrets pass ([PR](../elements/git/pull-requests.md), [security](../rules/security.mdc)).
+- Confirm every bot finding is answered, no critical defect remains, scope matches the page and the epic «Ожидания» (on a frontend slice, «Сверх задачи» on the touched screens is in scope; a «Предложения» note is not code), formats and secrets pass ([PR](../elements/git/pull-requests.md), [security](../rules/security.mdc)).
 - Verdict: [deliverable review](../templates/agents/deliverable-review.md). A gap: reply to the same agent (steer) and, in the same turn, set `Agent` to the new run, `Waiting on` = `agent` (the agent is the wait here; [cloud agents](../elements/cloud-agents.md#acceptance)), `Next` = wait for the new ready report. Back to `none` and full review only on that finish.
 - Green CI and «Secret scan» ([CI/CD](../elements/ci-cd.md)). Do not merge while either is red or still running.
 - The PR names the `Doc-` page or «вики не затронута»; a missing line blocks merge. Малая that names a page also includes the draft text in «Документация»; a name without the draft blocks merge.

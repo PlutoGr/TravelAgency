@@ -13,7 +13,7 @@ The epic «Ожидания» (legacy «Бизнес и сценарии» until
 ## Bar
 - Refuse epic Архитектура until «Ожидания» meet [their bar](../lifecycle/03-epic-business-analysis.md).
 - Epic: one block, what changes, where, how it connects, as-is to to-be. A visual epic is often a front-only touch list. Model, API, contracts and migrations belong in this block when the epic needs them. No field catalog and no screen layout. Do not write a feature «Архитектура» section.
-- Split: one line per feature with why it exists, `Размер`, `Вид`, `Тесты` and the thin «что меняем», in delivery order ([size](../lifecycle/05-epic-split.md#size), [kind and test policy](../lifecycle/05-epic-split.md#kind-and-test-policy)). Children are features or bug-features only. Do not copy the size list.
+- Split: one line per feature with why it exists, `Размер`, `Вид`, `Тесты` and the thin «что меняем», in delivery order ([size](../lifecycle/05-epic-split.md#size), [kind and test policy](../lifecycle/05-epic-split.md#kind-and-test-policy)). A related frontend slice is one feature, not a set of micro-features; its page «Что меняем» is a list of changes, each linking its screen in the «Эталон». Children are features or bug-features only. Do not copy the size list.
 - Every important choice is one «Решения» row. An impactful «how» not already authorized comes back with «Выбрано» empty.
 - Unrealistic or dangerous: stop and say so. Do not offer a decorative alternative.
 - A real smell goes in the report. Do not hunt. Call out label or board drift you notice; you do not change labels.

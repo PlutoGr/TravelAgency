@@ -23,3 +23,4 @@ Title: `разработка(<сервис>): <результат кратко>`
 - Эпик: #NN, [Epic-<Name>](https://github.com/PlutoGr/TravelAgency/wiki/Epic-<Name>)
 - Страница: [Feature-<Name>](https://github.com/PlutoGr/TravelAgency/wiki/Feature-<Name>)
 ```
+For `Вид: фронт`, «Что сделать» on the page is the change list, and the criteria are that list plus the eye check in [Приёмка](../../lifecycle/11-deploy-and-acceptance.md). A check that the screens merely open is not acceptance.

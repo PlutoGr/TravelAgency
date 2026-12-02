@@ -1,0 +1,45 @@
+# Frontend style
+The current site, for every frontend slice. Facts from `src/Frontend/travel-agency-frontend`. If the code and this page disagree, the code wins; a change to the palette, type, shared chrome or these breakpoints updates this page in the same PR. Not a role brief. How to apply it: [developer](developer.md).
+
+Tailwind 4. Tokens live in `@theme` in `src/index.css`. There is no `tailwind.config`.
+
+## Palette
+- Primary `#2C5282`, light `#3B6BA5`, dark `#1E3A5F`.
+- Terracotta `#C67A5C`, light `#D4956F`, dark `#A8624A`. Accent, not the default action.
+- Olive `#8B9E6B`, light `#A3B584`, dark `#6F8054`.
+- Sand `#F5F0E8` (borders, wells, skeletons). Cream `#FDF8F0` (cabinet main). Warm white `#FEFCF9` (page). Warm gray `#9CA3AF` (secondary text). Dark `#1A1A2E` (text), dark-light `#2D2D44`.
+- Radius: card 16px, button and input 12px, modal 20px. Shadows: `shadow-card`, `shadow-card-hover`, `shadow-header`, `shadow-button`, `shadow-modal`.
+
+## Typography
+- Body: Inter (`font-sans`) on warm white, color dark. Loaded from Google Fonts in `index.html`.
+- Headings, buttons, avatar initials: Montserrat (`font-heading`).
+- Secondary copy is `text-sm text-warm-gray`. Muted navigation is `text-dark/60` or `text-dark/70`.
+
+## Shared components
+Import from `@/components/ui`: Button (`primary`, `secondary`, `terracotta`, `ghost`, `danger`, `ink`; sizes `sm`/`md`/`lg`), Input (floating label), Select, Badge, Card (white, radius 16, `shadow-card`), Modal, Tabs, Avatar (photo or initials), Skeleton, CloseButton, RangeSlider, StarRating.
+Icons are `lucide-react`. Class names use `clsx`. Buttons, cards and the sidebar use `framer-motion`.
+Public and shared fields use `Input`. Manager editors use `components/manager/FormField` (label above, `text-xs text-warm-gray`, same radius and focus ring).
+Do not add a second button, card, field or avatar.
+
+## Spacing
+- Public header inner row: `max-w-7xl`, `px-4 lg:px-8`.
+- Cabinet main: `bg-cream p-4 lg:p-8`.
+- Sidebar: `w-64`, `border-r border-sand`, `p-4`; items `rounded-xl px-3 py-2.5`, gap `gap-1`.
+- Repeated stacks use `gap-3`, `gap-4` or `gap-6`.
+
+## Cabinet and navigation
+- Public: `PublicLayout` — fixed `Header`, optional `SiteBanner`, main, `Footer`.
+- Client: `DashboardLayout`, sidebar title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль.
+- Manager: `ManagerLayout`, sidebar title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты. An admin also gets «Администрирование» `/admin`.
+- Both cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is a column; below `lg` a round primary button at the bottom left opens a drawer. Public nav links show from `md`.
+- Header and sidebar are shared chrome. Change them when the task names them, or when the touched screen collides with them (content under the fixed header). Do not restyle them otherwise.
+
+## Empty, loading, error
+- There is no shared empty component. The repeated empty block is centered, about `min-h-[40vh]`: a round `bg-sand` icon well, a `font-heading` title, `text-sm text-warm-gray`, one action.
+- Loading is `Skeleton` (`animate-pulse bg-sand`). A list repeats card skeletons (the tour grid uses six).
+- A missing or failed tour photo is a `bg-sand` block in the same frame as the photo (`ResponsiveTourImage`; gallery frame 16:9). The same screen does not use a second placeholder.
+- A render error is `PageErrorBoundary`: `role="alert"`, heading «Не удалось показать страницу», a reload `Button`.
+- Toasts are `react-hot-toast`. Modal overlay is blur, except the profile dialog, which uses a solid overlay.
+
+## Mobile
+Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
