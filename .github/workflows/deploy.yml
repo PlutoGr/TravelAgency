@@ -91,8 +91,9 @@ jobs:
   test:
     name: Тесты .NET
     needs: changes
-    # При откате (rollback_sha) не нужны. Сбой классификации не отменяет полный путь.
-    if: ${{ !cancelled() && !inputs.rollback_sha }}
+    # При откате не нужны. Сбойный список файлов уже code=true внутри успешной задачи.
+    # Падение самой задачи (checkout) не должно пушить образы: деплой при failure() не стартует.
+    if: ${{ !cancelled() && !inputs.rollback_sha && needs.changes.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Нет изменений кода
