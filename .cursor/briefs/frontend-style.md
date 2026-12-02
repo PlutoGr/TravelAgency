@@ -29,10 +29,14 @@ Do not add a second button, card, field or avatar.
 
 ## Cabinet and navigation
 - Public: `PublicLayout` — fixed `Header`, optional `SiteBanner`, main, `Footer`.
-- Client: `DashboardLayout`, sidebar title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль.
-- Manager: `ManagerLayout`, sidebar title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты. An admin also gets «Администрирование» `/admin`.
+- Client: `DashboardLayout`, sidebar title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль. On the client cabinet and on the public site the header profile menu uses these four names and destinations. «Выход» is only in the header menu. «Панель менеджера» and «Администрирование» stay only in the header, not in the client sidebar.
+- Manager: `ManagerLayout`, sidebar title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты. An admin also gets «Администрирование» `/admin`. On that screen the header profile menu uses the same items. «Личный кабинет» (`/dashboard`) and «Выход» stay only in the header.
+- Admin: `AdminLayout`, sidebar title «Администрирование»: Панель менеджера `/manager`, Пользователи `/admin/users`, Настройки сайта `/admin/settings`. On that screen the header profile menu uses those items. «Личный кабинет» and «Выход» stay only in the header.
 - Both cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is a column; below `lg` a round primary button at the bottom left opens a drawer. Public nav links show from `md`.
 - Header and sidebar are shared chrome. Change them when the task names them, or when the touched screen collides with them (content under the fixed header). Do not restyle them otherwise.
+
+## Short cards
+`ClientShortCard` and `ManagerShortCard` share `ShortCardShell`. From `md` (768px) it is a right panel sized to its content. Below `md` it is a bottom sheet. The shell is glass (`bg-white/45 backdrop-blur-2xl`): the title and close sit on the glass, the card face is solid warm white. Both faces use the firefly night-forest header (`/profile/card-header-fireflies.jpg`). Profile pages do not use this shell.
 
 ## Empty, loading, error
 - There is no shared empty component. The repeated empty block is centered, about `min-h-[40vh]`: a round `bg-sand` icon well, a `font-heading` title, `text-sm text-warm-gray`, one action.
@@ -42,4 +46,4 @@ Do not add a second button, card, field or avatar.
 - Toasts are `react-hot-toast`. Modal overlay is blur, except the profile dialog, which uses a solid overlay.
 
 ## Mobile
-Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
+Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Short cards switch at the same `md`: right panel from 768px, bottom sheet below it. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.

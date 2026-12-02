@@ -239,8 +239,9 @@ describe('Header pointer', () => {
     expect(screen.queryByRole('button', { name: 'Профиль' })).not.toBeInTheDocument();
 
     await user.click(zone);
-    expect(screen.getByRole('button', { name: 'Личный кабинет' })).toHaveClass('cursor-pointer');
+    expect(screen.getByRole('button', { name: 'Главная' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Мои бронирования' })).toHaveClass('cursor-pointer');
+    expect(screen.getByRole('button', { name: 'Избранное' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Профиль' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Выход' })).toHaveClass('cursor-pointer');
     expect(screen.queryByRole('button', { name: 'Панель менеджера' })).not.toBeInTheDocument();
@@ -268,8 +269,39 @@ describe('Header pointer', () => {
     } else {
       expect(screen.getByRole('button', { name: 'Панель менеджера' })).toHaveClass('cursor-pointer');
     }
-    await user.click(screen.getByRole('button', { name: 'Личный кабинет' }));
+    await user.click(screen.getByRole('button', { name: 'Главная' }));
     expect(locationText()).toBe('/dashboard');
+  });
+
+  it('на панели менеджера меню шапки повторяет сайдбар и оставляет переход в кабинет', async () => {
+    const user = userEvent.setup();
+    signIn('manager');
+    renderHeader('/manager/bookings');
+    await user.click(screen.getByRole('button', { name: /Марина/ }));
+    const menu = screen.getByRole('group', { name: 'Меню кабинета' });
+    for (const label of ['Дашборд', 'Бронирования', 'Туры', 'Клиенты', 'Личный кабинет', 'Выход']) {
+      expect(within(menu).getByRole('button', { name: label })).toHaveClass('cursor-pointer');
+    }
+    expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Профиль' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
+    await user.click(within(menu).getByRole('button', { name: 'Клиенты' }));
+    expect(locationText()).toBe('/manager/clients');
+  });
+
+  it('в администрировании меню шапки повторяет сайдбар этого кабинета', async () => {
+    const user = userEvent.setup();
+    signIn('admin');
+    renderHeader('/admin/users');
+    await user.click(screen.getByRole('button', { name: /Марина/ }));
+    const menu = screen.getByRole('group', { name: 'Меню кабинета' });
+    for (const label of ['Панель менеджера', 'Пользователи', 'Настройки сайта', 'Личный кабинет', 'Выход']) {
+      expect(within(menu).getByRole('button', { name: label })).toBeInTheDocument();
+    }
+    expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Дашборд' })).not.toBeInTheDocument();
+    await user.click(within(menu).getByRole('button', { name: 'Настройки сайта' }));
+    expect(locationText()).toBe('/admin/settings');
   });
 
   it('ТК-11 узкое меню и выход держат курсор, почта и блок имени остаются текстом', async () => {
@@ -282,7 +314,7 @@ describe('Header pointer', () => {
     const toggle = menuToggle();
     expect(toggle).toHaveClass('cursor-pointer');
     await user.click(toggle);
-    for (const label of ['Туры', 'Личный кабинет', 'Мои бронирования', 'Панель менеджера', 'Администрирование', 'Выход']) {
+    for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
       const buttons = screen.getAllByRole('button', { name: label });
       expect(buttons.length).toBeGreaterThan(0);
       for (const button of buttons) expect(button).toHaveClass('cursor-pointer');
@@ -296,7 +328,6 @@ describe('Header pointer', () => {
       expect(tel).toHaveAttribute('href', 'tel:+79991234567');
       expect(tel).toHaveClass('cursor-pointer');
     }
-    expect(screen.queryByRole('button', { name: 'Профиль' })).not.toBeInTheDocument();
     const email = screen.getByText('marina@example.com');
     expect(email.tagName).toBe('P');
     expect(email).not.toHaveClass('cursor-pointer');
