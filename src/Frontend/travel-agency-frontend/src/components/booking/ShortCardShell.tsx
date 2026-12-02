@@ -30,36 +30,19 @@ export default function ShortCardShell({ dialogLabel, onClose, children }: Short
     function onKey(event: KeyboardEvent) {
       const node = dialogRef.current;
       if (!node) return;
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      const top = otherDialog(node);
+      if (top) {
+        // Просмотр фото выше карточки. Tab остаётся в нём, иначе фокус уходит
+        // на крестик под затемнением и закрывает карточку вместо просмотра.
+        if (event.key === 'Tab') trapTab(top, event);
+        return;
+      }
       if (event.key === 'Escape') {
         onClose();
         return;
       }
-      if (event.key !== 'Tab') return;
-
-      const active = document.activeElement;
-      if (active instanceof Element) {
-        const owner = active.closest('[role="dialog"]');
-        if (owner && owner !== node) return;
-      }
-
-      const items = tabbables(node);
-      if (items.length === 0) {
-        event.preventDefault();
-        node.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const inside = active instanceof Node && node.contains(active);
-      if (event.shiftKey) {
-        if (!inside || active === first || active === node) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (!inside || active === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      if (event.key === 'Tab') trapTab(node, event);
     }
 
     document.addEventListener('keydown', onKey);
@@ -88,6 +71,32 @@ export default function ShortCardShell({ dialogLabel, onClose, children }: Short
     </div>,
     document.body,
   );
+}
+
+function otherDialog(node: HTMLElement): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((el) => el !== node).at(-1);
+}
+
+function trapTab(dialog: HTMLElement, event: KeyboardEvent) {
+  const items = tabbables(dialog);
+  const active = document.activeElement;
+  if (items.length === 0) {
+    event.preventDefault();
+    dialog.focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = active instanceof Node && dialog.contains(active);
+  if (event.shiftKey) {
+    if (!inside || active === first || active === dialog) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (!inside || active === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function tabbables(root: HTMLElement): HTMLElement[] {

@@ -228,6 +228,11 @@ describe('фото из поездок', () => {
     expect(within(dialog).getByRole('img', { name: 'Фото из поездки 2' })).toBeInTheDocument();
     await user.keyboard('{ArrowLeft}');
     expect(within(dialog).getByRole('img', { name: 'Фото из поездки 1' })).toBeInTheDocument();
+    for (let step = 0; step < 6; step += 1) {
+      await user.tab({ shift: true });
+      expect(screen.getByRole('button', { name: 'Закрыть' })).not.toHaveFocus();
+    }
+    expect(screen.getByRole('dialog', { name: 'Просмотр фото' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
     expect(screen.queryByRole('dialog', { name: 'Просмотр фото' })).not.toBeInTheDocument();
