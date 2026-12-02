@@ -21,7 +21,7 @@ public class ManagerCardFieldsIntegrationTests : IClassFixture<CustomWebApplicat
     private const string BlockReason = "Секретная причина блокировки визитки";
     private const string ManagerOnlyPhrase = "доступно только менеджеру или администратору";
 
-    private static readonly string[] CardKeys = ["id", "displayName", "position", "tourismSince", "about", "tags"];
+    private static readonly string[] CardKeys = ["id", "displayName", "position", "tourismSince", "about", "tags", "photos"];
     private static readonly string[] ProfileBannedKeys =
         ["position", "tourismSince", "about", "tags", "city", "languages", "specialization"];
 
@@ -478,6 +478,7 @@ public class ManagerCardFieldsIntegrationTests : IClassFixture<CustomWebApplicat
         root.GetProperty("tourismSince").ValueKind.Should().Be(JsonValueKind.Null);
         root.GetProperty("about").ValueKind.Should().Be(JsonValueKind.Null);
         root.GetProperty("tags").GetArrayLength().Should().Be(0);
+        root.GetProperty("photos").GetArrayLength().Should().Be(0);
         root.TryGetProperty("avatarUrl", out _).Should().BeFalse();
         root.EnumerateObject().Select(item => item.Name).Should().BeEquivalentTo(CardKeys);
     }

@@ -13,6 +13,7 @@ public class IdentityDbContext : DbContext, IUnitOfWork
     public DbSet<UserAdminAudit> UserAdminAudits => Set<UserAdminAudit>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<EmailChangeRequest> EmailChangeRequests => Set<EmailChangeRequest>();
+    public DbSet<ManagerTripPhoto> ManagerTripPhotos => Set<ManagerTripPhoto>();
 
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 

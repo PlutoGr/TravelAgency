@@ -26,10 +26,12 @@ type ManagerCardWorkspaceProps = {
   locked: boolean;
   onRetry: () => void;
   onSave: (payload: ManagerCardWrite) => Promise<void>;
+  onAddPhoto: (file: File) => Promise<void>;
+  onDeletePhoto: (photoId: string) => Promise<void>;
 };
 
 const fieldClass =
-  'min-h-11 w-full rounded-[12px] border border-sand bg-white px-4 text-sm text-[#1c1915] outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/10';
+  'min-h-11 w-full rounded-[12px] border border-sand bg-white px-4 text-sm text-dark outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/10';
 
 function draftFrom(card: ManagerPublicCard | null): ManagerCardDraft {
   return {
@@ -46,8 +48,8 @@ function Check({ done }: { done: boolean }) {
       aria-hidden="true"
       className={
         done
-          ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#6e7f62] text-xs text-white'
-          : 'inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#30281c]/20 text-xs text-[#7a7268]'
+          ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-olive-dark text-xs text-white'
+          : 'inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-warm-gray bg-white'
       }
     >
       {done ? '✓' : ''}
@@ -64,6 +66,8 @@ export default function ManagerCardWorkspace({
   locked,
   onRetry,
   onSave,
+  onAddPhoto,
+  onDeletePhoto,
 }: ManagerCardWorkspaceProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ManagerCardDraft>(() => draftFrom(card));
@@ -81,6 +85,7 @@ export default function ManagerCardWorkspace({
     card?.tourismSince != null,
     Boolean(card?.about?.trim()),
     (card?.tags?.length ?? 0) > 0,
+    (card?.photos?.length ?? 0) > 0,
   ];
   const doneCount = filled.filter(Boolean).length;
   const previewName = personName;
@@ -143,31 +148,25 @@ export default function ManagerCardWorkspace({
       tourismSince={editing ? draft.tourismSince : card?.tourismSince}
       about={editing ? draft.about : card?.about}
       tags={editing ? draft.tags : card?.tags}
-      footer={
-        <section className="mt-6">
-          <h3 className="text-xs tracking-[0.14em] text-[#7a7268] uppercase">Фото из поездок</h3>
-          <p className="mt-3 rounded-[16px] border border-dashed border-[#30281c]/20 bg-[#f3eee6] px-4 py-8 text-center text-sm text-[#5c564e]">
-            Пока нет снимков.
-          </p>
-        </section>
-      }
+      photos={card?.photos}
+      managePhotos={{ onAdd: onAddPhoto, onDelete: onDeletePhoto }}
     />
   );
 
   let editor: ReactNode = null;
   if (editing) {
     editor = (
-      <form className="rounded-[28px] border border-[#30281c]/10 bg-[#fffcf8] p-6 shadow-[0_24px_60px_#30241214]" onSubmit={save}>
-        <p className="text-xs tracking-[0.14em] text-[#7a7268] uppercase">Кто вы</p>
-        <p className="mt-3 font-heading text-lg font-semibold text-[#1c1915]">{previewName}</p>
-        <p className="mt-1 text-sm text-[#5c564e]">Фото и имя меняются во вкладке «Аккаунт».</p>
+      <form className="rounded-[28px] border border-sand bg-warm-white p-6 shadow-card" onSubmit={save}>
+        <p className="text-xs font-semibold tracking-[0.14em] text-warm-gray uppercase">Кто вы</p>
+        <p className="mt-3 font-heading text-lg font-semibold text-dark">{previewName}</p>
+        <p className="mt-1 text-sm text-warm-gray">Фото и имя меняются во вкладке «Аккаунт».</p>
 
         <div className="mt-6">
           <div className="mb-1.5 flex items-baseline justify-between gap-3">
-            <label htmlFor="card-position" className="text-sm font-medium text-[#1c1915]">
+            <label htmlFor="card-position" className="text-sm font-medium text-dark">
               Должность
             </label>
-            <span className="text-xs text-[#7a7268]">
+            <span className="text-xs text-warm-gray">
               {draft.position.trim().length} / {POSITION_MAX}
             </span>
           </div>
@@ -185,7 +184,7 @@ export default function ManagerCardWorkspace({
         </div>
 
         <div className="mt-5">
-          <label htmlFor="card-year" className="mb-1.5 block text-sm font-medium text-[#1c1915]">
+          <label htmlFor="card-year" className="mb-1.5 block text-sm font-medium text-dark">
             Работаю в туризме с
           </label>
           <YearField
@@ -198,7 +197,7 @@ export default function ManagerCardWorkspace({
               setErrors((prev) => ({ ...prev, tourismSince: undefined }));
             }}
           />
-          <p id="card-year-hint" className="mt-2 text-sm text-[#5c564e]">
+          <p id="card-year-hint" className="mt-2 text-sm text-warm-gray">
             {draft.tourismSince != null
               ? `В визитке будет: «${tenureLabel(draft.tourismSince)}». Стаж пересчитывается сам каждый год.`
               : 'Укажите год, стаж посчитается сам.'}
@@ -208,10 +207,10 @@ export default function ManagerCardWorkspace({
 
         <div className="mt-5">
           <div className="mb-1.5 flex items-baseline justify-between gap-3">
-            <label htmlFor="card-about" className="text-sm font-medium text-[#1c1915]">
+            <label htmlFor="card-about" className="text-sm font-medium text-dark">
               Расскажите клиенту о себе
             </label>
-            <span className="text-xs text-[#7a7268]">
+            <span className="text-xs text-warm-gray">
               {draft.about.trim().length} / {ABOUT_MAX}
             </span>
           </div>
@@ -224,14 +223,14 @@ export default function ManagerCardWorkspace({
               setDraft((prev) => ({ ...prev, about: event.target.value }));
               setErrors((prev) => ({ ...prev, about: undefined }));
             }}
-            className="w-full rounded-[12px] border border-sand bg-white px-4 py-3 text-sm text-[#1c1915] outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/10"
+            className="w-full rounded-[12px] border border-sand bg-white px-4 py-3 text-sm text-dark outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/10"
           />
           {errors.about ? <p className="mt-1 text-sm text-red-500">{errors.about}</p> : null}
         </div>
 
         <div className="mt-5">
-          <p className="text-xs tracking-[0.14em] text-[#7a7268] uppercase">В чём разбираюсь</p>
-          <label htmlFor="card-tag" className="mt-3 mb-1.5 block text-sm font-medium text-[#1c1915]">
+          <p className="text-xs font-semibold tracking-[0.14em] text-warm-gray uppercase">В чём разбираюсь</p>
+          <label htmlFor="card-tag" className="mt-3 mb-1.5 block text-sm font-medium text-dark">
             Страна, курорт или вид отдыха
           </label>
           <div className="flex gap-2">
@@ -253,7 +252,7 @@ export default function ManagerCardWorkspace({
               Добавить
             </Button>
           </div>
-          <p className="mt-2 text-sm text-[#5c564e]">Больше 10 слов не поместится</p>
+          <p className="mt-2 text-sm text-warm-gray">Больше 10 слов не поместится</p>
           {errors.tags ? <p className="mt-1 text-sm text-red-500">{errors.tags}</p> : null}
           {draft.tags.length > 0 ? (
             <ul className="mt-3 flex flex-wrap gap-2">
@@ -261,7 +260,7 @@ export default function ManagerCardWorkspace({
                 <li key={tag}>
                   <button
                     type="button"
-                    className="rounded-full border border-[#30281c]/15 bg-white px-3 py-1.5 text-sm"
+                    className="rounded-full border border-sand bg-white px-3 py-1.5 text-sm"
                     onClick={() => setDraft((prev) => ({ ...prev, tags: prev.tags.filter((item) => item !== tag) }))}
                   >
                     {tag}
@@ -280,7 +279,7 @@ export default function ManagerCardWorkspace({
           <Button type="submit" variant="ink" pill isLoading={saving} disabled={unchanged}>
             Сохранить
           </Button>
-          {unchanged ? <p className="text-sm text-[#5c564e]">Изменений нет</p> : null}
+          {unchanged ? <p className="text-sm text-warm-gray">Изменений нет</p> : null}
         </div>
         {formError ? (
           <p role="alert" className="mt-3 text-sm text-red-500">
@@ -292,11 +291,11 @@ export default function ManagerCardWorkspace({
   }
 
   const checklist = (
-    <section aria-label="Ваша визитка" className="rounded-[28px] border border-[#30281c]/10 bg-[#fffcf8] p-6 shadow-[0_24px_60px_#30241214]">
-      <h2 className="text-3xl font-medium text-[#1c1915]" style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}>
+    <section aria-label="Ваша визитка" className="rounded-[28px] border border-sand bg-warm-white p-6 shadow-card">
+      <h2 className="font-heading text-3xl font-semibold text-dark">
         Ваша визитка
       </h2>
-      <p className="mt-2 text-sm text-[#5c564e]">
+      <p className="mt-2 text-sm text-warm-gray">
         Клиент открывает её из своей заявки, когда хочет узнать, кто им занимается.
       </p>
       <Button
@@ -311,13 +310,13 @@ export default function ManagerCardWorkspace({
       >
         Редактировать визитку
       </Button>
-      <div className="mt-6 flex items-baseline justify-between text-xs tracking-[0.14em] text-[#7a7268] uppercase">
+      <div className="mt-6 flex items-baseline justify-between text-xs font-semibold tracking-[0.14em] text-warm-gray uppercase">
         <span>Заполнено</span>
         <span>
           {doneCount} из {filled.length}
         </span>
       </div>
-      <ul className="mt-3 space-y-2 text-sm text-[#1c1915]">
+      <ul className="mt-3 space-y-2 text-sm text-dark">
         {(
           [
             ['Фото', filled[0]],
@@ -325,18 +324,14 @@ export default function ManagerCardWorkspace({
             ['Стаж', filled[2]],
             ['О себе', filled[3]],
             ['В чём разбираюсь', filled[4]],
+            ['Фото из поездок', filled[5]],
           ] as const
         ).map(([label, ok]) => (
           <li key={label} className="flex items-center gap-2">
-            <Check done={ok} />
+            <Check done={Boolean(ok)} />
             {label}
           </li>
         ))}
-        <li className="flex items-center gap-2 text-[#5c564e]">
-          <Check done={false} />
-          Фото из поездок
-          <span className="text-xs">пока пусто</span>
-        </li>
       </ul>
     </section>
   );
@@ -348,11 +343,11 @@ export default function ManagerCardWorkspace({
           <div
             role="status"
             aria-label="Загрузка"
-            className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-sand border-t-[#6e7f62]"
+            className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-sand border-t-olive"
           />
         ) : null}
         {phase === 'error' && !card ? (
-          <div className="rounded-[28px] border border-[#30281c]/10 bg-[#fffcf8] p-6">
+          <div className="rounded-[28px] border border-sand bg-warm-white p-6">
             <p role="alert">Не удалось открыть карточку.</p>
             <Button type="button" variant="ink" pill className="mt-4" onClick={onRetry}>
               Повторить
@@ -361,8 +356,8 @@ export default function ManagerCardWorkspace({
         ) : null}
         {card || editing ? (
           <>
-            <p className="mb-3 flex items-center gap-2 text-sm text-[#5c564e]">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#6e7f62]" />
+            <p className="mb-3 flex items-center gap-2 text-sm text-warm-gray">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-olive" />
               Так вашу визитку видит клиент
             </p>
             {refreshError ? (

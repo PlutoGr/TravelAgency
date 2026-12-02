@@ -20,7 +20,7 @@ public static class ProfileMapper
             user.CreatedAt,
             BuildAvatarUrl(user.AvatarMediaFileId));
 
-    public static ManagerPublicCardDto ToPublicCard(User user) =>
+    public static ManagerPublicCardDto ToPublicCard(User user, IReadOnlyList<ManagerTripPhoto> photos) =>
         new(
             user.Id,
             user.DisplayName,
@@ -28,10 +28,20 @@ public static class ProfileMapper
             user.Position,
             user.TourismSince,
             user.About,
-            ManagerCardText.ReadTags(user.TagsJson));
+            ManagerCardText.ReadTags(user.TagsJson),
+            photos.Select(ToPhoto).ToArray());
+
+    public static ManagerTripPhotoDto ToPhoto(ManagerTripPhoto photo) =>
+        new(
+            photo.Id,
+            BuildMediaUrl(photo.MediaFileId, "w800"),
+            BuildMediaUrl(photo.MediaFileId, "w1600"));
 
     public static string? BuildAvatarUrl(Guid? mediaFileId) =>
         mediaFileId is null
             ? null
-            : $"{AvatarPublicPathPrefix}{mediaFileId.Value:D}/{AvatarSizeCode}";
+            : BuildMediaUrl(mediaFileId.Value, AvatarSizeCode);
+
+    public static string BuildMediaUrl(Guid mediaFileId, string size) =>
+        $"{AvatarPublicPathPrefix}{mediaFileId:D}/{size}";
 }

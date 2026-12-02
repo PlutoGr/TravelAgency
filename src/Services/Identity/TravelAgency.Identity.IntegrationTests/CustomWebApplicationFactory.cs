@@ -42,6 +42,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public FakeAvatarMediaClient AvatarMedia { get; } = new();
 
+    public FakeTripPhotoMediaClient TripPhotos { get; } = new();
+
     public CapturingAccountMail Mail { get; } = new();
 
     /// <summary>
@@ -93,6 +95,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IAvatarMediaClient>();
             services.AddSingleton<IAvatarMediaClient>(AvatarMedia);
+            services.RemoveAll<ITripPhotoMediaClient>();
+            services.AddSingleton<ITripPhotoMediaClient>(TripPhotos);
             services.RemoveAll<IAccountMailSender>();
             services.AddSingleton<IAccountMailSender>(Mail);
 

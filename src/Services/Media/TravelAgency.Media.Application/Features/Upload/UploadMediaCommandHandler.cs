@@ -26,8 +26,11 @@ public sealed class UploadMediaCommandHandler(
     {
         var isTourImage = MediaPurposes.IsTourImage(request.Purpose);
         var isAvatar = MediaPurposes.IsAvatar(request.Purpose);
+        var isTripPhoto = MediaPurposes.IsTripPhoto(request.Purpose);
         if (isTourImage)
             EnsureManagerOrAdmin();
+        if (isTripPhoto)
+            EnsureManagerOrAdmin("Загружать фото из поездок может менеджер или администратор.");
         if (isAvatar)
             EnsureAuthenticated();
 
@@ -37,6 +40,8 @@ public sealed class UploadMediaCommandHandler(
 
         if (isAvatar)
             return await UploadAvatarAsync(request, fileId, storageKey, ct);
+        if (isTripPhoto)
+            return await UploadTripPhotoAsync(request, fileId, storageKey, ct);
 
         int? width = null;
         int? height = null;
@@ -65,7 +70,7 @@ public sealed class UploadMediaCommandHandler(
             fileId);
 
         if (isTourImage)
-            await AddTourPreviewsAsync(request, storageKey, mediaFile, ct);
+            await AddSizedPreviewsAsync(request.FileContent, storageKey, mediaFile, ct);
         else if (isImage)
             await AddLegacyThumbnailsAsync(request, storageKey, mediaFile, width!.Value, ct);
 
@@ -121,13 +126,49 @@ public sealed class UploadMediaCommandHandler(
         }
     }
 
+    private async Task<UploadMediaResponse> UploadTripPhotoAsync(
+        UploadMediaCommand request,
+        Guid fileId,
+        string storageKey,
+        CancellationToken ct)
+    {
+        _ = await ReadDimensionsAsync(request.FileContent, ct);
+        if (request.FileContent.CanSeek)
+            request.FileContent.Position = 0;
+
+        var clean = await imageProcessor.CopyWithoutMetadataAsync(request.FileContent, ct);
+        await using (clean.Content)
+        {
+            await storage.UploadAsync(clean.Content, storageKey, clean.ContentType, ct);
+            if (clean.Content.CanSeek)
+                clean.Content.Position = 0;
+
+            var mediaFile = MediaFile.Create(
+                request.FileName,
+                clean.ContentType,
+                clean.Content.CanSeek ? clean.Content.Length : request.SizeBytes,
+                storageKey,
+                currentUser.UserId.ToString(),
+                MediaPurposes.TripPhoto,
+                clean.Width,
+                clean.Height,
+                fileId);
+            mediaFile.MarkPublic();
+            await AddSizedPreviewsAsync(clean.Content, storageKey, mediaFile, ct);
+
+            await repository.AddAsync(mediaFile, ct);
+            await repository.SaveChangesAsync(ct);
+            return ToResponse(mediaFile, true);
+        }
+    }
+
     private void EnsureAuthenticated()
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId == Guid.Empty)
             throw new UnauthorizedAccessException("Authentication is required.");
     }
 
-    private void EnsureManagerOrAdmin()
+    private void EnsureManagerOrAdmin(string message = "Tour image upload requires a manager or admin.")
     {
         EnsureAuthenticated();
 
@@ -135,7 +176,7 @@ public sealed class UploadMediaCommandHandler(
         if (!string.Equals(role, AppRoles.Manager, StringComparison.Ordinal)
             && !string.Equals(role, AppRoles.Admin, StringComparison.Ordinal))
         {
-            throw new MediaAccessDeniedException("Tour image upload requires a manager or admin.");
+            throw new MediaAccessDeniedException(message);
         }
     }
 
@@ -161,18 +202,18 @@ public sealed class UploadMediaCommandHandler(
         }
     }
 
-    private async Task AddTourPreviewsAsync(
-        UploadMediaCommand request,
+    private async Task AddSizedPreviewsAsync(
+        Stream content,
         string storageKey,
         MediaFile mediaFile,
         CancellationToken ct)
     {
         foreach (var (code, maxWidth) in TourImageSizes.All)
         {
-            if (request.FileContent.CanSeek)
-                request.FileContent.Position = 0;
+            if (content.CanSeek)
+                content.Position = 0;
 
-            var resized = await imageProcessor.ResizeWithinAsync(request.FileContent, maxWidth, ct);
+            var resized = await imageProcessor.ResizeWithinAsync(content, maxWidth, ct);
             await using (resized.Content)
             {
                 var previewKey = $"{storageKey}-preview-{code}";

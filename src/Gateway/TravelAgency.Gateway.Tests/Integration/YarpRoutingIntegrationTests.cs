@@ -830,6 +830,40 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
+    public async Task Tk13_TripPhotoRoutes_UseAuthRoute_AndManagerCardStaysGet()
+    {
+        var proxy = _fixture.Factory.Services.GetRequiredService<IProxyConfigProvider>().GetConfig();
+        var cardRoute = Assert.Single(proxy.Routes, route => route.RouteId == "manager-card-route");
+        Assert.Equal(new[] { "GET" }, cardRoute.Match.Methods);
+        Assert.DoesNotContain(proxy.Routes, route =>
+            route.RouteId.Contains("trip-photo", StringComparison.OrdinalIgnoreCase)
+            || (route.Match.Path ?? string.Empty).Contains("trip-photo", StringComparison.OrdinalIgnoreCase));
+
+        var client = CreateClientForRole(AppRoles.Manager);
+        var photoId = Guid.Parse("6b1c2a0e-7b4d-4e1a-9c2f-6a8b0d1e2f31");
+        var post = await client.PostAsync(
+            "/api/v1/auth/me/manager-card/photos",
+            new StringContent(string.Empty));
+        var posted = await ReadEchoAsync(post);
+        Assert.Equal("auth-route", posted.RouteId);
+        Assert.Equal("/identity/me/manager-card/photos", posted.Path);
+
+        var deleted = await ReadEchoAsync(await client.DeleteAsync($"/api/v1/auth/me/manager-card/photos/{photoId}"));
+        Assert.Equal("auth-route", deleted.RouteId);
+        Assert.Equal($"/identity/me/manager-card/photos/{photoId}", deleted.Path);
+
+        var id = Guid.NewGuid();
+        var before = _fixture.MockServer.RequestPaths.Count;
+        var rejected = await client.PostAsync(
+            $"/api/v1/users/{id}/manager-card",
+            new StringContent("{}", Encoding.UTF8, "application/json"));
+        Assert.NotEqual(HttpStatusCode.OK, rejected.StatusCode);
+        Assert.DoesNotContain(
+            _fixture.MockServer.RequestPaths.Skip(before),
+            path => path.Contains("manager-card", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ClientCards_UseManagerRoutes_AndDoNotPublishGetUserPhone()
     {
         var proxy = _fixture.Factory.Services.GetRequiredService<IProxyConfigProvider>().GetConfig();

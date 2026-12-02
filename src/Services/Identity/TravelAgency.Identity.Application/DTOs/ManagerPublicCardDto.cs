@@ -7,6 +7,8 @@ namespace TravelAgency.Identity.Application.DTOs;
 /// Пустой адрес фото в JSON не пишется. Должность, год, текст и теги есть всегда:
 /// пустые строки и год — null, теги — пустой массив.
 /// </summary>
+public sealed record ManagerTripPhotoDto(Guid Id, string Url, string FullUrl);
+
 public sealed record ManagerPublicCardDto(
     Guid Id,
     string DisplayName,
@@ -15,4 +17,5 @@ public sealed record ManagerPublicCardDto(
     string? Position,
     int? TourismSince,
     string? About,
-    IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<ManagerTripPhotoDto> Photos);

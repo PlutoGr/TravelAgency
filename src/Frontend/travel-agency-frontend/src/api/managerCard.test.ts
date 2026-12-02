@@ -35,6 +35,7 @@ describe('getManagerCard', () => {
       tourismSince: 2018,
       about: '  Первая строка  ',
       tags: [],
+      photos: [],
     });
     expect(card).not.toHaveProperty('email');
     expect(card).not.toHaveProperty('phone');

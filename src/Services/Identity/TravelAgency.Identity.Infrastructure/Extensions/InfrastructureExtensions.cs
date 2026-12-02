@@ -58,6 +58,7 @@ public static class InfrastructureExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<IdentityDbContext>());
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IManagerTripPhotoStore, ManagerTripPhotoStore>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<ISiteSettingsRepository, SiteSettingsRepository>();
         services.AddScoped<IUserAdminAuditRepository, UserAdminAuditRepository>();
@@ -103,6 +104,15 @@ public static class InfrastructureExtensions
 
         services.Configure<MediaClientSettings>(configuration.GetSection(MediaClientSettings.SectionName));
         services.AddHttpClient<IAvatarMediaClient, AvatarMediaHttpClient>((sp, client) =>
+        {
+            var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MediaClientSettings>>().Value;
+            var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl)
+                ? "http://media-service:8080"
+                : settings.BaseUrl.TrimEnd('/');
+            client.BaseAddress = new Uri(baseUrl + "/");
+            client.Timeout = TimeSpan.FromSeconds(60);
+        });
+        services.AddHttpClient<ITripPhotoMediaClient, TripPhotoMediaHttpClient>((sp, client) =>
         {
             var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MediaClientSettings>>().Value;
             var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl)

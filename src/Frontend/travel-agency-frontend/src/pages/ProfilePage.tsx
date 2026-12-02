@@ -7,7 +7,13 @@ import { Avatar, Button, Input, Modal } from '@/components/ui';
 import AvatarCropDialog from '@/components/profile/AvatarCropDialog';
 import ManagerCardWorkspace from '@/components/profile/ManagerCardWorkspace';
 import { deleteAvatar, updateProfile, uploadAvatar } from '@/api/auth';
-import { getManagerCard, updateManagerCard, type ManagerPublicCard } from '@/api/managerCard';
+import {
+  addManagerTripPhoto,
+  deleteManagerTripPhoto,
+  getManagerCard,
+  updateManagerCard,
+  type ManagerPublicCard,
+} from '@/api/managerCard';
 import { authFormError } from '@/domain/authFormErrors';
 import { inspectAvatarFile, loadStraight, type AvatarBitmap } from '@/domain/avatarCrop';
 import { managerCardProblemFields, type ManagerCardWrite } from '@/domain/managerCardForm';
@@ -30,9 +36,8 @@ const BREADCRUMBS = [
 ];
 
 const PASSWORD_MASK = '••••••••';
-const serif = { fontFamily: 'Georgia, "Times New Roman", serif' };
 const panel =
-  'max-w-full w-full shrink-0 rounded-[28px] border border-[#30281c]/10 bg-[#fffcf8] p-6 shadow-[0_24px_60px_#30241214]';
+  'max-w-full w-full shrink-0 rounded-[28px] border border-sand bg-warm-white p-6 shadow-card';
 
 function formFrom(person: User | null) {
   return {
@@ -157,22 +162,34 @@ export default function ProfilePage() {
     };
   }, [showCard, userId, avatar, firstName, lastName, cardReload]);
 
+  const applyCard = useCallback((updated: ManagerPublicCard) => {
+    cardSeq.current += 1;
+    hadCard.current = true;
+    setCard(updated);
+    setCardPhase('ready');
+    setRefreshError(undefined);
+  }, []);
+
   const saveCard = useCallback(async (payload: ManagerCardWrite) => {
     try {
       const updated = await updateManagerCard(payload);
       // Чтение, начатое до сохранения, не должно затереть этот ответ.
-      cardSeq.current += 1;
-      hadCard.current = true;
-      setCard(updated);
-      setCardPhase('ready');
-      setRefreshError(undefined);
+      applyCard(updated);
       toast.success('Визитка сохранена');
     } catch (err) {
       const fields = managerCardProblemFields(err);
       if (fields.position || fields.tourismSince || fields.about || fields.tags) throw fields;
       throw { form: authFormError(err, 'profile').text };
     }
-  }, []);
+  }, [applyCard]);
+
+  const addPhoto = useCallback(async (file: File) => {
+    applyCard(await addManagerTripPhoto(file));
+  }, [applyCard]);
+
+  const removePhoto = useCallback(async (photoId: string) => {
+    applyCard(await deleteManagerTripPhoto(photoId));
+  }, [applyCard]);
 
   async function handleSave(event?: FormEvent) {
     event?.preventDefault();
@@ -331,10 +348,10 @@ export default function ProfilePage() {
         <Breadcrumbs items={BREADCRUMBS} />
 
         <div>
-          <h1 className="text-4xl font-medium text-[#1c1915]" style={serif}>
+          <h1 className="font-heading text-4xl font-semibold text-dark">
             Профиль
           </h1>
-          <p className="mt-2 max-w-xl text-sm text-[#5c564e]">
+          <p className="mt-2 max-w-xl text-sm text-warm-gray">
             {isStaff
               ? 'Визитка, которую видят клиенты, и настройки вашего аккаунта.'
               : 'Ваши данные и вход в аккаунт.'}
@@ -361,8 +378,8 @@ export default function ProfilePage() {
                   tabIndex={selected ? 0 : -1}
                   className={
                     selected
-                      ? 'rounded-full bg-[#1c1915] px-4 py-2 text-sm font-semibold text-[#f3eee6]'
-                      : 'rounded-full border border-[#30281c]/10 bg-[#fffcf8] px-4 py-2 text-sm font-medium text-[#3a342c]'
+                      ? 'rounded-full bg-dark px-4 py-2 text-sm font-semibold text-warm-white'
+                      : 'rounded-full border border-sand bg-warm-white px-4 py-2 text-sm font-medium text-dark'
                   }
                   onClick={() => setTab(id)}
                   onKeyDown={(event) => {
@@ -393,6 +410,8 @@ export default function ProfilePage() {
                 setCardReload((value) => value + 1);
               }}
               onSave={saveCard}
+              onAddPhoto={addPhoto}
+              onDeletePhoto={removePhoto}
             />
           </div>
         ) : null}
@@ -406,14 +425,14 @@ export default function ProfilePage() {
           >
             <section aria-label="Личные данные" className={panel}>
               <div className="flex items-start justify-between gap-4">
-                <h2 className="text-3xl font-medium text-[#1c1915]" style={serif}>
+                <h2 className="font-heading text-3xl font-semibold text-dark">
                   Личные данные
                 </h2>
                 <Button type="button" variant="ghost" size="sm" onClick={openPersonal}>
                   Изменить
                 </Button>
               </div>
-              <p className="mt-2 text-sm text-[#5c564e]">
+              <p className="mt-2 text-sm text-warm-gray">
                 {isStaff
                   ? 'Фото и имя видят клиенты в вашей визитке. Телефон клиентам не показывается.'
                   : 'Так к вам будут обращаться менеджеры.'}
@@ -421,11 +440,11 @@ export default function ProfilePage() {
               <div className="mt-6 flex min-w-0 flex-col items-start gap-5 sm:flex-row">
                 <Avatar src={storeUser.avatar} name={fullName} size="xl" />
                 <div className="min-w-0 w-full sm:w-auto sm:flex-1">
-                  <p className="text-sm font-medium text-[#1c1915]">Фото профиля</p>
-                  <p className="text-sm text-[#5c564e]">
+                  <p className="text-sm font-medium text-dark">Фото профиля</p>
+                  <p className="text-sm text-warm-gray">
                     {storeUser.avatar ? 'JPG или PNG до 5 МБ' : 'Фото не загружено. JPG или PNG до 5 МБ'}
                   </p>
-                  <p className="mt-3 break-words font-heading text-lg font-semibold text-[#1c1915]">{fullName}</p>
+                  <p className="mt-3 break-words font-heading text-lg font-semibold text-dark">{fullName}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {storeUser.avatar ? (
                       <>
@@ -447,7 +466,7 @@ export default function ProfilePage() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="shrink-0 text-[#8e3a34]"
+                          className="shrink-0 text-terracotta-dark"
                           aria-label="Удалить фото"
                           onClick={handleDeleteAvatar}
                           disabled={photoLocked}
@@ -466,41 +485,51 @@ export default function ProfilePage() {
                       {avatarError}
                     </p>
                   )}
-                  <div className="mt-4 border-t border-[#30281c]/10 pt-4">
-                    <p className="text-xs font-medium text-[#7a7268]">Телефон</p>
-                    {storeUser.phone ? <p className="mt-1 text-sm text-[#1c1915]">{storeUser.phone}</p> : null}
-                  </div>
+                  <dl className="mt-4 border-t border-sand pt-4">
+                    <div className="grid gap-1 py-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-baseline">
+                      <dt className="text-xs font-medium text-warm-gray">Имя</dt>
+                      <dd className="text-sm text-dark">{storeUser.firstName}</dd>
+                    </div>
+                    <div className="grid gap-1 border-t border-sand py-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-baseline">
+                      <dt className="text-xs font-medium text-warm-gray">Фамилия</dt>
+                      <dd className="text-sm text-dark">{storeUser.lastName}</dd>
+                    </div>
+                    <div className="grid gap-1 border-t border-sand py-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-baseline">
+                      <dt className="text-xs font-medium text-warm-gray">Телефон</dt>
+                      <dd className="text-sm text-dark">{storeUser.phone || null}</dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
             </section>
 
             <section aria-label="Вход в аккаунт" className={panel}>
-              <h2 className="text-3xl font-medium text-[#1c1915]" style={serif}>
+              <h2 className="font-heading text-3xl font-semibold text-dark">
                 Вход в аккаунт
               </h2>
-              <p className="mt-2 text-sm text-[#5c564e]">Данные для входа на сайт.</p>
+              <p className="mt-2 text-sm text-warm-gray">Данные для входа на сайт.</p>
               <div className="mt-6 space-y-5">
-                <div className="border-t border-[#30281c]/10 pt-4">
-                  <p className="text-xs font-medium text-[#7a7268]">Email</p>
-                  <p className="mt-1 text-sm text-[#1c1915]">{storeUser.email}</p>
-                  <p className="mt-1 text-xs text-[#5c564e]">
+                <div className="border-t border-sand pt-4">
+                  <p className="text-xs font-medium text-warm-gray">Email</p>
+                  <p className="mt-1 text-sm text-dark">{storeUser.email}</p>
+                  <p className="mt-1 text-xs text-warm-gray">
                     Email — ваш логин, сменить его самостоятельно нельзя. Если нужно, напишите в поддержку.
                   </p>
                 </div>
-                <div className="border-t border-[#30281c]/10 pt-4">
+                <div className="border-t border-sand pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-medium text-[#7a7268]">Пароль</p>
-                      <p className="mt-1 text-sm tracking-widest text-[#1c1915]">{PASSWORD_MASK}</p>
-                      <p className="mt-1 text-xs text-[#5c564e]">Длина не показана.</p>
+                      <p className="text-xs font-medium text-warm-gray">Пароль</p>
+                      <p className="mt-1 text-sm tracking-widest text-dark">{PASSWORD_MASK}</p>
+                      <p className="mt-1 text-xs text-warm-gray">Длина не показана.</p>
                     </div>
                     <Button type="button" size="sm" variant="ghost" onClick={openPassword}>
                       Сменить пароль
                     </Button>
                   </div>
                 </div>
-                {accountNotice && <p className="text-sm text-[#1c1915]">{accountNotice}</p>}
-                <p className="border-t border-[#30281c]/10 pt-4 text-sm text-[#5c564e]">
+                {accountNotice && <p className="text-sm text-dark">{accountNotice}</p>}
+                <p className="border-t border-sand pt-4 text-sm text-warm-gray">
                   Связанные аккаунты Google, VK и Telegram появятся позже.
                 </p>
               </div>

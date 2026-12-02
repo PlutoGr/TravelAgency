@@ -7,7 +7,10 @@ using TravelAgency.Identity.Application.Features.Auth.Commands.Login;
 using TravelAgency.Identity.Application.Features.Auth.Commands.Logout;
 using TravelAgency.Identity.Application.Features.Auth.Commands.RefreshToken;
 using TravelAgency.Identity.Application.Features.Auth.Commands.Register;
+using TravelAgency.Identity.Application.Features.Profile;
+using TravelAgency.Identity.Application.Features.Profile.Commands.AddManagerTripPhoto;
 using TravelAgency.Identity.Application.Features.Profile.Commands.DeleteAvatar;
+using TravelAgency.Identity.Application.Features.Profile.Commands.DeleteManagerTripPhoto;
 using TravelAgency.Identity.Application.Features.Profile.Commands.UpdateManagerCard;
 using TravelAgency.Identity.Application.Features.Profile.Commands.UpdateProfile;
 using TravelAgency.Identity.Application.Features.Profile.Commands.UploadAvatar;
@@ -109,6 +112,48 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("me/manager-card/photos")]
+    [Authorize(Policy = AuthPolicies.RequireManagerOrAdmin)]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ManagerPublicCardDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> AddManagerTripPhoto(IFormFile file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Bad Request",
+                Detail = TripPhotoText.EmptyFile
+            });
+
+        await using var stream = file.OpenReadStream();
+        var ms = new MemoryStream();
+        await stream.CopyToAsync(ms, ct);
+        ms.Position = 0;
+
+        var result = await _mediator.Send(
+            new AddManagerTripPhotoCommand(ms, file.FileName, file.ContentType, file.Length, ReadBearer()),
+            ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(result);
+    }
+
+    [HttpDelete("me/manager-card/photos/{photoId:guid}")]
+    [Authorize(Policy = AuthPolicies.RequireManagerOrAdmin)]
+    [ProducesResponseType(typeof(ManagerPublicCardDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteManagerTripPhoto(Guid photoId, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new DeleteManagerTripPhotoCommand(photoId, ReadBearer()), ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(result);
+    }
+
     [HttpPost("me/avatar")]
     [Authorize]
     [Consumes("multipart/form-data")]
@@ -159,5 +204,13 @@ public class AuthController : ControllerBase
 
         var result = await _mediator.Send(new DeleteAvatarCommand(bearer), ct);
         return Ok(result);
+    }
+
+    private string? ReadBearer()
+    {
+        var bearer = Request.Headers.Authorization.ToString();
+        if (bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return bearer["Bearer ".Length..].Trim();
+        return null;
     }
 }

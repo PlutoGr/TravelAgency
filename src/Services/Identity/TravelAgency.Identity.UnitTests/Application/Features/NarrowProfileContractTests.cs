@@ -52,7 +52,7 @@ public class NarrowProfileContractTests
             withPhoto.CreatedAt,
             ProfileMapper.BuildAvatarUrl(avatarId)));
 
-        var card = ProfileMapper.ToPublicCard(withPhoto);
+        var card = ProfileMapper.ToPublicCard(withPhoto, []);
         card.Id.Should().Be(withPhoto.Id);
         card.DisplayName.Should().Be("Марина Иванова");
         card.AvatarUrl.Should().Be(ProfileMapper.BuildAvatarUrl(avatarId));
@@ -60,8 +60,9 @@ public class NarrowProfileContractTests
         card.TourismSince.Should().BeNull();
         card.About.Should().BeNull();
         card.Tags.Should().BeEmpty();
+        card.Photos.Should().BeEmpty();
         var emptyCard = JsonSerializer.Serialize(
-            ProfileMapper.ToPublicCard(withoutPhoto),
+            ProfileMapper.ToPublicCard(withoutPhoto, []),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         emptyCard.Should().NotContain("avatarUrl");
         using var emptyDoc = JsonDocument.Parse(emptyCard);
@@ -69,6 +70,7 @@ public class NarrowProfileContractTests
         emptyDoc.RootElement.GetProperty("tourismSince").ValueKind.Should().Be(JsonValueKind.Null);
         emptyDoc.RootElement.GetProperty("about").ValueKind.Should().Be(JsonValueKind.Null);
         emptyDoc.RootElement.GetProperty("tags").GetArrayLength().Should().Be(0);
+        emptyDoc.RootElement.GetProperty("photos").GetArrayLength().Should().Be(0);
 
         UserSummaryResponse.Descriptor.Fields.InDeclarationOrder()
             .Select(field => field.Name)
