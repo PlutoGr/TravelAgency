@@ -6,4 +6,6 @@ public static class TripPhotoText
     public const string LimitReached = "Можно добавить не больше 6 фото.";
     public const string NotFound = "Снимок не найден.";
     public const string EmptyFile = "Подходят JPG, PNG или WebP.";
+    public const string ContentMismatch = "Файл не похож на изображение. Подходят JPG, PNG или WebP.";
+    public const string MediaContentMismatch = "File content does not match declared content type.";
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Trash2 } from 'lucide-react';
-import { Button, Modal } from '@/components/ui';
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { Button, CloseButton, Modal } from '@/components/ui';
 import type { ManagerTripPhoto } from '@/api/managerCard';
 
 export const TRIP_PHOTO_LIMIT = 6;
@@ -17,6 +17,12 @@ type TripPhotoGalleryProps = {
 const UPLOAD_FAILED = 'Не удалось загрузить фото. Попробуйте ещё раз.';
 const DELETE_FAILED = 'Не удалось удалить фото. Попробуйте ещё раз.';
 const VALIDATION_BOILERPLATE = 'One or more validation errors occurred.';
+const CONTENT_MISMATCH = 'File content does not match declared content type.';
+const CONTENT_MISMATCH_RU = 'Файл не похож на изображение. Подходят JPG, PNG или WebP.';
+
+function forScreen(text: string): string {
+  return text === CONTENT_MISMATCH ? CONTENT_MISMATCH_RU : text;
+}
 
 function texts(value: unknown): string[] {
   if (typeof value === 'string' && value.trim()) return [value.trim()];
@@ -34,13 +40,13 @@ function problemText(error: unknown, fallback: string): string {
     if (typeof errors === 'object' && errors !== null && !Array.isArray(errors)) {
       for (const value of Object.values(errors)) {
         const text = texts(value)[0];
-        if (text) return text;
+        if (text) return forScreen(text);
       }
     }
   }
   if (typeof data === 'object' && data !== null && 'detail' in data) {
     const detail = texts((data as { detail?: unknown }).detail)[0];
-    if (detail && detail !== VALIDATION_BOILERPLATE) return detail;
+    if (detail && detail !== VALIDATION_BOILERPLATE) return forScreen(detail);
   }
   if (error instanceof Error && error.message.trim() && !('response' in error)) return error.message.trim();
   return fallback;
@@ -54,6 +60,7 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
   const inputRef = useRef<HTMLInputElement>(null);
   const thumbs = useRef(new Map<string, HTMLButtonElement>());
   const triggerId = useRef<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -83,6 +90,7 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
       });
     }
     document.addEventListener('keydown', onKey, true);
+    dialogRef.current?.focus();
     return () => document.removeEventListener('keydown', onKey, true);
   }, [open, openId, photos]);
 
@@ -127,6 +135,14 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
   function openPhoto(photoId: string) {
     triggerId.current = photoId;
     setOpenId(photoId);
+  }
+
+  function step(delta: number) {
+    setOpenId((current) => {
+      const index = photos.findIndex((photo) => photo.id === current);
+      if (index < 0 || photos.length < 2) return current;
+      return photos[(index + delta + photos.length) % photos.length].id;
+    });
   }
 
   return (
@@ -228,23 +244,43 @@ export default function TripPhotoGallery({ photos, manage }: TripPhotoGalleryPro
       {open
         ? createPortal(
             <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-              <button
-                type="button"
-                aria-label="Закрыть просмотр"
-                className="absolute inset-0 bg-dark/70"
-                onClick={closeViewer}
-              />
+              <div className="absolute inset-0 bg-dark/70" onClick={closeViewer} />
               <div
+                ref={dialogRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label="Просмотр фото"
-                className="relative z-10 max-h-full max-w-5xl"
+                tabIndex={-1}
+                className="relative z-10 flex max-h-full w-full max-w-5xl flex-col items-center gap-3 outline-none"
               >
+                <div className="flex w-full justify-end">
+                  <CloseButton variant="overlay" aria-label="Закрыть просмотр" onClick={closeViewer} />
+                </div>
                 <img
                   src={open.fullUrl || open.url}
                   alt={photoName(openIndex)}
-                  className="max-h-[85vh] max-w-full rounded-[18px] object-contain"
+                  className="max-h-[70vh] max-w-full rounded-[18px] object-contain sm:max-h-[80vh]"
                 />
+                {photos.length > 1 ? (
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      aria-label="Предыдущее фото"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-dark shadow-button"
+                      onClick={() => step(-1)}
+                    >
+                      <ChevronLeft size={22} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Следующее фото"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-dark shadow-button"
+                      onClick={() => step(1)}
+                    >
+                      <ChevronRight size={22} aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>,
             document.body,

@@ -81,7 +81,7 @@ public sealed class TripPhotoMediaHttpClient(HttpClient httpClient) : ITripPhoto
                     if (prop.Value.ValueKind != JsonValueKind.Array)
                         continue;
                     map[prop.Name] = prop.Value.EnumerateArray()
-                        .Select(item => item.GetString() ?? "Некорректное значение.")
+                        .Select(item => ForScreen(item.GetString() ?? "Некорректное значение."))
                         .ToArray();
                 }
 
@@ -94,7 +94,7 @@ public sealed class TripPhotoMediaHttpClient(HttpClient httpClient) : ITripPhoto
             {
                 return new AppValidationException(new Dictionary<string, string[]>
                 {
-                    ["file"] = [text]
+                    ["file"] = [ForScreen(text)]
                 });
             }
         }
@@ -108,4 +108,7 @@ public sealed class TripPhotoMediaHttpClient(HttpClient httpClient) : ITripPhoto
             ["file"] = [TripPhotoText.EmptyFile]
         });
     }
+
+    private static string ForScreen(string text) =>
+        text == TripPhotoText.MediaContentMismatch ? TripPhotoText.ContentMismatch : text;
 }

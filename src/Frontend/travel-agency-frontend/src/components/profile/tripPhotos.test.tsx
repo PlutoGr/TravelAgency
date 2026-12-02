@@ -137,6 +137,28 @@ describe('фото из поездок', () => {
     expect(screen.queryByText(/One or more validation errors/)).not.toBeInTheDocument();
   });
 
+  it('несовпадение типа файла показывает русский текст, а не английскую фразу Media', async () => {
+    renderPage(
+      <WorkspaceHarness
+        onAdd={async () => {
+          throw {
+            response: {
+              data: {
+                detail: 'One or more validation errors occurred.',
+                errors: { FileContent: ['File content does not match declared content type.'] },
+              },
+            },
+          };
+        }}
+      />,
+    );
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['a'], 'note.jpg', { type: 'image/jpeg' })] } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Файл не похож на изображение. Подходят JPG, PNG или WebP.');
+    expect(screen.queryByText(/File content does not match/)).not.toBeInTheDocument();
+  });
+
   it('ошибка удаления видна после закрытия окна и не говорит о загрузке', async () => {
     renderPage(
       <DeleteHarness
@@ -198,9 +220,14 @@ describe('фото из поездок', () => {
     await user.keyboard('{Enter}');
 
     const dialog = await screen.findByRole('dialog', { name: 'Просмотр фото' });
+    expect(dialog).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Закрыть просмотр' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Следующее фото' })).toBeVisible();
     expect(within(dialog).getByRole('img', { name: 'Фото из поездки 1' })).toBeInTheDocument();
-    await user.keyboard('{ArrowRight}');
+    await user.click(within(dialog).getByRole('button', { name: 'Следующее фото' }));
     expect(within(dialog).getByRole('img', { name: 'Фото из поездки 2' })).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(within(dialog).getByRole('img', { name: 'Фото из поездки 1' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
     expect(screen.queryByRole('dialog', { name: 'Просмотр фото' })).not.toBeInTheDocument();

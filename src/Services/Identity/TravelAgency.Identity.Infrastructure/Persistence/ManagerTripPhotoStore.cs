@@ -5,7 +5,7 @@ using TravelAgency.Identity.Domain.Entities;
 
 namespace TravelAgency.Identity.Infrastructure.Persistence;
 
-public sealed class ManagerTripPhotoStore(IdentityDbContext db) : IManagerTripPhotoStore
+public sealed class ManagerTripPhotoStore(IdentityDbContext db, TimeProvider clock) : IManagerTripPhotoStore
 {
     public async Task<IReadOnlyList<ManagerTripPhoto>> ListAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -34,7 +34,7 @@ public sealed class ManagerTripPhotoStore(IdentityDbContext db) : IManagerTripPh
             return false;
         }
 
-        var createdAt = DateTime.UtcNow;
+        var createdAt = clock.GetUtcNow().UtcDateTime;
         if (existing.Count > 0)
         {
             var latest = existing.Max();

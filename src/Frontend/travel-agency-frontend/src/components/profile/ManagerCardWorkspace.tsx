@@ -49,7 +49,7 @@ function Check({ done }: { done: boolean }) {
       className={
         done
           ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-olive-dark text-xs text-white'
-          : 'inline-flex h-5 w-5 items-center justify-center rounded-full border border-sand text-xs text-warm-gray'
+          : 'inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-warm-gray bg-white'
       }
     >
       {done ? '✓' : ''}
