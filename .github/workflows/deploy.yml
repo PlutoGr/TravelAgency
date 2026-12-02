@@ -1,6 +1,11 @@
 # =====================================================================
 # CI/CD для TravelAgency: тесты -> сборка образов -> GHCR -> деплой на dev
 # Запускается при каждом push в ветку main.
+# Push без кода (та же классификация, что PR CI: .github/scripts/ci_changes.py)
+# не гоняет тесты, не собирает образы и не выкладывает сервер. Задачи при этом
+# стартуют и завершаются success; в deployed-sha пишется голова прогона, чтобы
+# ожидание Deploy не зависло. Пустой или сбойный список файлов — полный путь.
+# Ручной запуск и rollback_sha не меняются. Secret scan — отдельный workflow.
 # =====================================================================
 name: Deploy to dev
 
@@ -32,36 +37,94 @@ permissions:
   contents: read
 
 jobs:
+  # Есть ли в push код. Ошибка классификации не открывает короткий путь:
+  # code=true, и задачи ниже идут полным путём. Ручной запуск — тоже полный.
+  changes:
+    name: Изменения кода
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Список файлов push
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mark_code() { echo "code=true" >> "$GITHUB_OUTPUT"; }
+          if [ "$EVENT" != "push" ]; then
+            mark_code
+            exit 0
+          fi
+          zero=0000000000000000000000000000000000000000
+          if [ -z "${BEFORE:-}" ] || [ "$BEFORE" = "$zero" ]; then
+            mark_code
+            exit 0
+          fi
+          if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            mark_code
+            exit 0
+          fi
+          if ! git diff --name-only --no-renames "$BEFORE" "$HEAD" > "$RUNNER_TEMP/changed.txt"; then
+            mark_code
+            exit 0
+          fi
+          code=$(python3 .github/scripts/ci_changes.py < "$RUNNER_TEMP/changed.txt" || true)
+          if [ "$code" != "true" ] && [ "$code" != "false" ]; then
+            mark_code
+            exit 0
+          fi
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+
   # -------------------------------------------------------------------
   # 1. Тесты: восстановление зависимостей, сборка и dotnet test.
   #    Если тесты падают, образы не собираются и деплоя не будет.
+  #    Push без кода: задача стартует и сразу завершается success.
   # -------------------------------------------------------------------
   test:
     name: Тесты .NET
-    # При откате (rollback_sha) не нужны
-    if: ${{ !inputs.rollback_sha }}
+    needs: changes
+    # При откате не нужны. Сбойный список файлов уже code=true внутри успешной задачи.
+    # Падение самой задачи (checkout) не должно пушить образы: деплой при failure() не стартует.
+    if: ${{ !cancelled() && !inputs.rollback_sha && needs.changes.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Нет изменений кода
+        if: needs.changes.result == 'success' && needs.changes.outputs.code == 'false'
+        run: echo "Push без изменений кода — тесты .NET не нужны"
+
       # Забираем код репозитория
       - name: Checkout
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Ставим .NET 10 SDK (точная версия берётся из global.json)
       - name: Установка .NET 10 SDK
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       # Восстанавливаем NuGet-пакеты для всего решения
       - name: dotnet restore
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: dotnet restore TravelAgency.sln
 
       # Сборка в Release (TreatWarningsAsErrors включён в Directory.Build.props)
       - name: dotnet build
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: dotnet build TravelAgency.sln -c Release --no-restore
 
       # Запуск всех тестов решения
       - name: dotnet test
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: dotnet test TravelAgency.sln -c Release --no-build --verbosity normal
 
   # -------------------------------------------------------------------
@@ -71,8 +134,9 @@ jobs:
   # -------------------------------------------------------------------
   build:
     name: Образ ${{ matrix.name }}
-    needs: test
-    if: ${{ !inputs.rollback_sha }}
+    needs: [changes, test]
+    # Короткий путь тоже стартует задачу (success без сборки). Провал тестов сборку не пускает.
+    if: ${{ !cancelled() && !inputs.rollback_sha && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -104,16 +168,23 @@ jobs:
             context: src/Frontend/travel-agency-frontend
             dockerfile: src/Frontend/travel-agency-frontend/Dockerfile
     steps:
+      - name: Нет изменений кода
+        if: needs.changes.result == 'success' && needs.changes.outputs.code == 'false'
+        run: echo "Push без изменений кода — образ ${{ matrix.name }} не собирается"
+
       # Забираем код репозитория
       - name: Checkout
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Включаем buildx (сборщик с кешем и поддержкой нескольких платформ)
       - name: Настройка Docker Buildx
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Логин в GitHub Container Registry встроенным GITHUB_TOKEN (права packages: write выше)
       - name: Логин в ghcr.io
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -122,6 +193,7 @@ jobs:
 
       # Сборка и пуш образа с тегами latest и sha коммита; кеш слоёв хранится в GitHub Actions
       - name: Сборка и пуш образа
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
@@ -139,11 +211,12 @@ jobs:
   # -------------------------------------------------------------------
   deploy:
     name: Деплой на travelagency-dev
-    needs: build
+    needs: [changes, build]
     # Обычный деплой: после успешной сборки. Откат: сборка пропущена, деплоим сразу.
+    # Короткий путь: задача стартует, но окружение dev не занимает — выкладки не было.
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
-    environment: dev
+    environment: ${{ !(needs.changes.result == 'success' && needs.changes.outputs.code == 'false') && 'dev' || '' }}
     permissions:
       contents: read
       packages: read
@@ -152,9 +225,26 @@ jobs:
     env:
       DEV_HOST: ${{ secrets.DEV_SSH_HOST }}
     steps:
+      - name: Нет изменений кода
+        if: needs.changes.result == 'success' && needs.changes.outputs.code == 'false'
+        run: |
+          echo "Push без изменений кода — сервер не меняется"
+          printf '%s\n' "$HEAD_SHA" > deployed-sha.txt
+        env:
+          HEAD_SHA: ${{ github.sha }}
+
+      - name: Артефакт deployed-sha без выкладки
+        if: needs.changes.result == 'success' && needs.changes.outputs.code == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deployed-sha
+          path: deployed-sha.txt
+          retention-days: 90
+
       # Кладём приватный ключ deploy и отпечаток сервера из секретов
       # Секреты передаём через env, а не подставляем в текст скрипта
       - name: Настройка SSH
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -168,6 +258,7 @@ jobs:
       # при откате указанный коммит. Из него же на сервер берётся код (compose, конфиги, скрипты).
       # Тег проверяем, чтобы в команду не попало лишнее.
       - name: Выбор версии образов
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         env:
           ROLLBACK_SHA: ${{ inputs.rollback_sha }}
           CURRENT_SHA: ${{ github.sha }}
@@ -185,6 +276,7 @@ jobs:
       # В docker-compose.override.yml на сервере образы указаны как ...:${IMAGE_TAG:-latest}.
       # Старые образы других коммитов удаляем, чтобы не забивать диск.
       - name: Деплой по SSH
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         env:
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -244,6 +336,7 @@ jobs:
       # В обоих режимах /healthz отвечает Healthy, API через gateway на сервере отвечает 200.
       # Ждём до 5 минут, иначе пайплайн красный.
       - name: Проверка здоровья
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: |
           domain=$(ssh "deploy@$DEV_HOST" "sed -n 's/^SITE_DOMAIN=//p' /opt/travelagency/docker/.env | tail -n1" | tr -d "\"' \r")
           if [ -z "$domain" ]; then echo "SITE_DOMAIN на сервере не задан"; exit 1; fi
@@ -286,6 +379,7 @@ jobs:
       # HTTP/2, нашёл метод и дошёл до проверки токена. 12 (метод не найден), 13 (токен не задан
       # в контейнере), другой код или обрыв рукопожатия = провал.
       - name: Смоук gRPC (порт 8081)
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: |
           ssh "deploy@$DEV_HOST" 'bash -s' <<'EOF'
           set -u
@@ -340,9 +434,11 @@ jobs:
       # Фактически развёрнутый коммит для «Notify orchestrator»: только после успеха всех шагов выше
       # (деплой, проверка здоровья, смоук). При откате это rollback_sha, а не head_sha запуска.
       - name: Запись deployed-sha
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         run: printf '%s\n' "$IMAGE_TAG" > deployed-sha.txt
 
       - name: Артефакт deployed-sha
+        if: needs.changes.result != 'success' || needs.changes.outputs.code != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deployed-sha

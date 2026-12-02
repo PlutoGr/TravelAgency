@@ -5,7 +5,7 @@ Entered only for a Крупная feature whose `Тесты` is `сначала 
 
 **Who:** one cloud agent with the [test designer brief](../briefs/test-designer.md); the orchestrator reviews and publishes.
 
-**Section «Тест-кейсы»** on the `Feature-` page: stable cases. Each case has id (`ТК-1`), precondition, steps, expected result, level (unit / integration / e2e / ручная на dev), and whether it is automated. Choose the level for this feature; do not add ceremony. Derive cases from the thin TZ and from the epic «Архитектура» (the API and error paths this feature changes). No fragile cases, including ones tied to a calendar date. If a stable test cannot be written, omit it and say so. A gap goes to «Решения», never closed in silence.
+**Section «Тест-кейсы»** on the `Feature-` page: stable cases. Each case has id (`ТК-1`), precondition, steps, expected result, level (unit / integration / e2e / ручная на dev), and whether it is automated. Choose the level for this feature; do not add ceremony. Derive cases from the thin TZ and from the epic «Архитектура» (the API and error paths this feature changes). No fragile case: it must not depend on the current date or time, including a calendar date. If a stable test cannot be written, omit it and say so. A gap goes to «Решения», never closed in silence.
 
 An epic has no «Тест-кейсы» section. Owner epic acceptance compares the product to «Ожидания» and the etalon ([epic demo](13-epic-acceptance.md)).
 

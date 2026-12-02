@@ -104,7 +104,7 @@ describe('ChatWindow attachment stub', () => {
       senderName: senderId === 'manager-1' ? 'Марина' : 'Илья',
       senderRole: senderId === 'manager-1' ? 'manager' : 'client',
       text,
-      createdAt: new Date().toISOString(),
+      createdAt: '2026-10-08T12:00:00.000Z',
     }));
   });
 

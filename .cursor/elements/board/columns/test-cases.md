@@ -4,4 +4,4 @@
 - **While here:** a test-designer cloud agent drafts stable «Тест-кейсы»; the orchestrator reviews and publishes ([Тест-кейсы](../../../lifecycle/08-test-cases.md)).
 - **Leave:** → Разработка when «Полное ТЗ» holds. Owner question: stay here, `Question` in [memory](../../memory.md#question).
 - **Who moves:** orchestrator, with the stage comment.
-- **Required:** stable cases for the behavior this feature changes; automated ones marked; no fragile date-tied case; no empty «Выбрано» for this slice.
+- **Required:** stable cases for the behavior this feature changes; automated ones marked; no fragile case tied to the current date or time; no empty «Выбрано» for this slice.

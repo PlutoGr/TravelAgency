@@ -52,10 +52,14 @@ public sealed class CatalogDataSeeder(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public static async Task SeedAsync(CatalogDbContext db, ILogger logger, CancellationToken cancellationToken)
+    public static async Task SeedAsync(
+        CatalogDbContext db,
+        ILogger logger,
+        CancellationToken cancellationToken,
+        TimeProvider? clock = null)
     {
         var directions = await EnsureDirectionsAsync(db, cancellationToken);
-        var now = DateTime.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var tours = await db.Tours
             .Include(t => t.Offers)
             .Include(t => t.Days)

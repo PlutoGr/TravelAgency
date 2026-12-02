@@ -77,8 +77,8 @@ public class AuthResponseTransformProviderTests
             await t;
     }
 
-    private static readonly DateTime SampleAccessExpiresAt = DateTime.UtcNow.AddHours(1);
-    private static readonly DateTime SampleRefreshExpiresAt = DateTime.UtcNow.AddDays(30);
+    private static readonly DateTime SampleAccessExpiresAt = new(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime SampleRefreshExpiresAt = new(2099, 6, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private static string TokenJson(
         string accessToken = "access-123",
@@ -555,7 +555,7 @@ public class AuthResponseTransformProviderTests
         var tokenJson = kind switch
         {
             "missing" => TokenJson(includeRefreshExpiresAt: false),
-            "past" => TokenJson(refreshExpiresAt: DateTime.UtcNow.AddMinutes(-5)),
+            "past" => TokenJson(refreshExpiresAt: new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
             _ => TokenJson(refreshExpiresAt: DateTime.MinValue)
         };
         var provider = CreateProvider(logger: logger);

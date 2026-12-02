@@ -61,7 +61,7 @@ public class TourEntityTests
     public void ReplaceOffers_ReplacesOffers()
     {
         var tour = Tour.Create("Test Tour", "Description", TourType.Beach, "Greece", 7, null, null);
-        var validFrom = DateTime.UtcNow.AddDays(1);
+        var validFrom = new DateTime(2026, 10, 9, 0, 0, 0, DateTimeKind.Utc);
 
         var initialOffers = new[]
         {
