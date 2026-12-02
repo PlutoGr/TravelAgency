@@ -1,6 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { User as UserIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -294,26 +294,28 @@ describe('Profile avatar crop', () => {
     });
     renderProfile();
     const file = jpegFile();
+    const pointer = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
 
     const closers = [
-      (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' })),
-      (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })),
+      (dialog: HTMLElement) => pointer.click(within(dialog).getByRole('button', { name: 'Отмена' })),
+      (dialog: HTMLElement) => pointer.click(within(dialog).getByRole('button', { name: 'Закрыть' })),
       (dialog: HTMLElement) => {
         const backdrop = dialog.parentElement?.querySelector('[data-overlay]');
         if (!(backdrop instanceof HTMLElement)) throw new Error('backdrop missing');
-        fireEvent.click(backdrop);
+        return pointer.click(backdrop);
       },
-      (dialog: HTMLElement) => {
+      async (dialog: HTMLElement) => {
         if (!dialog.isConnected) throw new Error('dialog missing');
-        fireEvent.keyDown(document, { key: 'Escape' });
+        await pointer.keyboard('{Escape}');
       },
     ];
 
     for (const close of closers) {
       const dialog = await openCrop(file);
       expect(screen.getByTestId('location').textContent).toBe('/dashboard/profile');
+      await waitFor(() => expect(dialog).toHaveStyle({ opacity: '1' }));
       expect(within(dialog).getByRole('button', { name: 'Отмена' })).toBeEnabled();
-      close(dialog);
+      await close(dialog);
       await waitFor(() => {
         expect(dialog).not.toBeInTheDocument();
         expect(screen.queryByRole('dialog', { name: 'Обрезка фото' })).not.toBeInTheDocument();
