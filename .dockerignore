@@ -25,6 +25,9 @@
 **/*.trx
 **/*.coverage
 
+# Review screenshots stay in git for the PR and do not enter image builds
+pr-screenshots/
+
 # Misc
 **/*.log
 **/.DS_Store
