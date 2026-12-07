@@ -9,7 +9,7 @@ import { useUIStore } from '@/store/uiStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { usePublicSiteSettings } from '@/store/siteSettingsStore';
 import { Button, Avatar } from '@/components/ui';
-import { headerCabinetItems, headerExtraItems, cabinetTitle } from './cabinetNav';
+import { cabinetChrome } from './cabinetNav';
 
 const NAV_LINKS = [
   { label: 'Туры', href: '/tours' },
@@ -27,8 +27,7 @@ export default function Header() {
   const { pathname } = useLocation();
 
   const { user, isAuthenticated, logout } = useAuthStore();
-  const cabinetItems = headerCabinetItems(pathname, user?.role);
-  const extraItems = headerExtraItems(pathname, user?.role);
+  const chrome = cabinetChrome(pathname, user?.role);
   const { isMobileMenuOpen, toggleMobileMenu, closeMobileMenu, openAuthModal } =
     useUIStore();
   const favoriteCount = useFavoritesStore((s) => s.count);
@@ -181,7 +180,7 @@ export default function Header() {
                     </div>
 
                     <div className="py-1">
-                      {[...cabinetItems, ...extraItems].map((item) => (
+                      {chrome.items.map((item) => (
                         <DropdownLink
                           key={item.path}
                           icon={item.icon}
@@ -190,6 +189,22 @@ export default function Header() {
                         />
                       ))}
                     </div>
+
+                    {chrome.otherSections.length > 0 && (
+                      <div className="border-t border-sand py-1">
+                        <p className="px-4 pb-1 pt-1 text-xs font-medium text-warm-gray">
+                          Другие разделы
+                        </p>
+                        {chrome.otherSections.map((item) => (
+                          <DropdownLink
+                            key={item.path}
+                            icon={item.icon}
+                            label={item.label}
+                            onClick={() => openCabinetPath(item.path)}
+                          />
+                        ))}
+                      </div>
+                    )}
 
                     <div className="border-t border-sand pt-1">
                       <DropdownLink
@@ -227,6 +242,9 @@ export default function Header() {
             )}
           </Link>
           <button
+            type="button"
+            aria-label="Меню"
+            aria-expanded={isMobileMenuOpen}
             onClick={toggleMobileMenu}
             className="cursor-pointer rounded-full p-2 text-dark/70 transition-colors hover:bg-sand"
           >
@@ -289,9 +307,9 @@ export default function Header() {
                   </div>
                   <div role="group" aria-labelledby="cabinet-menu-title" className="flex flex-col gap-2">
                     <p id="cabinet-menu-title" className="px-4 font-heading text-sm font-semibold text-dark/70">
-                      {cabinetTitle(pathname)}
+                      {chrome.title}
                     </p>
-                    {cabinetItems.map((item) => (
+                    {chrome.items.map((item) => (
                       <button
                         key={item.path}
                         onClick={() => openCabinetPath(item.path)}
@@ -300,15 +318,22 @@ export default function Header() {
                         {item.label}
                       </button>
                     ))}
-                    {extraItems.map((item) => (
-                      <button
-                        key={item.path}
-                        onClick={() => openCabinetPath(item.path)}
-                        className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-primary transition-colors hover:bg-sand"
-                      >
-                        {item.label}
-                      </button>
-                    ))}
+                    {chrome.otherSections.length > 0 && (
+                      <>
+                        <p className="mt-2 px-4 font-heading text-sm font-semibold text-dark/70">
+                          Другие разделы
+                        </p>
+                        {chrome.otherSections.map((item) => (
+                          <button
+                            key={item.path}
+                            onClick={() => openCabinetPath(item.path)}
+                            className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-primary transition-colors hover:bg-sand"
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
                     <button
                       onClick={() => {
                         handleLogout();

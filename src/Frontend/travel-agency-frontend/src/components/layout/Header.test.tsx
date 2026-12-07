@@ -8,6 +8,7 @@ import * as authApi from '@/api/auth';
 import Header from './Header';
 import Footer from './Footer';
 import Sidebar from './Sidebar';
+import { cabinetChrome } from './cabinetNav';
 import { EMPTY_SITE_SETTINGS } from '@/domain/siteSettings';
 import { useAuthStore } from '@/store/authStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
@@ -246,6 +247,7 @@ describe('Header pointer', () => {
     expect(screen.getByRole('button', { name: 'Выход' })).toHaveClass('cursor-pointer');
     expect(screen.queryByRole('button', { name: 'Панель менеджера' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Другие разделы')).not.toBeInTheDocument();
     const email = screen.getByText('marina@example.com');
     expect(email.tagName).toBe('P');
     expect(email).not.toHaveClass('cursor-pointer');
@@ -279,11 +281,21 @@ describe('Header pointer', () => {
     renderHeader('/manager/bookings');
     await user.click(screen.getByRole('button', { name: /Марина/ }));
     const menu = screen.getByRole('group', { name: 'Меню кабинета' });
+    expect(within(menu).getByText('Другие разделы')).toBeInTheDocument();
+    expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      'Дашборд',
+      'Бронирования',
+      'Туры',
+      'Клиенты',
+      'Личный кабинет',
+      'Выход',
+    ]);
     for (const label of ['Дашборд', 'Бронирования', 'Туры', 'Клиенты', 'Личный кабинет', 'Выход']) {
       expect(within(menu).getByRole('button', { name: label })).toHaveClass('cursor-pointer');
     }
     expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Профиль' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Избранное' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
     await user.click(within(menu).getByRole('button', { name: 'Клиенты' }));
     expect(locationText()).toBe('/manager/clients');
@@ -295,9 +307,16 @@ describe('Header pointer', () => {
     renderHeader('/admin/users');
     await user.click(screen.getByRole('button', { name: /Марина/ }));
     const menu = screen.getByRole('group', { name: 'Меню кабинета' });
-    for (const label of ['Панель менеджера', 'Пользователи', 'Настройки сайта', 'Личный кабинет', 'Выход']) {
-      expect(within(menu).getByRole('button', { name: label })).toBeInTheDocument();
-    }
+    expect(within(menu).getByText('Другие разделы')).toBeInTheDocument();
+    expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      'Пользователи',
+      'Настройки сайта',
+      'Личный кабинет',
+      'Панель менеджера',
+      'Выход',
+    ]);
+    expect(within(menu).queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Избранное' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Дашборд' })).not.toBeInTheDocument();
     await user.click(within(menu).getByRole('button', { name: 'Настройки сайта' }));
@@ -314,6 +333,7 @@ describe('Header pointer', () => {
     const toggle = menuToggle();
     expect(toggle).toHaveClass('cursor-pointer');
     await user.click(toggle);
+    expect(screen.getByText('Другие разделы')).toBeInTheDocument();
     for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
       const buttons = screen.getAllByRole('button', { name: label });
       expect(buttons.length).toBeGreaterThan(0);
@@ -352,9 +372,8 @@ describe('Header pointer', () => {
     const sidebar = document.querySelector('aside');
     expect(sidebar).not.toBeNull();
     expect(sidebar?.querySelector('.cursor-pointer')).toBeNull();
-    const toggle = document.querySelector('button svg.lucide-menu')?.closest('button');
-    expect(toggle).not.toBeNull();
-    expect(toggle?.className.split(' ')).not.toContain('cursor-pointer');
+    expect(sidebar?.querySelector('button')).toBeNull();
+    expect(document.querySelector('button svg.lucide-menu')).toBeNull();
 
     const footer = document.querySelector('footer');
     expect(footer?.querySelector('.cursor-pointer')).toBeNull();
@@ -362,5 +381,78 @@ describe('Header pointer', () => {
     expect(subscribe.className).toContain('disabled:cursor-not-allowed');
     expect(subscribe.className.split(' ')).not.toContain('cursor-pointer');
     expect(subscribe).toBeDisabled();
+  });
+
+  it('администратор на панели менеджера видит администрирование в блоке, без избранного', async () => {
+    const user = userEvent.setup();
+    signIn('admin');
+    renderHeader('/manager');
+    await user.click(screen.getByRole('button', { name: /Марина/ }));
+    const menu = screen.getByRole('group', { name: 'Меню кабинета' });
+    expect(within(menu).getByText('Другие разделы')).toBeInTheDocument();
+    expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      'Дашборд',
+      'Бронирования',
+      'Туры',
+      'Клиенты',
+      'Личный кабинет',
+      'Администрирование',
+      'Выход',
+    ]);
+    expect(within(menu).queryByRole('button', { name: 'Избранное' })).not.toBeInTheDocument();
+  });
+});
+
+describe('cabinetChrome', () => {
+  it('один адрес держит один значок, блок зависит от роли и текущего кабинета', () => {
+    const paths = ['/', '/dashboard', '/dashboard/bookings', '/manager', '/manager/clients', '/admin', '/admin/settings'];
+    const roles = ['client', 'manager', 'admin'] as const;
+    const iconByPath = new Map<string, unknown>();
+
+    for (const role of roles) {
+      for (const path of paths) {
+        const chrome = cabinetChrome(path, role);
+        for (const item of [...chrome.items, ...chrome.otherSections]) {
+          const previous = iconByPath.get(item.path);
+          if (previous === undefined) iconByPath.set(item.path, item.icon);
+          else expect(item.icon).toBe(previous);
+        }
+      }
+    }
+
+    const icons = [...iconByPath.values()];
+    expect(new Set(icons).size).toBe(icons.length);
+    expect(iconByPath.get('/dashboard')).not.toBe(iconByPath.get('/manager'));
+
+    const clientHome = cabinetChrome('/dashboard', 'client');
+    expect(clientHome.title).toBe('Личный кабинет');
+    expect(clientHome.items.map((item) => item.label)).toEqual([
+      'Главная',
+      'Мои бронирования',
+      'Избранное',
+      'Профиль',
+    ]);
+    expect(clientHome.otherSections).toEqual([]);
+    expect(clientHome.items.some((item) => item.label === 'Избранное')).toBe(true);
+
+    const managerPanel = cabinetChrome('/manager', 'manager');
+    expect(managerPanel.otherSections.map((item) => item.label)).toEqual(['Личный кабинет']);
+    expect(managerPanel.items.some((item) => item.label === 'Избранное')).toBe(false);
+    expect(managerPanel.otherSections[0]?.icon).toBe(clientHome.items[0]?.icon);
+
+    const adminOnDashboard = cabinetChrome('/dashboard', 'admin');
+    expect(adminOnDashboard.otherSections.map((item) => item.label)).toEqual([
+      'Панель менеджера',
+      'Администрирование',
+    ]);
+    expect(adminOnDashboard.otherSections[0]?.icon).toBe(managerPanel.items[0]?.icon);
+
+    const adminHome = cabinetChrome('/admin/users', 'admin');
+    expect(adminHome.title).toBe('Администрирование');
+    expect(adminHome.items.map((item) => item.label)).toEqual(['Пользователи', 'Настройки сайта']);
+    expect(adminHome.otherSections.map((item) => item.path)).toEqual(['/dashboard', '/manager']);
+    expect(adminHome.otherSections.some((item) => item.path === '/admin')).toBe(false);
+
+    expect(cabinetChrome('/tours', null).otherSections).toEqual([]);
   });
 });

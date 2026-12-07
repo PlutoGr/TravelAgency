@@ -29,10 +29,13 @@ Do not add a second button, card, field or avatar.
 
 ## Cabinet and navigation
 - Public: `PublicLayout` — fixed `Header`, optional `SiteBanner`, main, `Footer`.
-- Client: `DashboardLayout`, sidebar title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль. On the client cabinet and on the public site the header profile menu uses these four names and destinations. «Выход» is only in the header menu. «Панель менеджера» and «Администрирование» stay only in the header, not in the client sidebar.
-- Manager: `ManagerLayout`, sidebar title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты. An admin also gets «Администрирование» `/admin`. On that screen the header profile menu uses the same items. «Личный кабинет» (`/dashboard`) and «Выход» stay only in the header.
-- Admin: `AdminLayout`, sidebar title «Администрирование»: Панель менеджера `/manager`, Пользователи `/admin/users`, Настройки сайта `/admin/settings`. On that screen the header profile menu uses those items. «Личный кабинет» and «Выход» stay only in the header.
-- Both cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is a column; below `lg` a round primary button at the bottom left opens a drawer. Public nav links show from `md`.
+- One function, `cabinetChrome` in `cabinetNav.ts`, takes the pathname and the role and returns the column title, the current cabinet items and the «Другие разделы» block. `Header`, `DashboardLayout`, `ManagerLayout` and `AdminLayout` read it. The header has no list of its own.
+- Client column title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль. «Избранное» is only in this list. The header heart stays for every role and for a guest and is not a cabinet item.
+- Manager column title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты.
+- Admin column title «Администрирование»: Пользователи `/admin/users`, Настройки сайта `/admin/settings`.
+- «Другие разделы» lists the other cabinets this role can already open, except the current cabinet, in this order: «Личный кабинет» `/dashboard`, «Панель менеджера» `/manager` (manager and above), «Администрирование» `/admin` (admin). An empty block is not shown. The same block is in the column and in the header menu (the profile dropdown and the burger). «Выход» is only in the header menu.
+- One path has one icon. «Главная» and «Личный кабинет» share the `/dashboard` icon. «Дашборд» and «Панель менеджера» share the `/manager` icon, and that icon is not the `/dashboard` icon.
+- The three cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is a column. Below `md` the header burger shows the cabinet items, «Другие разделы» and «Выход». From `md` to `lg` there is no column and no burger: the cabinet opens from the profile dropdown. Public nav links show from `md`.
 - Header and sidebar are shared chrome. Change them when the task names them, or when the touched screen collides with them (content under the fixed header). Do not restyle them otherwise.
 
 ## Short cards
@@ -46,4 +49,4 @@ Do not add a second button, card, field or avatar.
 - Toasts are `react-hot-toast`. Modal overlay is blur, except the profile dialog, which uses a solid overlay.
 
 ## Mobile
-Default Tailwind breakpoints. The structural switch is `lg` (1024px): sidebar, header height 16→20, cabinet padding 4→8. Public nav switches at `md` (768px). Short cards do not switch: the same centered modal on desktop and on a phone, with margins and scroll inside the card. No right panel and no bottom sheet. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
+Default Tailwind breakpoints. The cabinet column switches at `lg` (1024px). The header, the public nav and the profile dropdown switch at `md` (768px). Below `md` the cabinet is in the header burger; there is no floating button and no drawer. From `md` to `lg` the column is hidden and the cabinet stays in the profile dropdown. Header height 16→20 and cabinet padding 4→8 switch at `lg`. Short cards do not switch: the same centered modal on desktop and on a phone, with margins and scroll inside the card. No right panel and no bottom sheet. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.

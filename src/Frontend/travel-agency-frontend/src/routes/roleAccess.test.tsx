@@ -154,6 +154,8 @@ describe('role access', () => {
       });
       expect(screen.getByTestId('location')).toHaveTextContent(url);
       expect(screen.getByRole('link', { name: 'Администрирование' })).toBeInTheDocument();
+      expect(screen.getByText('Другие разделы')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Избранное' })).not.toBeInTheDocument();
     },
   );
 
@@ -290,6 +292,7 @@ describe('role access', () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole('button', { name: 'ТП Тест' }));
+    expect(screen.getByText('Другие разделы')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Панель менеджера' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
     managerView.unmount();
@@ -301,6 +304,7 @@ describe('role access', () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole('button', { name: 'ТП Тест' }));
+    expect(screen.getByText('Другие разделы')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Панель менеджера' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Администрирование' })).toBeInTheDocument();
     adminView.unmount();
@@ -312,6 +316,7 @@ describe('role access', () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole('button', { name: 'ТП Тест' }));
+    expect(screen.queryByText('Другие разделы')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Панель менеджера' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Администрирование' })).not.toBeInTheDocument();
   });
