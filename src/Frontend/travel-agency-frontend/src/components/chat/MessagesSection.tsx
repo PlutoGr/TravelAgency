@@ -58,7 +58,13 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
   const listLoad = useRef(0);
   const tabRef = useRef(tab);
+  const cursorRef = useRef<string | null>(null);
   tabRef.current = tab;
+
+  function putCursor(cursor: string | null) {
+    cursorRef.current = cursor;
+    setNextCursor(cursor);
+  }
 
   const staffOnClient = audience === 'client' && role !== undefined && role !== 'client';
   const timeZone = userTimeZone();
@@ -73,7 +79,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     if (switchingTab) {
       setFilter({ kind: 'all' });
       setItems([]);
-      setNextCursor(null);
+      putCursor(null);
       setLoadedTab(null);
       setLoading(true);
     } else if (!quiet) setLoading(true);
@@ -88,7 +94,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
           const page = await listConversations(tab);
           if (cancelled || load !== listLoad.current) return;
           setItems(page.items);
-          setNextCursor(page.nextCursor);
+          putCursor(page.nextCursor);
           setLoadedTab(tab);
         }
       } catch {
@@ -147,7 +153,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     if (nextTab === tab) return;
     setFilter({ kind: 'all' });
     setItems([]);
-    setNextCursor(null);
+    putCursor(null);
     setLoadedTab(null);
     setLoading(true);
     setParams((prev) => {
@@ -162,14 +168,15 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   async function showMore() {
     if (!nextCursor) return;
     const requestedTab = tab;
+    const requestedCursor = nextCursor;
     const load = listLoad.current;
-    const page = await listConversations(requestedTab, nextCursor);
-    if (requestedTab !== tabRef.current || load !== listLoad.current) return;
+    const page = await listConversations(requestedTab, requestedCursor);
+    if (requestedTab !== tabRef.current || load !== listLoad.current || requestedCursor !== cursorRef.current) return;
     setItems((prev) => {
       const known = new Set(prev.map((item) => item.id));
       return [...prev, ...page.items.filter((item) => !known.has(item.id))];
     });
-    setNextCursor(page.nextCursor);
+    putCursor(page.nextCursor);
   }
 
   function born(message: ThreadMessage) {

@@ -995,6 +995,91 @@ describe('сценарии переписки', () => {
     expect(within(list).queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   });
 
+  it('«Показать ещё» во время обновления не подменяет курсор новой страницы', async () => {
+    signIn('manager');
+    let releaseMore: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: string }) => void) | null = null;
+    let releaseReload: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: string }) => void) | null = null;
+    let opened = false;
+    vi.mocked(listConversations).mockImplementation(async (_tab, cursor) => {
+      if (cursor) {
+        return new Promise((resolve) => {
+          releaseMore = resolve;
+        });
+      }
+      if (opened) {
+        return new Promise((resolve) => {
+          releaseReload = resolve;
+        });
+      }
+      opened = true;
+      return {
+        items: [
+          {
+            id: 'conv-mine',
+            clientId: 'client-1',
+            clientName: 'Мой клиент',
+            lastMessageText: 'моё',
+            lastMessageAt: '2026-04-03T10:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: 'page-2',
+      };
+    });
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    act(() => emit('onConversation', 'conv-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+
+    await act(async () => {
+      releaseReload?.({
+        items: [
+          {
+            id: 'conv-fresh',
+            clientId: 'client-4',
+            clientName: 'Свежий клиент',
+            lastMessageText: 'свежее',
+            lastMessageAt: '2026-04-03T12:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: 'page-fresh',
+      });
+    });
+    expect(await screen.findByRole('button', { name: /Свежий клиент/ })).toBeInTheDocument();
+
+    await act(async () => {
+      releaseMore?.({
+        items: [
+          {
+            id: 'conv-stale',
+            clientId: 'client-3',
+            clientName: 'Чужой клиент',
+            lastMessageText: 'чужое',
+            lastMessageAt: '2026-04-03T08:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: 'page-3',
+      });
+    });
+    expect(screen.queryByRole('button', { name: /Чужой клиент/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    await waitFor(() => expect(listConversations).toHaveBeenCalledWith('mine', 'page-fresh'));
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[1] === 'page-3')).toBe(false);
+  });
+
   it('диалог по адресу открывается, даже если его нет на первой странице', async () => {
     signIn('manager');
     vi.mocked(listConversations).mockResolvedValue({
