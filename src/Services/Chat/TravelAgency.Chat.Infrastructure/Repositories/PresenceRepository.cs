@@ -9,13 +9,37 @@ public sealed class PresenceRepository(ChatDbContext db) : IChatPresenceReposito
 {
     public async Task RecordVisitAsync(Guid userId, DateTime lastSeenAtUtc, bool isStaff, CancellationToken ct = default)
     {
-        var row = await db.Presences.SingleOrDefaultAsync(item => item.UserId == userId, ct);
-        if (row is null)
-            db.Presences.Add(ChatPresence.Record(userId, lastSeenAtUtc, isStaff));
-        else
-            row.Update(lastSeenAtUtc, isStaff);
+        var utc = ChatPresence.Record(userId, lastSeenAtUtc, isStaff).LastSeenAt;
 
-        await db.SaveChangesAsync(ct);
+        var updated = await db.Presences
+            .Where(item => item.UserId == userId && item.LastSeenAt <= utc)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(item => item.LastSeenAt, utc)
+                    .SetProperty(item => item.IsStaff, isStaff),
+                ct);
+        if (updated > 0)
+            return;
+
+        if (await db.Presences.AnyAsync(item => item.UserId == userId, ct))
+            return;
+
+        db.Presences.Add(ChatPresence.Record(userId, utc, isStaff));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            await db.Presences
+                .Where(item => item.UserId == userId && item.LastSeenAt <= utc)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(item => item.LastSeenAt, utc)
+                        .SetProperty(item => item.IsStaff, isStaff),
+                    ct);
+        }
     }
 
     public Task<DateTime?> LatestStaffVisitAsync(CancellationToken ct = default) =>

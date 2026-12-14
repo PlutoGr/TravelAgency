@@ -10,8 +10,10 @@ using Moq;
 using Testcontainers.PostgreSql;
 using TravelAgency.Chat.API.Hubs;
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Infrastructure.Persistence;
+using TravelAgency.Chat.Infrastructure.Repositories;
 using TravelAgency.Shared.Contracts.Authorization;
 using Xunit;
 
@@ -66,6 +68,8 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     public ManualSessionRevocationListener Revocations { get; } = new();
 
     public ChatEventProbe Events { get; } = new();
+
+    public PresenceVisitGate VisitGate { get; } = new();
 
     public CollectingLoggerProvider Logs { get; } = new();
 
@@ -172,6 +176,13 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
                 sp.GetRequiredService<SignalRChatEventPublisher>(),
                 Events));
             services.AddSingleton<Serilog.Core.ILogEventSink>(_ => new CollectingSerilogSink(Logs));
+
+            services.RemoveAll<IChatPresenceRepository>();
+            services.AddScoped<PresenceRepository>();
+            services.AddSingleton(VisitGate);
+            services.AddScoped<IChatPresenceRepository>(sp => new GatedPresenceRepository(
+                sp.GetRequiredService<PresenceRepository>(),
+                sp.GetRequiredService<PresenceVisitGate>()));
         });
 
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));

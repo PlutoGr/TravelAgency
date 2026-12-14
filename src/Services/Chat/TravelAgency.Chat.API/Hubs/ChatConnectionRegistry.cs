@@ -10,6 +10,7 @@ namespace TravelAgency.Chat.API.Hubs;
 public sealed class ChatConnectionRegistry(TimeProvider clock)
 {
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _presenceSend = new(1, 1);
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, Action>> _aborts = new();
     private readonly Dictionary<Guid, UserSlot> _users = new();
     private int _staffUsers;
@@ -44,6 +45,23 @@ public sealed class ChatConnectionRegistry(TimeProvider clock)
     public bool IsAgencyOnline
     {
         get { lock (_gate) return _staffUsers > 0; }
+    }
+
+    /// <summary>
+    /// Рассылка присутствия по одному. Сверка с реестром и отправка идут под одним замком,
+    /// чтобы более позднее событие не обгоняло уже отправленное.
+    /// </summary>
+    public async Task ExclusivePresenceAsync(Func<Task> send)
+    {
+        await _presenceSend.WaitAsync();
+        try
+        {
+            await send();
+        }
+        finally
+        {
+            _presenceSend.Release();
+        }
     }
 
     public void Register(Guid userId, string connectionId, Action abort)

@@ -515,6 +515,49 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task IdempotentResend_PublishesLiveEventsAgain()
+    {
+        var clientId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        await using var manager = await ConnectAsync(managerId, AppRoles.Manager);
+
+        var first = await SendOwnAsync(clientId, "retry-1", "Первое");
+        await WaitAsync(manager.Messages, item => item.Message.Id == first.Id);
+        await WaitAsync(manager.Updates, id => id == first.ConversationId);
+
+        var messagesBeforeRetry = manager.Messages.Count;
+        var updatesBeforeRetry = manager.Updates.Count;
+        var repeated = await SendOwnAsync(clientId, "retry-1", "Первое");
+        repeated.Id.Should().Be(first.Id);
+        await WaitUntilAsync(() => manager.Messages.Count > messagesBeforeRetry);
+        await WaitUntilAsync(() => manager.Updates.Count > updatesBeforeRetry);
+
+        var second = await SendOwnAsync(clientId, "retry-2", "Второе");
+        await WaitAsync(manager.Messages, item => item.Message.Id == second.Id);
+        var updatesAfterSecond = manager.Updates.Count;
+
+        var beforeSecondRetry = manager.Messages.Count;
+        var repeatedSecond = await SendOwnAsync(clientId, "retry-2", "Второе");
+        repeatedSecond.Id.Should().Be(second.Id);
+        await WaitUntilAsync(() => manager.Messages.Count > beforeSecondRetry);
+        await QuietAsync();
+        manager.Updates.Count.Should().Be(updatesAfterSecond);
+    }
+
+    [Fact]
+    public async Task OlderVisit_DoesNotReplaceNewerOne()
+    {
+        var userId = Guid.NewGuid();
+        await RecordVisitAsync(userId, Utc(10, 5, 0), staff: true);
+        await RecordVisitAsync(userId, Utc(10, 0, 0), staff: false);
+
+        var row = await LoadPresenceAsync(userId);
+        row.Should().NotBeNull();
+        SameTime(row!.LastSeenAt, Utc(10, 5, 0));
+        row.IsStaff.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Tk18_BroadcastFailure_KeepsSavedMessage_AndLogs()
     {
         var clientId = Guid.NewGuid();
@@ -591,11 +634,85 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task ReconnectDuringVisitWrite_DropsStaleOffline()
+    {
+        var clientId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        var visit = Utc(18, 0, 0);
+        At(visit);
+        await using var manager = await ConnectAsync(managerId, AppRoles.Manager);
+
+        _fixture.Factory.VisitGate.Hold();
+        try
+        {
+            await using (var first = await ConnectAsync(clientId, AppRoles.Client))
+            {
+                await WaitAsync(manager.Presence, item => IsUser(item, clientId) && item.Online);
+            }
+
+            await _fixture.Factory.VisitGate.WaitForEntryAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var beforeReconnect = manager.Presence.Count;
+            await using var again = await ConnectAsync(clientId, AppRoles.Client);
+            await WaitNewAsync(manager.Presence, beforeReconnect, item => IsUser(item, clientId) && item.Online);
+
+            _fixture.Factory.VisitGate.Release();
+            await QuietAsync();
+
+            manager.Presence.ToArray()
+                .Skip(beforeReconnect)
+                .Should()
+                .NotContain(item => IsUser(item, clientId) && !item.Online);
+            _fixture.Factory.Services.GetRequiredService<ChatConnectionRegistry>().IsOnline(clientId).Should().BeTrue();
+            (await LoadPresenceAsync(clientId)).Should().NotBeNull();
+            again.Presence.Should().NotContain(item => IsUser(item, clientId));
+        }
+        finally
+        {
+            _fixture.Factory.VisitGate.Release();
+        }
+
+        var watcherId = Guid.NewGuid();
+        await using var watcher = await ConnectAsync(watcherId, AppRoles.Client);
+        await manager.DisposeAsync();
+        await WaitAsync(watcher.Presence, item => item.Subject == "agency" && !item.Online);
+
+        _fixture.Factory.VisitGate.Hold();
+        try
+        {
+            await using (var staff = await ConnectAsync(managerId, AppRoles.Manager))
+            {
+                await WaitAsync(watcher.Presence, item => item.Subject == "agency" && item.Online);
+            }
+
+            await _fixture.Factory.VisitGate.WaitForEntryAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var beforeStaff = watcher.Presence.Count;
+            await using var staffAgain = await ConnectAsync(managerId, AppRoles.Manager);
+            await WaitNewAsync(watcher.Presence, beforeStaff, item => item.Subject == "agency" && item.Online);
+
+            _fixture.Factory.VisitGate.Release();
+            await QuietAsync();
+
+            watcher.Presence.ToArray()
+                .Skip(beforeStaff)
+                .Should()
+                .NotContain(item => item.Subject == "agency" && !item.Online);
+            _fixture.Factory.Services.GetRequiredService<ChatConnectionRegistry>().IsAgencyOnline.Should().BeTrue();
+            (await LoadPresenceAsync(managerId)).Should().NotBeNull();
+            _ = staffAgain;
+        }
+        finally
+        {
+            _fixture.Factory.VisitGate.Release();
+        }
+    }
+
     private void ResetHost()
     {
         _fixture.Factory.Events.Failure = null;
         _fixture.Factory.Sessions.Clear();
         _fixture.Factory.Logs.Clear();
+        _fixture.Factory.VisitGate.Release();
         _fixture.Factory.ApplyConversationClientDefaults();
         SetUser(ChatApiApplicationFactory.TestUserId, AppRoles.Client, "Test User");
     }
@@ -871,6 +988,15 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
     }
 
     private static Task QuietAsync() => Task.Delay(Quiet);
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var start = Stopwatch.StartNew();
+        while (!done() && start.Elapsed < WaitLimit)
+            await Task.Delay(20);
+
+        done().Should().BeTrue();
+    }
 
     private sealed class LiveConnection : IAsyncDisposable
     {

@@ -5,6 +5,7 @@ using Serilog.Events;
 using TravelAgency.Chat.API.Hubs;
 using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.DTOs;
+using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Chat.IntegrationTests;
@@ -78,6 +79,76 @@ public sealed class ManualSessionRevocationListener : ISessionRevocationListener
 
         _onRevoked(userId);
     }
+}
+
+/// <summary>Задерживает запись визита, чтобы проверить гонку переподключения.</summary>
+public sealed class PresenceVisitGate
+{
+    private readonly object _gate = new();
+    private TaskCompletionSource? _hold;
+    private TaskCompletionSource? _entered;
+
+    public void Hold()
+    {
+        lock (_gate)
+        {
+            _entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    public async Task WaitForEntryAsync(CancellationToken cancellationToken = default)
+    {
+        Task task;
+        lock (_gate)
+            task = _entered?.Task ?? Task.CompletedTask;
+
+        await task.WaitAsync(cancellationToken);
+    }
+
+    public void Release()
+    {
+        TaskCompletionSource? hold;
+        TaskCompletionSource? entered;
+        lock (_gate)
+        {
+            hold = _hold;
+            entered = _entered;
+            _hold = null;
+            _entered = null;
+        }
+
+        entered?.TrySetResult();
+        hold?.TrySetResult();
+    }
+
+    public async Task WaitIfHeldAsync()
+    {
+        TaskCompletionSource? hold;
+        TaskCompletionSource? entered;
+        lock (_gate)
+        {
+            hold = _hold;
+            entered = _entered;
+        }
+
+        entered?.TrySetResult();
+        if (hold is not null)
+            await hold.Task;
+    }
+}
+
+public sealed class GatedPresenceRepository(IChatPresenceRepository inner, PresenceVisitGate gate) : IChatPresenceRepository
+{
+    public async Task RecordVisitAsync(Guid userId, DateTime lastSeenAtUtc, bool isStaff, CancellationToken ct = default)
+    {
+        await gate.WaitIfHeldAsync();
+        await inner.RecordVisitAsync(userId, lastSeenAtUtc, isStaff, ct);
+    }
+
+    public Task<DateTime?> LatestStaffVisitAsync(CancellationToken ct = default) => inner.LatestStaffVisitAsync(ct);
+
+    public Task<DateTime?> FindVisitAsync(Guid userId, CancellationToken ct = default) => inner.FindVisitAsync(userId, ct);
 }
 
 public sealed class CollectingSerilogSink(CollectingLoggerProvider logs) : ILogEventSink

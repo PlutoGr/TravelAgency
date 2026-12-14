@@ -143,23 +143,28 @@ public class ChatHub(
 
         try
         {
-            if (change.NotifyUser)
+            await registry.ExclusivePresenceAsync(async () =>
             {
-                await Clients.Group(ChatRealtimeNames.Staff).SendAsync(
-                    ChatRealtimeNames.Presence,
-                    change.UserId,
-                    change.UserOnline,
-                    change.UserOnline ? null : change.LastSeenAt);
-            }
+                // Запись визита могла задержаться. За это время соединение уже перешло в другое состояние,
+                // и рассылать устаревший переход нельзя: нового пересечения нуля не будет.
+                if (change.NotifyUser && registry.IsOnline(change.UserId) == change.UserOnline)
+                {
+                    await Clients.Group(ChatRealtimeNames.Staff).SendAsync(
+                        ChatRealtimeNames.Presence,
+                        change.UserId,
+                        change.UserOnline,
+                        change.UserOnline ? null : change.LastSeenAt);
+                }
 
-            if (change.AgencyEdge)
-            {
-                await Clients.Group(ChatRealtimeNames.Clients).SendAsync(
-                    ChatRealtimeNames.Presence,
-                    ChatRealtimeNames.Agency,
-                    change.AgencyOnline,
-                    change.AgencyOnline ? null : change.LastSeenAt);
-            }
+                if (change.AgencyEdge && registry.IsAgencyOnline == change.AgencyOnline)
+                {
+                    await Clients.Group(ChatRealtimeNames.Clients).SendAsync(
+                        ChatRealtimeNames.Presence,
+                        ChatRealtimeNames.Agency,
+                        change.AgencyOnline,
+                        change.AgencyOnline ? null : change.LastSeenAt);
+                }
+            });
         }
         catch (Exception exception)
         {
@@ -167,7 +172,10 @@ public class ChatHub(
         }
     }
 
-    private async Task SendCounterpartPresenceAsync(ChatConversation conversation, string role)
+    private Task SendCounterpartPresenceAsync(ChatConversation conversation, string role) =>
+        registry.ExclusivePresenceAsync(() => SendCounterpartPresenceCoreAsync(conversation, role));
+
+    private async Task SendCounterpartPresenceCoreAsync(ChatConversation conversation, string role)
     {
         if (ChatAccessPolicy.IsClient(role))
         {
@@ -178,6 +186,12 @@ public class ChatHub(
             }
 
             var seen = AsUtc(await presence.LatestStaffVisitAsync(Context.ConnectionAborted));
+            if (registry.IsAgencyOnline)
+            {
+                await Clients.Caller.SendAsync(ChatRealtimeNames.Presence, ChatRealtimeNames.Agency, true, null);
+                return;
+            }
+
             await Clients.Caller.SendAsync(ChatRealtimeNames.Presence, ChatRealtimeNames.Agency, false, seen);
             return;
         }
@@ -192,6 +206,12 @@ public class ChatHub(
         }
 
         var visit = AsUtc(await presence.FindVisitAsync(conversation.ClientId, Context.ConnectionAborted));
+        if (registry.IsOnline(conversation.ClientId))
+        {
+            await Clients.Caller.SendAsync(ChatRealtimeNames.Presence, conversation.ClientId, true, null);
+            return;
+        }
+
         await Clients.Caller.SendAsync(ChatRealtimeNames.Presence, conversation.ClientId, false, visit);
     }
 

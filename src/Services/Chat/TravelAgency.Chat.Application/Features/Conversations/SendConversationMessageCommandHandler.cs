@@ -51,7 +51,18 @@ public sealed class SendConversationMessageCommandHandler(
                 clientMessageId,
                 cancellationToken);
             if (stored is not null)
-                return stored.ToConversationDto();
+            {
+                var storedDto = stored.ToConversationDto();
+                await ChatEventDispatch.AfterMessageAsync(
+                    events,
+                    logger,
+                    conversationCreated: stored.Seq == 1,
+                    stored.ConversationId,
+                    clientId,
+                    storedDto,
+                    cancellationToken);
+                return storedDto;
+            }
         }
 
         if (command.BookingId is Guid bookingId)
