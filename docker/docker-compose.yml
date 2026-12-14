@@ -42,6 +42,31 @@ services:
     volumes:
       - minio-data:/data
 
+  # clamd для Media по имени clamav:3310. Порт наружу не публикуется.
+  # Образ 1.4.7 уже содержит базы (тег пересобирается ежедневно). Тома нет:
+  # пустой том скрыл бы базы образа. freshclam выключен: с dev-сервера
+  # database.clamav.net отвечает отказом, и скрипт запуска контейнера падает.
+  # Новая сборка образа приезжает с деплоем. Память 1,5 ГиБ и ConcurrentDatabaseReload no.
+  clamav:
+    image: clamav/clamav:1.4.7
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      CLAMAV_NO_FRESHCLAMD: "true"
+    # Оба поля задают один предел 1,5 ГиБ: mem_limit и deploy.resources.
+    mem_limit: 1536m
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 6m
+
   gateway:
     build:
       context: ..
@@ -203,6 +228,9 @@ services:
       - JwtSettings__Audience=TravelAgency
       # REQUIRED for gRPC service-to-service auth (port 8081, internal only). Set GRPC_INTERNAL_SERVICE_TOKEN in your .env file.
       - GrpcSettings__InternalServiceToken=${GRPC_INTERNAL_SERVICE_TOKEN}
+      # clamd. Пустой Host в appsettings — заглушка, пока переменная не задана. Проверки файлов здесь нет.
+      - ClamAv__Host=clamav
+      - ClamAv__Port=3310
     depends_on:
       postgres:
         condition: service_healthy

@@ -21,7 +21,11 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
     /// Supports images (JPEG, PNG, WebP, GIF) and PDF.
     /// Thumbnails are auto-generated for images.
     /// </summary>
+    // Тело запроса 26 МиБ (26 × 1024 × 1024), как nginx 26m и MaxRequestBodySize шлюза.
+    // Лимит файла по назначению (Upload:MaxFileSizeBytes) не меняется.
     [HttpPost("upload")]
+    [RequestSizeLimit(26 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 26 * 1024 * 1024)]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(UploadMediaResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

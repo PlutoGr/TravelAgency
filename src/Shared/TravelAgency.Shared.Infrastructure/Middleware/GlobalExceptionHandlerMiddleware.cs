@@ -202,6 +202,7 @@ public class GlobalExceptionHandlerMiddleware
 
         return exception switch
         {
+            BadHttpRequestException badRequest => CreateHttpRequestProblemDetails(context, badRequest),
             ValidationException validationEx => CreateValidationProblemDetails(context, validationEx),
             ArgumentException argEx => CreateBadRequestProblemDetails(context, argEx),
             UnauthorizedAccessException => CreateUnauthorizedProblemDetails(context),
@@ -309,6 +310,29 @@ public class GlobalExceptionHandlerMiddleware
         }
 
         return owned ?? "validation";
+    }
+
+    /// <summary>
+    /// Kestrel rejects an oversized body with <see cref="BadHttpRequestException"/> (413).
+    /// Keep that status. A fixed detail does not repeat the framework message.
+    /// </summary>
+    private static ProblemDetails CreateHttpRequestProblemDetails(HttpContext context, BadHttpRequestException exception)
+    {
+        var status = exception.StatusCode is >= StatusCodes.Status400BadRequest and < 600
+            ? exception.StatusCode
+            : StatusCodes.Status400BadRequest;
+
+        var tooLarge = status == StatusCodes.Status413PayloadTooLarge;
+        return new ProblemDetails
+        {
+            Type = tooLarge
+                ? "https://tools.ietf.org/html/rfc7231#section-6.5.11"
+                : "https://tools.ietf.org/html/rfc7231#section-6.5.1",
+            Title = tooLarge ? "Payload Too Large" : "Bad Request",
+            Status = status,
+            Detail = tooLarge ? "The request body is too large." : "The request is invalid.",
+            Instance = context.Request.Path
+        };
     }
 
     private static ProblemDetails CreateBadRequestProblemDetails(HttpContext context, ArgumentException exception)
