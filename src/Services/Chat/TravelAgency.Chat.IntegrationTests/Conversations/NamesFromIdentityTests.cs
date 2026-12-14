@@ -15,6 +15,7 @@ using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Chat.Domain.Models;
 using TravelAgency.Chat.Infrastructure.Persistence;
+using TravelAgency.Chat.IntegrationTests.Grpc;
 using TravelAgency.Chat.IntegrationTests.Helpers;
 using TravelAgency.Shared.Contracts.Authorization;
 using Xunit;
@@ -249,6 +250,64 @@ public class NamesFromIdentityTests : IAsyncLifetime
         row.ManagerName.Should().Be("Менеджер " + managers[sample].ToString("N")[..8]);
         (await LoadConversation(sample)).ClientName.Should().Be(row.ClientName);
         await ClearAsync();
+    }
+
+    [Fact]
+    public async Task Limit100_EmptySnapshotsAndDistinctManagers_FillsNamesFromTwoIdentityCalls()
+    {
+        await ClearAsync();
+        try
+        {
+            const int pageSize = 100;
+            var managers = new Dictionary<Guid, Guid>(pageSize);
+            var names = new Dictionary<Guid, string>(pageSize * 2);
+            for (var n = 1; n <= pageSize; n++)
+            {
+                var clientId = IdentityGrpcClientBatchTests.Id(n);
+                var managerId = IdentityGrpcClientBatchTests.Id(pageSize + n);
+                managers[clientId] = managerId;
+                names[clientId] = "Клиент " + n.ToString("D3");
+                names[managerId] = "Менеджер " + n.ToString("D3");
+                await Append(new AppendChatMessage(
+                    clientId,
+                    "",
+                    clientId.ToString(),
+                    "Архив",
+                    SenderRole.Client,
+                    "текст",
+                    ClientMessageId: "batch-" + n.ToString("D3")));
+            }
+
+            _fixture.Factory.BookingGrpcClientMock
+                .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                    RemoteList<ClientBookingSnapshot>.Ok(ids.Select(id =>
+                        new ClientBookingSnapshot(Guid.NewGuid(), id, "InProgress", managers[id], BookingAt)).ToList()));
+
+            await using var identity = await IdentitySummaryDouble.StartAsync(names);
+            _fixture.Factory.IdentityGrpcClientMock
+                .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .Returns((IReadOnlyCollection<Guid> ids, CancellationToken ct) => identity.Client.GetUsersAsync(ids, ct));
+
+            var list = await List(IdentityGrpcClientBatchTests.Id(900), limit: 100);
+
+            identity.Calls.Select(call => call.Length).Should().Equal(100, 100);
+            identity.Calls.SelectMany(call => call).Should().OnlyHaveUniqueItems();
+            identity.CallsOverlapped.Should().BeFalse();
+            list.Items.Should().HaveCount(pageSize);
+            foreach (var item in list.Items)
+            {
+                item.ClientName.Should().Be(names[item.ClientId]);
+                item.ManagerId.Should().Be(managers[item.ClientId]);
+                item.ManagerName.Should().Be(names[managers[item.ClientId]]);
+            }
+
+            (await LoadConversation(IdentityGrpcClientBatchTests.Id(1))).ClientName.Should().Be(names[IdentityGrpcClientBatchTests.Id(1)]);
+        }
+        finally
+        {
+            await ClearAsync();
+        }
     }
 
     [Fact]
