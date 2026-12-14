@@ -110,5 +110,7 @@ public sealed class TripPhotoMediaHttpClient(HttpClient httpClient) : ITripPhoto
     }
 
     private static string ForScreen(string text) =>
-        text == TripPhotoText.MediaContentMismatch ? TripPhotoText.ContentMismatch : text;
+        text == TripPhotoText.MediaContentMismatch || text == TripPhotoText.MediaInvalidImage
+            ? TripPhotoText.ContentMismatch
+            : text;
 }

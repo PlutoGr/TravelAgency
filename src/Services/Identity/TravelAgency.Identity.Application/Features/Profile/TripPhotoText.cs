@@ -8,4 +8,5 @@ public static class TripPhotoText
     public const string EmptyFile = "Подходят JPG, PNG или WebP.";
     public const string ContentMismatch = "Файл не похож на изображение. Подходят JPG, PNG или WebP.";
     public const string MediaContentMismatch = "File content does not match declared content type.";
+    public const string MediaInvalidImage = "File is not a valid image.";
 }
