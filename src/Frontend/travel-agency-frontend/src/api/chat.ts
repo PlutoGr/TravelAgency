@@ -60,6 +60,7 @@ const TYPING_GAP_MS = 3000;
 let hubFactory: () => ChatHub = createSignalRHub;
 let hub: ChatHub | null = null;
 let starting: Promise<void> | null = null;
+let epoch = 0;
 let attached = false;
 const listeners = new Set<ChatListener>();
 const joined = new Set<string>();
@@ -158,6 +159,7 @@ function connection(): ChatHub {
 
 export async function disconnectChat(): Promise<void> {
   const current = hub;
+  epoch += 1;
   hub = null;
   starting = null;
   attached = false;
@@ -171,15 +173,25 @@ export async function disconnectChat(): Promise<void> {
   }
 }
 
-export async function ensureChatConnected(): Promise<void> {
+export async function ensureChatConnected(): Promise<ChatHub | null> {
+  const ticket = epoch;
   const current = connection();
-  if (current.state === signalR.HubConnectionState.Connected || current.state === 'Connected') return;
+  if (ticket !== epoch || hub !== current) return null;
+  if (current.state === signalR.HubConnectionState.Connected || current.state === 'Connected') return current;
   if (!starting) {
-    starting = current.start().finally(() => {
-      starting = null;
+    const pending = current.start().finally(() => {
+      if (starting === pending) starting = null;
     });
+    starting = pending;
   }
-  await starting;
+  const pending = starting;
+  try {
+    await pending;
+  } catch (error) {
+    if (ticket === epoch && hub === current) throw error;
+    return null;
+  }
+  return ticket === epoch && hub === current ? current : null;
 }
 
 export function subscribeChat(listener: ChatListener): () => void {
@@ -194,8 +206,12 @@ export async function joinConversation(conversationId: string): Promise<void> {
   if (!conversationId || joined.has(conversationId)) return;
   joined.add(conversationId);
   try {
-    await ensureChatConnected();
-    await connection().invoke('JoinConversation', conversationId);
+    const current = await ensureChatConnected();
+    if (!current) {
+      joined.delete(conversationId);
+      return;
+    }
+    await current.invoke('JoinConversation', conversationId);
   } catch (error) {
     joined.delete(conversationId);
     throw error;
@@ -204,9 +220,10 @@ export async function joinConversation(conversationId: string): Promise<void> {
 
 export async function leaveConversation(conversationId: string): Promise<void> {
   joined.delete(conversationId);
-  if (!hub) return;
+  const current = hub;
+  if (!current) return;
   try {
-    await hub.invoke('LeaveConversation', conversationId);
+    await current.invoke('LeaveConversation', conversationId);
   } catch {
     // Уход из группы не блокирует закрытие экрана.
   }
@@ -217,13 +234,15 @@ export async function notifyTyping(conversationId: string): Promise<boolean> {
   const last = typingAt.get(conversationId) ?? 0;
   if (now - last < TYPING_GAP_MS) return false;
   typingAt.set(conversationId, now);
-  await ensureChatConnected();
-  await connection().invoke('Typing', conversationId);
+  const current = await ensureChatConnected();
+  if (!current) return false;
+  await current.invoke('Typing', conversationId);
   return true;
 }
 
 /** Подмена хаба в тестах. В приложении не вызывается. */
 export function installChatHub(factory: () => ChatHub): void {
+  epoch += 1;
   hub = null;
   starting = null;
   attached = false;
@@ -233,6 +252,7 @@ export function installChatHub(factory: () => ChatHub): void {
 }
 
 export function resetChatHubForTests(): void {
+  epoch += 1;
   hub = null;
   starting = null;
   attached = false;

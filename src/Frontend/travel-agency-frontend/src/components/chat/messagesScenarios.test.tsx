@@ -891,4 +891,20 @@ describe('сценарии переписки', () => {
     expect(screen.getByText('Позднее')).toBeInTheDocument();
     expect(vi.mocked(getConversationMessages).mock.calls.length).toBe(calls);
   });
+
+  it('повтор после ошибки списка снимает ошибку', async () => {
+    vi.mocked(getMyConversation).mockRejectedValueOnce(new Error('network'));
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Не удалось загрузить сообщения')).toBeInTheDocument();
+    vi.mocked(getMyConversation).mockResolvedValue(
+      details({ header: { title: 'Турагентство', managerId: null, managerName: null } }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить сообщения')).not.toBeInTheDocument();
+  });
 });

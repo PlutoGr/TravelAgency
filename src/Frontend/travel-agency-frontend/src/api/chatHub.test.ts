@@ -98,4 +98,27 @@ describe('соединение чата', () => {
     expect(second.start).toHaveBeenCalledTimes(1);
     expect(first.start).toHaveBeenCalledTimes(1);
   });
+
+  it('незавершённый вход после выхода не вызывает метод следующего соединения', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = fakeHub();
+    first.start.mockImplementation(() => gate);
+
+    const pending = joinConversation('conv-1');
+    await vi.waitFor(() => expect(first.start).toHaveBeenCalled());
+    await disconnectChat();
+    release();
+    await pending;
+
+    expect(first.invoke).not.toHaveBeenCalled();
+
+    const second = fakeHub();
+    await ensureChatConnected();
+    expect(second.start).toHaveBeenCalledTimes(1);
+    expect(first.invoke).not.toHaveBeenCalled();
+    expect(second.invoke).not.toHaveBeenCalled();
+  });
 });
