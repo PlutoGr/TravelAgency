@@ -96,10 +96,15 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
         return response;
     }
 
+    public const int MaxClientIds = 100;
+
     public override async Task<GetClientBookingsResponse> GetClientBookings(
         GetClientBookingsRequest request,
         ServerCallContext context)
     {
+        if (request.ClientIds.Count > MaxClientIds)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "At most 100 client ids."));
+
         var clientIds = new List<Guid>(request.ClientIds.Count);
         foreach (var raw in request.ClientIds)
         {

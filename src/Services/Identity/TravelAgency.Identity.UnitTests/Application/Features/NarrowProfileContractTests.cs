@@ -79,6 +79,6 @@ public class NarrowProfileContractTests
             .Select(field => field.Name)
             .Should().Equal("user_id", "phone");
         IdentityGrpc.Descriptor.Methods.Select(method => method.Name)
-            .Should().Equal("GetUserSummary", "GetUserPhone");
+            .Should().Equal("GetUserSummary", "GetUsersSummary", "GetUserPhone");
     }
 }

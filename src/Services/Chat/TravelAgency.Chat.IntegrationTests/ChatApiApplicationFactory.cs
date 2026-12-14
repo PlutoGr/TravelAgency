@@ -204,8 +204,31 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
         IdentityGrpcClientMock
             .Setup(x => x.GetUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid userId, CancellationToken _) => IdentityUserLookup.Unavailable(userId));
+        IdentityGrpcClientMock
+            .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyCollection<Guid> ids, CancellationToken ct) => JoinUsersAsync(ids, ct));
 
         Clock.UtcNow = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+    }
+
+    private async Task<IdentityUsersLookup> JoinUsersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        var found = new List<IdentityUserLookup>();
+        var unavailable = false;
+        foreach (var id in ids.Distinct())
+        {
+            var lookup = await IdentityGrpcClientMock.Object.GetUserAsync(id, ct);
+            if (lookup is null || lookup.Status == IdentityLookupStatus.Unavailable)
+            {
+                unavailable = true;
+                continue;
+            }
+
+            if (lookup.Status == IdentityLookupStatus.Found)
+                found.Add(lookup);
+        }
+
+        return unavailable ? IdentityUsersLookup.Unavailable() : IdentityUsersLookup.Ok(found);
     }
 }
 

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Application.Exceptions;
@@ -24,7 +25,8 @@ public class SendMessageCommandHandlerTests
     private static readonly Guid BookingId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly Guid ClientId = Guid.NewGuid();
-    private const string DisplayName = "Test User";
+    private const string IdentityName = "Test User";
+    private const string TokenEmail = "token@example.com";
     private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero));
 
     public SendMessageCommandHandlerTests()
@@ -32,12 +34,21 @@ public class SendMessageCommandHandlerTests
         _bookingGrpcClient
             .GetBookingClientIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(ClientId);
+        _identity
+            .GetUsersAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult(IdentityUsersLookup.Ok(ids
+                    .Select(id => new IdentityUserLookup(IdentityLookupStatus.Found, id, IdentityName, AppRoles.Client))
+                    .ToList()));
+            });
         _handler = new SendMessageCommandHandler(
             _bookingGrpcClient,
             _currentUserService,
             _messageRepository,
             _conversations,
-            _identity,
+            new ConversationSupport(_bookingGrpcClient, _identity, _conversations),
             new SilentPublisher(),
             NullLogger<SendMessageCommandHandler>.Instance);
     }
@@ -54,13 +65,13 @@ public class SendMessageCommandHandlerTests
 
         _currentUserService.UserId.Returns(UserId);
         _currentUserService.Role.Returns(AppRoles.Client);
-        _currentUserService.DisplayName.Returns(DisplayName);
+        _currentUserService.DisplayName.Returns(TokenEmail);
 
         var createdMessage = ChatMessage.Create(
             Guid.NewGuid(),
             1,
             UserId.ToString(),
-            DisplayName,
+            IdentityName,
             SenderRole.Client,
             "Hello",
             Clock,
@@ -77,7 +88,7 @@ public class SendMessageCommandHandlerTests
         result.BookingId.Should().Be(BookingId);
         result.Text.Should().Be("Hello");
         result.SenderId.Should().Be(UserId.ToString());
-        result.SenderName.Should().Be(DisplayName);
+        result.SenderName.Should().Be(IdentityName);
         result.SenderRole.Should().Be(nameof(SenderRole.Client));
     }
 
@@ -108,7 +119,7 @@ public class SendMessageCommandHandlerTests
 
         _currentUserService.UserId.Returns(UserId);
         _currentUserService.Role.Returns(AppRoles.Manager);
-        _currentUserService.DisplayName.Returns(DisplayName);
+        _currentUserService.DisplayName.Returns(TokenEmail);
 
         var command = new SendMessageCommand(BookingId, "Hello");
         var act = async () => await _handler.Handle(command, CancellationToken.None);
@@ -152,7 +163,7 @@ public class SendMessageCommandHandlerTests
 
         _currentUserService.UserId.Returns(UserId);
         _currentUserService.Role.Returns(AppRoles.Manager);
-        _currentUserService.DisplayName.Returns(DisplayName);
+        _currentUserService.DisplayName.Returns(TokenEmail);
 
         AppendChatMessage? captured = null;
         _messageRepository
@@ -164,7 +175,7 @@ public class SendMessageCommandHandlerTests
                     Guid.NewGuid(),
                     1,
                     UserId.ToString(),
-                    DisplayName,
+                    captured.SenderName,
                     SenderRole.Manager,
                     captured.Text,
                     Clock,
@@ -178,7 +189,10 @@ public class SendMessageCommandHandlerTests
 
         await _messageRepository.Received(1).AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>());
         captured.Should().NotBeNull();
-        captured!.ClientId.Should().Be(ClientId);
+        captured!.SenderName.Should().Be(IdentityName);
+        captured.SenderName.Should().NotBe(TokenEmail);
+        captured.ClientName.Should().Be(IdentityName);
+        captured.ClientId.Should().Be(ClientId);
         captured.BookingId.Should().Be(BookingId);
         captured.Text.Should().Be("Test message");
         captured.SenderRole.Should().Be(SenderRole.Manager);

@@ -6,11 +6,20 @@ package identity;
 
 service IdentityGrpc {
   rpc GetUserSummary (GetUserSummaryRequest) returns (UserSummaryResponse);
+  rpc GetUsersSummary (GetUsersSummaryRequest) returns (GetUsersSummaryResponse);
   rpc GetUserPhone (GetUserPhoneRequest) returns (UserPhoneResponse);
 }
 
 message GetUserSummaryRequest {
   string user_id = 1;
+}
+
+message GetUsersSummaryRequest {
+  repeated string user_ids = 1;
+}
+
+message GetUsersSummaryResponse {
+  repeated UserSummaryResponse users = 1;
 }
 
 message UserSummaryResponse {

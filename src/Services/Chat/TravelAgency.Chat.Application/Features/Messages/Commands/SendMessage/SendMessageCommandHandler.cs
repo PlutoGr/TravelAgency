@@ -1,7 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
 using TravelAgency.Chat.Application.Abstractions;
-using TravelAgency.Chat.Application.Access;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
@@ -23,7 +23,7 @@ public sealed class SendMessageCommandHandler(
     ICurrentUserService currentUser,
     IChatMessageRepository messageRepository,
     IChatConversationRepository conversations,
-    IIdentityGrpcClient identity,
+    ConversationSupport support,
     IChatEventPublisher events,
     ILogger<SendMessageCommandHandler> logger)
     : IRequestHandler<SendMessageCommand, ChatMessageDto>
@@ -47,11 +47,16 @@ public sealed class SendMessageCommandHandler(
             throw new ForbiddenException("You do not have access to this booking.");
 
         var role = currentUser.Role;
-        var senderName = currentUser.DisplayName;
         var senderRole = MapRoleToSenderRole(role);
-        var clientName = await ClientNameAsync(userId, bookingClientId, senderName, cancellationToken);
+        var existing = await conversations.FindByClientIdAsync(bookingClientId, cancellationToken);
+        var (senderName, clientName) = await support.RequireNewMessageNamesAsync(
+            userId,
+            bookingClientId,
+            requireClientAccount: false,
+            existing is not null && existing.ClientName.Length > 0 ? existing.ClientName : null,
+            cancellationToken);
 
-        var conversationExisted = await conversations.FindByClientIdAsync(bookingClientId, cancellationToken) is not null;
+        var conversationExisted = existing is not null;
         var created = await messageRepository.AppendAsync(
             new AppendChatMessage(
                 bookingClientId,
@@ -72,23 +77,6 @@ public sealed class SendMessageCommandHandler(
             created.ToConversationDto(),
             cancellationToken);
         return created.ToDto();
-    }
-
-    private async Task<string> ClientNameAsync(
-        Guid userId,
-        Guid bookingClientId,
-        string senderName,
-        CancellationToken cancellationToken)
-    {
-        if (userId == bookingClientId)
-            return ClientNameSnapshot.FromSender(senderName);
-
-        var existing = await conversations.FindByClientIdAsync(bookingClientId, cancellationToken);
-        if (existing is not null && existing.ClientName.Length > 0)
-            return existing.ClientName;
-
-        var lookup = await identity.GetUserAsync(bookingClientId, cancellationToken);
-        return ClientNameSnapshot.FromIdentity(lookup);
     }
 
     private static SenderRole MapRoleToSenderRole(string role)

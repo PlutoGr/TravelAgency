@@ -116,4 +116,17 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
 
         return rows.ToDictionary(row => row.Id, row => $"{row.FirstName} {row.LastName}".Trim());
     }
+
+    public async Task<IReadOnlyList<User>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        var idList = ids.Distinct().ToList();
+        return await dbContext.Users.AsNoTracking()
+            .Where(user => idList.Contains(user.Id))
+            .ToListAsync(ct);
+    }
 }

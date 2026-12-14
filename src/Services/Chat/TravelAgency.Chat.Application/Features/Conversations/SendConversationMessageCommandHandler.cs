@@ -17,7 +17,8 @@ using TravelAgency.Shared.Contracts.Authorization;
 namespace TravelAgency.Chat.Application.Features.Conversations;
 
 /// <summary>
-/// Отправка через REST. После сохранения рассылает живые события; сбой рассылки ответ не меняет.
+/// Отправка через REST. Имена берутся из Identity. После сохранения рассылает живые события;
+/// сбой рассылки ответ не меняет. Повтор уже сохранённого сообщения Identity не вызывает.
 /// </summary>
 public sealed class SendConversationMessageCommandHandler(
     ICurrentUserService currentUser,
@@ -37,7 +38,7 @@ public sealed class SendConversationMessageCommandHandler(
             throw new ForbiddenException("Неизвестный пользователь.");
 
         var role = currentUser.Role;
-        var (clientId, clientName) = await ResolveTargetAsync(command, userId, role, cancellationToken);
+        var target = await ResolveTargetAsync(command, userId, role, cancellationToken);
 
         var clientMessageId = ChatMessage.NormalizeOptional(
             command.ClientMessageId,
@@ -46,7 +47,7 @@ public sealed class SendConversationMessageCommandHandler(
         if (clientMessageId is not null)
         {
             var stored = await messages.FindByClientMessageAsync(
-                clientId,
+                target.ClientId,
                 userId.ToString(),
                 clientMessageId,
                 cancellationToken);
@@ -58,7 +59,7 @@ public sealed class SendConversationMessageCommandHandler(
                     logger,
                     conversationCreated: stored.Seq == 1,
                     stored.ConversationId,
-                    clientId,
+                    target.ClientId,
                     storedDto,
                     cancellationToken);
                 return storedDto;
@@ -66,15 +67,21 @@ public sealed class SendConversationMessageCommandHandler(
         }
 
         if (command.BookingId is Guid bookingId)
-            await support.EnsureBookingOwnedByClientAsync(bookingId, clientId, cancellationToken);
+            await support.EnsureBookingOwnedByClientAsync(bookingId, target.ClientId, cancellationToken);
 
-        var conversationExisted = await conversations.FindByClientIdAsync(clientId, cancellationToken) is not null;
+        var (senderName, clientName) = await support.RequireNewMessageNamesAsync(
+            userId,
+            target.ClientId,
+            target.RequireClientAccount,
+            target.ExistingClientName,
+            cancellationToken);
+
         var created = await messages.AppendAsync(
             new AppendChatMessage(
-                clientId,
+                target.ClientId,
                 clientName,
                 userId.ToString(),
-                currentUser.DisplayName,
+                senderName,
                 MapRole(role),
                 command.Text ?? string.Empty,
                 command.BookingId,
@@ -85,15 +92,15 @@ public sealed class SendConversationMessageCommandHandler(
         await ChatEventDispatch.AfterMessageAsync(
             events,
             logger,
-            conversationCreated: !conversationExisted,
+            conversationCreated: !target.ConversationExists,
             created.ConversationId,
-            clientId,
+            target.ClientId,
             dto,
             cancellationToken);
         return dto;
     }
 
-    private async Task<(Guid ClientId, string ClientName)> ResolveTargetAsync(
+    private async Task<SendTarget> ResolveTargetAsync(
         SendConversationMessageCommand command,
         Guid userId,
         string? role,
@@ -104,7 +111,8 @@ public sealed class SendConversationMessageCommandHandler(
             if (!ChatAccessPolicy.IsClient(role))
                 throw new ForbiddenException("Писать от своего имени может только клиент.");
 
-            return (userId, ClientNameSnapshot.FromSender(currentUser.DisplayName));
+            var own = await conversations.FindByClientIdAsync(userId, ct);
+            return SendTarget.From(userId, own, requireClientAccount: false);
         }
 
         if (command.Target == ConversationSendTarget.ByClient)
@@ -114,11 +122,7 @@ public sealed class SendConversationMessageCommandHandler(
 
             var clientId = command.ClientId ?? Guid.Empty;
             var existing = await conversations.FindByClientIdAsync(clientId, ct);
-            if (existing is null)
-                await support.EnsureClientAccountAsync(clientId, ct);
-
-            var name = await support.NameForStaffMessageAsync(clientId, ct);
-            return (clientId, name);
+            return SendTarget.From(clientId, existing, requireClientAccount: existing is null);
         }
 
         var conversation = await conversations.FindByIdAsync(command.ConversationId ?? Guid.Empty, ct);
@@ -133,11 +137,7 @@ public sealed class SendConversationMessageCommandHandler(
         if (!ChatAccessPolicy.CanWrite(role, userId, conversation.ClientId))
             throw new ForbiddenException("Нет доступа к этому чату.");
 
-        var clientName = userId == conversation.ClientId
-            ? ClientNameSnapshot.FromSender(currentUser.DisplayName)
-            : await support.NameForStaffMessageAsync(conversation.ClientId, ct);
-
-        return (conversation.ClientId, clientName);
+        return SendTarget.From(conversation.ClientId, conversation, requireClientAccount: false);
     }
 
     private static SenderRole MapRole(string? role) => role switch
@@ -147,4 +147,20 @@ public sealed class SendConversationMessageCommandHandler(
         AppRoles.Admin => SenderRole.Admin,
         _ => throw new ForbiddenException("Неизвестная роль.")
     };
+
+    private sealed record SendTarget(
+        Guid ClientId,
+        bool RequireClientAccount,
+        string? ExistingClientName,
+        bool ConversationExists)
+    {
+        public static SendTarget From(Guid clientId, ChatConversation? conversation, bool requireClientAccount) =>
+            new(
+                clientId,
+                requireClientAccount,
+                conversation is not null && !string.IsNullOrEmpty(conversation.ClientName)
+                    ? conversation.ClientName
+                    : null,
+                conversation is not null);
+    }
 }

@@ -122,5 +122,20 @@ public sealed class IdentityGrpcKestrelFixture : IAsyncLifetime
             IReadOnlyCollection<Guid> ids,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
+
+        public async Task<IReadOnlyList<User>> GetByIdsAsync(
+            IReadOnlyCollection<Guid> ids,
+            CancellationToken ct = default)
+        {
+            var users = new List<User>();
+            foreach (var id in ids.Distinct())
+            {
+                var user = await GetByIdAsync(id, ct);
+                if (user is not null)
+                    users.Add(user);
+            }
+
+            return users;
+        }
     }
 }

@@ -431,6 +431,7 @@ public class ConversationApiTests : IAsyncLifetime
         var managerUser = Guid.NewGuid();
         var unknownId = Guid.NewGuid();
         var writer = Guid.NewGuid();
+        StubIdentity(writer, "М", AppRoles.Manager);
         StubIdentity(managerUser, "Не клиент", AppRoles.Manager);
         _fixture.Factory.IdentityGrpcClientMock
             .Setup(x => x.GetUserAsync(unknownId, It.IsAny<CancellationToken>()))
@@ -460,7 +461,7 @@ public class ConversationApiTests : IAsyncLifetime
         StubIdentity(filledClient, "Сохранённое имя", AppRoles.Client);
         _fixture.Factory.IdentityGrpcClientMock
             .Setup(x => x.GetUserAsync(emptyClient, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(IdentityUserLookup.Unavailable(emptyClient));
+            .ReturnsAsync(IdentityUserLookup.NotFound(emptyClient));
 
         var list = await List(managerId, "all", 100);
         list.Items.Should().Contain(item => item.ClientId == filledClient && item.ClientName == "Сохранённое имя");
@@ -486,6 +487,7 @@ public class ConversationApiTests : IAsyncLifetime
         var managerId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         StubIdentity(clientId, "Иван Клиент", AppRoles.Client);
+        StubIdentity(managerId, "Менеджер", AppRoles.Manager);
         _fixture.Factory.BookingGrpcClientMock
             .Setup(x => x.GetBookingClientIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(clientId);
@@ -678,6 +680,7 @@ public class ConversationApiTests : IAsyncLifetime
         var booking2 = Guid.NewGuid();
         StubBookingOwner(booking1, clientId);
         StubBookingOwner(booking2, clientId);
+        StubIdentity(clientId, "Клиент", AppRoles.Client);
         SetUser(clientId, AppRoles.Client, "Клиент");
         try
         {
@@ -912,6 +915,7 @@ public class ConversationApiTests : IAsyncLifetime
 
     private async Task<ConversationMessageDto> SendOwn(Guid clientId, string name, string text, string clientMessageId)
     {
+        StubIdentity(clientId, name, AppRoles.Client);
         SetUser(clientId, AppRoles.Client, name);
         using var http = Client(clientId, AppRoles.Client);
         var response = await http.PostAsJsonAsync("/chat/conversations/me/messages", Body(clientMessageId, text));
@@ -927,6 +931,7 @@ public class ConversationApiTests : IAsyncLifetime
         string clientMessageId,
         Guid? bookingId = null)
     {
+        StubIdentity(userId, name, role);
         SetUser(userId, role, name);
         using var http = Client(userId, role);
         var response = await http.PostAsJsonAsync(
@@ -942,6 +947,7 @@ public class ConversationApiTests : IAsyncLifetime
         string text,
         string clientMessageId)
     {
+        StubIdentity(managerId, name, AppRoles.Manager);
         SetUser(managerId, AppRoles.Manager, name);
         using var http = Client(managerId, AppRoles.Manager);
         var response = await http.PostAsJsonAsync($"/chat/clients/{clientId}/messages", Body(clientMessageId, text));

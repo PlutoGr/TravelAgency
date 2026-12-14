@@ -13,12 +13,18 @@ internal sealed record ManagerLabel(Guid? ManagerId, string ManagerName)
     public static ManagerLabel Empty { get; } = new(null, string.Empty);
 }
 
+internal sealed record PageNames(
+    IReadOnlyDictionary<Guid, string> ClientNames,
+    IReadOnlyDictionary<Guid, ManagerLabel> Labels);
+
 internal sealed record ClientBookingPicture(
     ConversationHeaderDto Header,
     IReadOnlyList<ConversationBookingDto> Bookings);
 
 /// <summary>
-/// Имена, шапки и проверка заявки. Сбой Identity не прерывает чтение и запись.
+/// Имена, шапки и проверка заявки.
+/// Сбой Identity не прерывает чтение: имена остаются пустыми.
+/// Новое сообщение без ответа Identity не сохраняется.
 /// Сбой Booking на «Моих» и счётчиках поднимается вызывающим кодом.
 /// </summary>
 public sealed class ConversationSupport(
@@ -35,44 +41,61 @@ public sealed class ConversationSupport(
         return listed.Items;
     }
 
-    internal async Task<IReadOnlyDictionary<Guid, ManagerLabel>> LabelsAsync(
-        IReadOnlyCollection<Guid> clientIds,
+    internal async Task<PageNames> DescribePageAsync(
+        IReadOnlyList<ChatConversation> items,
         bool bookingRequired,
         CancellationToken ct)
     {
-        if (clientIds.Count == 0)
-            return new Dictionary<Guid, ManagerLabel>();
+        var clientIds = items.Select(item => item.ClientId).Distinct().ToList();
+        var managers = await SelectManagerIdsAsync(clientIds, bookingRequired, ct);
 
-        var remote = await booking.GetClientBookingsAsync(clientIds, ct);
-        if (remote is not { Status: RemoteCallStatus.Ok })
+        var wanted = new HashSet<Guid>();
+        foreach (var item in items)
         {
-            if (bookingRequired)
-                throw new ServiceUnavailableException("Сервис заявок недоступен.");
-
-            return clientIds.ToDictionary(id => id, _ => ManagerLabel.Empty);
+            if (string.IsNullOrEmpty(item.ClientName))
+                wanted.Add(item.ClientId);
         }
 
-        var byClient = remote.Items
-            .GroupBy(item => item.ClientId)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<ClientBookingSnapshot>)group.ToList());
-
-        var selected = new Dictionary<Guid, Guid?>();
-        var managerIds = new HashSet<Guid>();
-        foreach (var clientId in clientIds.Distinct())
+        foreach (var managerId in managers.Values)
         {
-            byClient.TryGetValue(clientId, out var rows);
-            var managerId = ConversationHeaderSelector.SelectManagerId(rows ?? []);
-            selected[clientId] = managerId;
             if (managerId is Guid id)
-                managerIds.Add(id);
+                wanted.Add(id);
         }
 
-        var names = await ManagerNamesAsync(managerIds, ct);
-        return selected.ToDictionary(
-            pair => pair.Key,
-            pair => pair.Value is Guid id
-                ? new ManagerLabel(id, names.GetValueOrDefault(id) ?? string.Empty)
-                : ManagerLabel.Empty);
+        var resolved = await ReadNamesAsync(wanted, ct);
+        var updates = new Dictionary<Guid, string>();
+        var shown = new Dictionary<Guid, string>(items.Count);
+        foreach (var item in items)
+        {
+            if (!string.IsNullOrEmpty(item.ClientName))
+            {
+                shown[item.Id] = item.ClientName;
+                continue;
+            }
+
+            if (resolved.TryGetValue(item.ClientId, out var name))
+            {
+                shown[item.Id] = name;
+                updates[item.Id] = name;
+            }
+            else
+            {
+                shown[item.Id] = string.Empty;
+            }
+        }
+
+        if (updates.Count > 0)
+            await conversations.RememberClientNamesAsync(updates, ct);
+
+        var labels = new Dictionary<Guid, ManagerLabel>(managers.Count);
+        foreach (var (clientId, managerId) in managers)
+        {
+            labels[clientId] = managerId is Guid id
+                ? new ManagerLabel(id, resolved.GetValueOrDefault(id) ?? string.Empty)
+                : ManagerLabel.Empty;
+        }
+
+        return new PageNames(shown, labels);
     }
 
     internal async Task<ClientBookingPicture> PictureAsync(Guid clientId, CancellationToken ct)
@@ -110,12 +133,11 @@ public sealed class ConversationSupport(
         if (missing.Count == 0)
             return shown;
 
+        var resolved = await ReadNamesAsync(missing.Select(item => item.ClientId).Distinct().ToList(), ct);
         var updates = new Dictionary<Guid, string>();
         foreach (var conversation in missing)
         {
-            var lookup = await identity.GetUserAsync(conversation.ClientId, ct);
-            var name = ClientNameSnapshot.FromIdentity(lookup);
-            if (name.Length == 0)
+            if (!resolved.TryGetValue(conversation.ClientId, out var name))
                 continue;
 
             updates[conversation.Id] = name;
@@ -128,24 +150,48 @@ public sealed class ConversationSupport(
         return shown;
     }
 
-    internal async Task<string> NameForStaffMessageAsync(Guid clientId, CancellationToken ct)
+    internal async Task<string> LookupClientNameAsync(Guid clientId, CancellationToken ct)
     {
-        var existing = await conversations.FindByClientIdAsync(clientId, ct);
-        if (existing is not null && !string.IsNullOrEmpty(existing.ClientName))
-            return existing.ClientName;
-
-        var lookup = await identity.GetUserAsync(clientId, ct);
-        return ClientNameSnapshot.FromIdentity(lookup);
+        var resolved = await ReadNamesAsync([clientId], ct);
+        return resolved.GetValueOrDefault(clientId) ?? string.Empty;
     }
 
-    internal async Task EnsureClientAccountAsync(Guid clientId, CancellationToken ct)
+    internal async Task<(string SenderName, string ClientName)> RequireNewMessageNamesAsync(
+        Guid authorId,
+        Guid clientId,
+        bool requireClientAccount,
+        string? existingClientName,
+        CancellationToken ct)
     {
-        var lookup = await identity.GetUserAsync(clientId, ct);
-        if (lookup.Status == IdentityLookupStatus.Unavailable)
-            return;
+        var keepSnapshot = !string.IsNullOrEmpty(existingClientName);
+        var ids = new List<Guid> { authorId };
+        var needClient = requireClientAccount || (!keepSnapshot && clientId != authorId);
+        if (needClient && clientId != authorId)
+            ids.Add(clientId);
 
-        if (lookup.Status != IdentityLookupStatus.Found || lookup.Role != AppRoles.Client)
-            throw new NotFoundException("Клиент не найден.");
+        var batch = await identity.GetUsersAsync(ids, ct);
+        if (batch.Status != IdentityBatchStatus.Ok)
+            throw new ServiceUnavailableException("Сервис профилей недоступен.");
+
+        var author = batch.Find(authorId);
+        if (author.Status != IdentityLookupStatus.Found)
+            throw new ForbiddenException("Пользователь не найден.");
+
+        if (requireClientAccount)
+        {
+            var client = batch.Find(clientId);
+            if (client.Status != IdentityLookupStatus.Found || client.Role != AppRoles.Client)
+                throw new NotFoundException("Клиент не найден.");
+        }
+
+        var senderName = ClientNameSnapshot.AuthorName(author);
+        var clientName = keepSnapshot
+            ? existingClientName!
+            : clientId == authorId
+                ? ClientNameSnapshot.FromIdentity(author)
+                : ClientNameSnapshot.FromIdentity(batch.Find(clientId));
+
+        return (senderName, clientName);
     }
 
     internal async Task EnsureBookingOwnedByClientAsync(Guid bookingId, Guid clientId, CancellationToken ct)
@@ -158,15 +204,55 @@ public sealed class ConversationSupport(
             throw new BadRequestException("Заявка не относится к клиенту этого чата.");
     }
 
-    private async Task<Dictionary<Guid, string>> ManagerNamesAsync(IEnumerable<Guid> managerIds, CancellationToken ct)
+    private async Task<Dictionary<Guid, Guid?>> SelectManagerIdsAsync(
+        IReadOnlyList<Guid> clientIds,
+        bool bookingRequired,
+        CancellationToken ct)
     {
-        var names = new Dictionary<Guid, string>();
-        foreach (var managerId in managerIds)
+        if (clientIds.Count == 0)
+            return [];
+
+        var remote = await booking.GetClientBookingsAsync(clientIds, ct);
+        if (remote is not { Status: RemoteCallStatus.Ok })
         {
-            var lookup = await identity.GetUserAsync(managerId, ct);
-            var name = ClientNameSnapshot.FromIdentity(lookup);
+            if (bookingRequired)
+                throw new ServiceUnavailableException("Сервис заявок недоступен.");
+
+            return clientIds.ToDictionary(id => id, _ => (Guid?)null);
+        }
+
+        var byClient = remote.Items
+            .GroupBy(item => item.ClientId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<ClientBookingSnapshot>)group.ToList());
+
+        var selected = new Dictionary<Guid, Guid?>();
+        foreach (var clientId in clientIds.Distinct())
+        {
+            byClient.TryGetValue(clientId, out var rows);
+            selected[clientId] = ConversationHeaderSelector.SelectManagerId(rows ?? []);
+        }
+
+        return selected;
+    }
+
+    private async Task<Dictionary<Guid, string>> ManagerNamesAsync(IEnumerable<Guid> managerIds, CancellationToken ct) =>
+        await ReadNamesAsync(managerIds.Distinct().ToList(), ct);
+
+    private async Task<Dictionary<Guid, string>> ReadNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        var batch = await identity.GetUsersAsync(ids, ct);
+        if (batch.Status != IdentityBatchStatus.Ok)
+            return [];
+
+        var names = new Dictionary<Guid, string>();
+        foreach (var id in ids)
+        {
+            var name = ClientNameSnapshot.FromIdentity(batch.Find(id));
             if (name.Length > 0)
-                names[managerId] = name;
+                names[id] = name;
         }
 
         return names;

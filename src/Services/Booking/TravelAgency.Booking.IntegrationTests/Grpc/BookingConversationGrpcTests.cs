@@ -10,6 +10,7 @@ using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.DTOs.Requests;
 using TravelAgency.Booking.Domain.Enums;
+using TravelAgency.Booking.Domain.Models;
 using TravelAgency.Booking.Infrastructure.GrpcServices;
 using TravelAgency.Booking.Infrastructure.Persistence;
 using TravelAgency.Booking.IntegrationTests.Bookings;
@@ -109,6 +110,32 @@ public class BookingConversationGrpcTests
             new TestServerCallContext());
         var error = await Assert.ThrowsAsync<RpcException>(async () => await invalid);
         error.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task Tk4_GetClientBookings_Accepts100AndRejects101BeforeDatabase()
+    {
+        var client1 = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        var bookingId = await TakenBooking(client1, managerId);
+        var hundred = Enumerable.Range(0, 99).Select(_ => Guid.NewGuid()).Append(client1).ToArray();
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var grpc = CreateGrpc(scope.ServiceProvider);
+        var acceptedRequest = new GetClientBookingsRequest();
+        acceptedRequest.ClientIds.AddRange(hundred.Select(id => id.ToString()));
+        var accepted = await grpc.GetClientBookings(acceptedRequest, new TestServerCallContext());
+        accepted.Bookings.Should().Contain(item => item.BookingId == bookingId.ToString());
+
+        var guard = new GuardBookingRepository();
+        var limited = new BookingGrpcService(guard, scope.ServiceProvider.GetRequiredService<IIdentityGrpcClient>());
+        var rejected = new GetClientBookingsRequest();
+        rejected.ClientIds.AddRange(Enumerable.Range(0, 101).Select(_ => Guid.NewGuid().ToString()));
+        var act = async () => await limited.GetClientBookings(rejected, new TestServerCallContext());
+
+        var rejectedError = await act.Should().ThrowAsync<RpcException>();
+        rejectedError.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        guard.ListClientBookingsCalls.Should().Be(0);
     }
 
     private async Task AssertBooking(
@@ -218,5 +245,36 @@ public class BookingConversationGrpcTests
             throw new NotSupportedException();
 
         protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
+    }
+
+    private sealed class GuardBookingRepository : TravelAgency.Booking.Domain.Interfaces.IBookingRepository
+    {
+        public int ListClientBookingsCalls { get; private set; }
+
+        public Task<IReadOnlyList<BookingClientView>> ListClientBookingsAsync(
+            IReadOnlyCollection<Guid> clientIds,
+            CancellationToken ct = default)
+        {
+            ListClientBookingsCalls++;
+            return Task.FromException<IReadOnlyList<BookingClientView>>(new InvalidOperationException("К базе обращаться нельзя."));
+        }
+
+        public Task<TravelAgency.Booking.Domain.Entities.Booking?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
+            Task.FromException<TravelAgency.Booking.Domain.Entities.Booking?>(new InvalidOperationException());
+
+        public Task<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>> GetByClientIdAsync(Guid clientId, CancellationToken ct = default) =>
+            Task.FromException<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>>(new InvalidOperationException());
+
+        public Task<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>> GetAllForManagersAsync(CancellationToken ct = default) =>
+            Task.FromException<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>>(new InvalidOperationException());
+
+        public Task<IReadOnlyList<Guid>> ListClientIdsByManagerAsync(Guid managerId, CancellationToken ct = default) =>
+            Task.FromException<IReadOnlyList<Guid>>(new InvalidOperationException());
+
+        public Task<Guid?> GetPreferredManagerIdAsync(Guid clientId, CancellationToken ct = default) =>
+            Task.FromException<Guid?>(new InvalidOperationException());
+
+        public void Stage(TravelAgency.Booking.Domain.Entities.Booking booking) =>
+            throw new InvalidOperationException();
     }
 }

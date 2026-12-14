@@ -36,9 +36,8 @@ public sealed class ListConversationsQueryHandler(
             hasCursor ? cursorId : null,
             cancellationToken);
 
-        var names = await support.OverlayNamesAsync(page.Items, cancellationToken);
-        var labels = await support.LabelsAsync(
-            page.Items.Select(item => item.ClientId).Distinct().ToList(),
+        var pageNames = await support.DescribePageAsync(
+            page.Items,
             bookingRequired: query.Tab == "mine",
             cancellationToken);
         var ids = page.Items.Select(item => item.Id).ToList();
@@ -47,11 +46,11 @@ public sealed class ListConversationsQueryHandler(
 
         var items = page.Items.Select(item =>
         {
-            var label = labels.GetValueOrDefault(item.ClientId) ?? ManagerLabel.Empty;
+            var label = pageNames.Labels.GetValueOrDefault(item.ClientId) ?? ManagerLabel.Empty;
             return new ConversationListItemDto(
                 item.Id,
                 item.ClientId,
-                names.GetValueOrDefault(item.Id) ?? item.ClientName,
+                pageNames.ClientNames.GetValueOrDefault(item.Id) ?? item.ClientName,
                 texts.TryGetValue(item.Id, out var text) ? MessagePreview.From(text) : string.Empty,
                 item.LastMessageAt,
                 unread.GetValueOrDefault(item.Id),
