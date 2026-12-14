@@ -25,4 +25,10 @@ public interface IUserRepository
     Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
         IReadOnlyCollection<Guid> ids,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Пользователи с этими идентификаторами одним запросом.
+    /// Неизвестные отсутствуют. Пустой вход даёт пустой список.
+    /// </summary>
+    Task<IReadOnlyList<User>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }

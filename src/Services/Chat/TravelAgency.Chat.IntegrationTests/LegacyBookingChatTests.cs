@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
@@ -52,6 +53,7 @@ public class LegacyBookingChatTests
         user.Setup(x => x.Role).Returns(AppRoles.Client);
         StubClient(bookingA, clientId);
         StubClient(bookingB, clientId);
+        StubIdentity(clientId, "Клиент", AppRoles.Client);
 
         try
         {
@@ -173,6 +175,13 @@ public class LegacyBookingChatTests
         }
 
         (await CountByBooking(managerBooking)).Should().Be(1);
+    }
+
+    private void StubIdentity(Guid userId, string name, string role)
+    {
+        _fixture.Factory.IdentityGrpcClientMock
+            .Setup(x => x.GetUserAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IdentityUserLookup(IdentityLookupStatus.Found, userId, name, role));
     }
 
     private void StubClient(Guid bookingId, Guid clientId)

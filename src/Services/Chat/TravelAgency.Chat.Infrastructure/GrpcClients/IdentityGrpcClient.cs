@@ -50,6 +50,46 @@ public sealed class IdentityGrpcClient : IIdentityGrpcClient
         }
     }
 
+    public async Task<IdentityUsersLookup> GetUsersAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken ct = default)
+    {
+        var ids = userIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return IdentityUsersLookup.Ok([]);
+
+        try
+        {
+            var request = new GetUsersSummaryRequest();
+            foreach (var id in ids)
+                request.UserIds.Add(id.ToString());
+
+            var response = await _client.GetUsersSummaryAsync(request, _callOptionsFactory.Create(ct));
+            var users = new List<IdentityUserLookup>(response.Users.Count);
+            foreach (var user in response.Users)
+            {
+                if (!Guid.TryParse(user.UserId, out var userId))
+                    continue;
+
+                users.Add(new IdentityUserLookup(
+                    IdentityLookupStatus.Found,
+                    userId,
+                    DisplayName(user),
+                    user.Role ?? string.Empty));
+            }
+
+            return IdentityUsersLookup.Ok(users);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(
+                "gRPC GetUsersSummary failed with {StatusCode} for {Count} users",
+                ex.StatusCode,
+                ids.Length);
+            return IdentityUsersLookup.Unavailable();
+        }
+    }
+
     private static string DisplayName(UserSummaryResponse response)
     {
         if (!string.IsNullOrWhiteSpace(response.DisplayName))

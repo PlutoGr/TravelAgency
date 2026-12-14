@@ -122,4 +122,18 @@ public sealed class IdentityGrpcKestrelTests : IClassFixture<IdentityGrpcKestrel
         version.Should().Be(HttpVersion.Version20);
         status.Should().Be("16");
     }
+
+    [Fact]
+    public async Task Tk3_GetUsersSummary_WithoutTokenAndWithForeignToken_IsUnauthenticated()
+    {
+        const string path = "/identity.IdentityGrpc/GetUsersSummary";
+
+        var missing = await GrpcPortProbe.PostAsync($"{_fixture.GrpcAddress}{path}");
+        missing.Version.Should().Be(HttpVersion.Version20);
+        missing.Status.Should().Be("16");
+
+        var foreign = await GrpcPortProbe.PostAsync($"{_fixture.GrpcAddress}{path}", "foreign-token");
+        foreign.Version.Should().Be(HttpVersion.Version20);
+        foreign.Status.Should().Be("16");
+    }
 }

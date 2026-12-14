@@ -26,7 +26,7 @@ public sealed class GetConversationQueryHandler(
                 throw new ForbiddenException("Чат клиента доступен только клиенту.");
 
             var own = await conversations.FindByClientIdAsync(userId, cancellationToken);
-            return await DescribeAsync(own, userId, role, userId, currentUser.DisplayName, cancellationToken);
+            return await DescribeAsync(own, userId, role, userId, cancellationToken);
         }
 
         if (query.Lookup == ConversationLookup.ByClient)
@@ -36,7 +36,7 @@ public sealed class GetConversationQueryHandler(
 
             var clientId = query.Id ?? Guid.Empty;
             var byClient = await conversations.FindByClientIdAsync(clientId, cancellationToken);
-            return await DescribeAsync(byClient, userId, role, clientId, clientNameHint: null, cancellationToken);
+            return await DescribeAsync(byClient, userId, role, clientId, cancellationToken);
         }
 
         var found = await conversations.FindByIdAsync(query.Id ?? Guid.Empty, cancellationToken);
@@ -51,7 +51,7 @@ public sealed class GetConversationQueryHandler(
         if (!ChatAccessPolicy.CanRead(role, userId, found.ClientId))
             throw new ForbiddenException("Нет доступа к этому чату.");
 
-        return await DescribeAsync(found, userId, role, found.ClientId, clientNameHint: null, cancellationToken);
+        return await DescribeAsync(found, userId, role, found.ClientId, cancellationToken);
     }
 
     private async Task<ConversationDetailsDto> DescribeAsync(
@@ -59,15 +59,12 @@ public sealed class GetConversationQueryHandler(
         Guid userId,
         string? role,
         Guid clientId,
-        string? clientNameHint,
         CancellationToken ct)
     {
         var picture = await support.PictureAsync(clientId, ct);
         if (conversation is null)
         {
-            var hinted = ClientNameSnapshot.FromSender(clientNameHint);
-            if (hinted.Length == 0 && ChatAccessPolicy.CanManageConversations(role))
-                hinted = await support.NameForStaffMessageAsync(clientId, ct);
+            var hinted = await support.LookupClientNameAsync(clientId, ct);
 
             return new ConversationDetailsDto(
                 null,

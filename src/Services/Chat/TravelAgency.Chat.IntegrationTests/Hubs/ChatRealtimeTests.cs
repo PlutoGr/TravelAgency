@@ -807,6 +807,7 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
 
     private async Task<ConversationMessageDto> SendOwnAsync(Guid clientId, string clientMessageId, string text)
     {
+        StubIdentity(clientId, "Клиент", AppRoles.Client);
         SetUser(clientId, AppRoles.Client, "Клиент");
         return await PostMessageAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", clientMessageId, text);
     }
@@ -818,12 +819,15 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
         string clientMessageId,
         string text)
     {
+        StubIdentity(userId, "Менеджер", role);
         SetUser(userId, role, "Менеджер");
         return await PostMessageAsync(userId, role, $"/chat/conversations/{conversationId}/messages", clientMessageId, text);
     }
 
     private Task<ConversationMessageDto> SendToClientAsync(Guid managerId, Guid clientId, string clientMessageId, string text)
     {
+        StubIdentity(managerId, "Менеджер", AppRoles.Manager);
+        StubIdentity(clientId, "Клиент", AppRoles.Client);
         SetUser(managerId, AppRoles.Manager, "Менеджер");
         return PostMessageAsync(managerId, AppRoles.Manager, $"/chat/clients/{clientId}/messages", clientMessageId, text);
     }
