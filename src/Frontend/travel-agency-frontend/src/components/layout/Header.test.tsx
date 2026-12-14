@@ -371,6 +371,9 @@ describe('Header pointer', () => {
 
     const sidebar = document.querySelector('aside');
     expect(sidebar).not.toBeNull();
+    expect(sidebar).toHaveClass('lg:rounded-[16px]', 'lg:shadow-card', 'bg-white');
+    expect(sidebar?.className.split(' ')).not.toContain('border-r');
+    expect(within(sidebar as HTMLElement).getByRole('link', { name: 'Обзор' })).toHaveClass('rounded-xl');
     expect(sidebar?.querySelector('.cursor-pointer')).toBeNull();
     expect(sidebar?.querySelector('button')).toBeNull();
     expect(document.querySelector('button svg.lucide-menu')).toBeNull();

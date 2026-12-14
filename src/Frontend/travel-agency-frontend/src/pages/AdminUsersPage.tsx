@@ -89,7 +89,7 @@ export default function AdminUsersPage() {
         Поиск, роль и блокировка. Создать или удалить аккаунт здесь нельзя.
       </p>
 
-      <form onSubmit={search} className="mt-6 grid gap-3 rounded-2xl border border-sand bg-white p-4 sm:grid-cols-4">
+      <form onSubmit={search} className="mt-6 grid gap-3 rounded-[16px] border border-sand bg-white p-4 sm:grid-cols-4">
         <Input label="Поиск" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Имя, email или телефон" />
         <label className="block text-sm font-medium text-dark">
           Роль
@@ -143,7 +143,7 @@ export default function AdminUsersPage() {
       )}
 
       {items.length > 0 && (
-        <div className="mt-6 overflow-x-auto rounded-2xl border border-sand bg-white">
+        <div className="mt-6 overflow-x-auto rounded-[16px] border border-sand bg-white">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-sand text-warm-gray">
               <tr>

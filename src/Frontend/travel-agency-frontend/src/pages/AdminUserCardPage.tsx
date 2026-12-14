@@ -152,7 +152,7 @@ export default function AdminUserCardPage() {
 
       {user && (
         <div className="mt-6 max-w-3xl space-y-6">
-          <section className="rounded-2xl border border-sand bg-white p-5 sm:p-6">
+          <section className="rounded-[16px] border border-sand bg-white p-5 sm:p-6">
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-warm-gray">Email</dt>
@@ -220,7 +220,7 @@ export default function AdminUserCardPage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-sand bg-white p-5 sm:p-6">
+          <section className="rounded-[16px] border border-sand bg-white p-5 sm:p-6">
             <h2 className="font-heading text-lg font-semibold text-dark">Журнал</h2>
             {audit.length === 0 ? (
               <p className="mt-3 text-sm text-warm-gray">Записей пока нет</p>

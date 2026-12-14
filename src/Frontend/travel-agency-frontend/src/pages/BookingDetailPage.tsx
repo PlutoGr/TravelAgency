@@ -54,7 +54,7 @@ function BookingInfoSkeleton() {
   return (
     <div className="space-y-6">
       <Skeleton width="120px" height={28} variant="rectangular" />
-      <div className="space-y-4 rounded-2xl bg-white p-6 shadow-card">
+      <div className="space-y-4 rounded-[16px] bg-white p-6 shadow-card">
         {Array.from({ length: 6 }, (_, i) => (
           <div key={i} className="flex items-center gap-3">
             <Skeleton width={20} height={20} variant="circular" />

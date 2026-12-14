@@ -140,7 +140,7 @@ export default function AdminSiteSettingsPage() {
         </p>
       )}
 
-      <div className="mt-8 max-w-2xl space-y-4 rounded-2xl border border-sand bg-white p-5 sm:p-6">
+      <div className="mt-8 max-w-2xl space-y-4 rounded-[16px] border border-sand bg-white p-5 sm:p-6">
         <Input
           label="Название сайта"
           value={form.siteName}
@@ -241,7 +241,7 @@ export default function AdminSiteSettingsPage() {
         {audit.length === 0 ? (
           <p className="mt-3 text-sm text-warm-gray">Изменений пока нет.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-sand bg-white">
+          <div className="mt-4 overflow-x-auto rounded-[16px] border border-sand bg-white">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-sand text-warm-gray">
                 <tr>

@@ -168,7 +168,7 @@ export default function Header() {
                     transition={{ duration: 0.15 }}
                     role="group"
                     aria-label="Меню кабинета"
-                    className="absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border border-sand bg-white py-2 shadow-card"
+                    className="absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-[16px] border border-sand bg-white py-2 shadow-card"
                   >
                     <div className="border-b border-sand px-4 pb-2 pt-1">
                       <p className="truncate text-sm font-semibold text-dark">

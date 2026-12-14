@@ -17,7 +17,7 @@ export default function AdminSectionPage() {
           <Link
             key={item.to}
             to={item.to}
-            className="rounded-2xl border border-sand bg-white px-5 py-4 font-medium text-dark transition-colors hover:border-primary hover:text-primary"
+            className="rounded-[16px] border border-sand bg-white px-5 py-4 font-medium text-dark transition-colors hover:border-primary hover:text-primary"
           >
             {item.label}
           </Link>

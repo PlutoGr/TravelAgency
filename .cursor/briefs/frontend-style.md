@@ -8,7 +8,7 @@ Tailwind 4. Tokens live in `@theme` in `src/index.css`. There is no `tailwind.co
 - Terracotta `#C67A5C`, light `#D4956F`, dark `#A8624A`. Accent, not the default action.
 - Olive `#8B9E6B`, light `#A3B584`, dark `#6F8054`.
 - Sand `#F5F0E8` (borders, wells, skeletons). Cream `#FDF8F0` (cabinet main). Warm white `#FEFCF9` (page). Warm gray `#9CA3AF` (secondary text). Dark `#1A1A2E` (text), dark-light `#2D2D44`.
-- Radius: card 16px, button and input 12px, modal 20px. Shadows: `shadow-card`, `shadow-card-hover`, `shadow-header`, `shadow-button`, `shadow-modal`.
+- Radius: 12px buttons, inputs, menu items and small chips; 16px cards, panels, popovers and the cabinet sidebar; 20px modals and the search bar; 28px only visiting cards and profile panels; circle for avatars, icons and pill switches. No other values. In the cabinet, 16px is written `rounded-[16px]`. Shadows: `shadow-card`, `shadow-card-hover`, `shadow-header`, `shadow-button`, `shadow-modal`.
 
 ## Typography
 - Body: Inter (`font-sans`) on warm white, color dark. Loaded from Google Fonts in `index.html`.
@@ -23,8 +23,8 @@ Do not add a second button, card, field or avatar.
 
 ## Spacing
 - Public header inner row: `max-w-7xl`, `px-4 lg:px-8`.
-- Cabinet main: `bg-cream p-4 lg:p-8`.
-- Sidebar: `w-64`, `border-r border-sand`, `p-4`; items `rounded-xl px-3 py-2.5`, gap `gap-1`.
+- Cabinet main: `bg-cream p-4 lg:py-8 lg:pr-8 lg:pl-4`. Below `lg` the padding stays `p-4`.
+- Sidebar, from `lg` (1024px): a separate white panel, `w-64`, radius 16px (`lg:rounded-[16px]`), `shadow-card`, inset 16px from the header, the left edge and the bottom (`lg:my-4 lg:ml-4`). No full-height right border. Cream shows in that inset; the 16px to the right of the panel is the main `lg:pl-4`, so the content block keeps the same width it had beside the old column. The cabinet shell is `lg:h-dvh`; from `lg` the main column scrolls, and the panel scrolls on its own if the menu is taller than the viewport. Items stay `rounded-xl px-3 py-2.5`, gap `gap-1`. Below `lg` there is no panel.
 - Repeated stacks use `gap-3`, `gap-4` or `gap-6`.
 
 ## Cabinet and navigation
@@ -35,7 +35,7 @@ Do not add a second button, card, field or avatar.
 - Admin column title «Администрирование»: Пользователи `/admin/users`, Настройки сайта `/admin/settings`.
 - «Другие разделы» lists the other cabinets this role can already open, except the current cabinet, in this order: «Личный кабинет» `/dashboard`, «Панель менеджера» `/manager` (manager and above), «Администрирование» `/admin` (admin). An empty block is not shown. The same block is in the column and in the header menu (the profile dropdown and the burger). «Выход» is only in the header menu.
 - One path has one icon. «Главная» and «Личный кабинет» share the `/dashboard` icon. «Дашборд» and «Панель менеджера» share the `/manager` icon, and that icon is not the `/dashboard` icon.
-- The three cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is a column. Below `md` the header burger shows the cabinet items, «Другие разделы» and «Выход». From `md` to `lg` there is no column and no burger: the cabinet opens from the profile dropdown. Public nav links show from `md`.
+- The three cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is the inset 16px panel described in Spacing. Below `md` the header burger shows the cabinet items, «Другие разделы» and «Выход». From `md` to `lg` there is no column and no burger: the cabinet opens from the profile dropdown. Public nav links show from `md`.
 - Header and sidebar are shared chrome. Change them when the task names them, or when the touched screen collides with them (content under the fixed header). Do not restyle them otherwise.
 
 ## Short cards
@@ -49,4 +49,4 @@ Do not add a second button, card, field or avatar.
 - Toasts are `react-hot-toast`. Modal overlay is blur, except the profile dialog, which uses a solid overlay.
 
 ## Mobile
-Default Tailwind breakpoints. The cabinet column switches at `lg` (1024px). The header, the public nav and the profile dropdown switch at `md` (768px). Below `md` the cabinet is in the header burger; there is no floating button and no drawer. From `md` to `lg` the column is hidden and the cabinet stays in the profile dropdown. Header height 16→20 and cabinet padding 4→8 switch at `lg`. Short cards do not switch: the same centered modal on desktop and on a phone, with margins and scroll inside the card. No right panel and no bottom sheet. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
+Default Tailwind breakpoints. The cabinet column switches at `lg` (1024px). The header, the public nav and the profile dropdown switch at `md` (768px). Below `md` the cabinet is in the header burger; there is no floating button and no drawer. From `md` to `lg` the column is hidden and the cabinet stays in the profile dropdown. Header height 16→20 switches at `lg`. Cabinet padding stays `p-4` below `lg`; from `lg` it is `py-8 pr-8 pl-4` (the smaller left padding is the gap beside the sidebar panel). Short cards do not switch: the same centered modal on desktop and on a phone, with margins and scroll inside the card. No right panel and no bottom sheet. Catalog grids are 1 column, then 2 at `sm`, 3 at `lg`.
