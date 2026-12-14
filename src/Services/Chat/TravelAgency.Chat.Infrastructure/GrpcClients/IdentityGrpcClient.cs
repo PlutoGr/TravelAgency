@@ -8,6 +8,9 @@ namespace TravelAgency.Chat.Infrastructure.GrpcClients;
 
 public sealed class IdentityGrpcClient : IIdentityGrpcClient
 {
+    // Предел одного вызова GetUsersSummary, как у Identity (IdentityGrpcService.MaxUserIds).
+    private const int UsersSummaryBatchSize = 100;
+
     private readonly IdentityGrpc.IdentityGrpcClient _client;
     private readonly IGrpcAuthCallOptionsFactory _callOptionsFactory;
     private readonly ILogger<IdentityGrpcClient> _logger;
@@ -60,22 +63,25 @@ public sealed class IdentityGrpcClient : IIdentityGrpcClient
 
         try
         {
-            var request = new GetUsersSummaryRequest();
-            foreach (var id in ids)
-                request.UserIds.Add(id.ToString());
-
-            var response = await _client.GetUsersSummaryAsync(request, _callOptionsFactory.Create(ct));
-            var users = new List<IdentityUserLookup>(response.Users.Count);
-            foreach (var user in response.Users)
+            var users = new List<IdentityUserLookup>(ids.Length);
+            foreach (var batch in ids.Chunk(UsersSummaryBatchSize))
             {
-                if (!Guid.TryParse(user.UserId, out var userId))
-                    continue;
+                var request = new GetUsersSummaryRequest();
+                foreach (var id in batch)
+                    request.UserIds.Add(id.ToString());
 
-                users.Add(new IdentityUserLookup(
-                    IdentityLookupStatus.Found,
-                    userId,
-                    DisplayName(user),
-                    user.Role ?? string.Empty));
+                var response = await _client.GetUsersSummaryAsync(request, _callOptionsFactory.Create(ct));
+                foreach (var user in response.Users)
+                {
+                    if (!Guid.TryParse(user.UserId, out var userId))
+                        continue;
+
+                    users.Add(new IdentityUserLookup(
+                        IdentityLookupStatus.Found,
+                        userId,
+                        DisplayName(user),
+                        user.Role ?? string.Empty));
+                }
             }
 
             return IdentityUsersLookup.Ok(users);
