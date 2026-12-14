@@ -37,6 +37,13 @@ function countLabel(count: number): string {
   return String(count);
 }
 
+function staffTab(search: URLSearchParams, role: string | undefined): StaffTab {
+  const value = search.get('tab');
+  if (value === 'all') return 'all';
+  if (value !== null) return 'mine';
+  return role === 'admin' ? 'all' : 'mine';
+}
+
 const LIST_QUIET_MS = 300;
 
 function timeOf(value: string | null): number {
@@ -59,7 +66,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const mine = useUnreadStore((state) => state.mine);
   const all = useUnreadStore((state) => state.all);
   const [params, setParams] = useSearchParams();
-  const tab: StaffTab = params.get('tab') === 'all' ? 'all' : 'mine';
+  const tab: StaffTab = staffTab(params, role);
   const selectedId = params.get('chat');
   const [details, setDetails] = useState<ConversationDetails | null>(null);
   const [items, setItems] = useState<ConversationListItem[]>([]);
@@ -163,12 +170,12 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     const id = items[0].id;
     setParams((prev) => {
       const next = new URLSearchParams(prev);
-      const urlTab = next.get('tab') === 'all' ? 'all' : 'mine';
+      const urlTab = staffTab(next, role);
       if (next.get('chat') || urlTab !== tab) return prev;
       next.set('chat', id);
       return next;
     }, { replace: true });
-  }, [audience, items, loadedTab, loading, selectedId, setParams, tab, wide]);
+  }, [audience, items, loadedTab, loading, role, selectedId, setParams, tab, wide]);
 
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
