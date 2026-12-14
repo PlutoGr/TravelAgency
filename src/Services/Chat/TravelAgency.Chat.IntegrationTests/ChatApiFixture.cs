@@ -19,7 +19,11 @@ public sealed class ChatApiFixture : IAsyncLifetime
 
     public HttpClient CreateClient() => _factory.CreateClient();
 
-    public Task InitializeAsync() => _factory.InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        await _factory.InitializeAsync();
+        using var warmup = _factory.CreateClient();
+    }
 
     public Task DisposeAsync() => _factory.DisposeAsync();
 }

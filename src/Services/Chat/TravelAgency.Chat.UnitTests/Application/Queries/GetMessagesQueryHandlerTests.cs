@@ -32,11 +32,14 @@ public class GetMessagesQueryHandlerTests
         _currentUserService.UserId.Returns(UserId);
 
         var message = ChatMessage.Create(
-            BookingId,
+            Guid.NewGuid(),
+            1,
             Guid.NewGuid().ToString(),
             "Test User",
             SenderRole.Client,
-            "Hello");
+            "Hello",
+            new FixedClock(new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero)),
+            BookingId);
 
         _messageRepository
             .GetByBookingIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -79,5 +82,10 @@ public class GetMessagesQueryHandlerTests
         var result = await _handler.Handle(new GetMessagesQuery(BookingId), CancellationToken.None);
 
         result.Should().NotBeNull().And.BeEmpty();
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }
