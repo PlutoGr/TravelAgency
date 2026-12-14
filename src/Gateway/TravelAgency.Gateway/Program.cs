@@ -26,6 +26,8 @@ builder.Services.AddGatewayDataProtection(configuration);
 var app = builder.Build();
 
 // Middleware pipeline (order matters!)
+// Предел тела загрузки до того, как кто-либо начнёт читать тело. YARP повторяет тот же предел на своём маршруте.
+app.UseMiddleware<MediaUploadBodyLimitMiddleware>();
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
