@@ -25,7 +25,7 @@ export default function Sidebar({ items, title, otherSections = [] }: SidebarPro
   const layoutId = `sidebar-active-${title}`;
 
   return (
-    <aside className="hidden w-64 shrink-0 border-r border-sand bg-white p-4 lg:block">
+    <aside className="hidden w-64 shrink-0 bg-white p-4 lg:my-4 lg:ml-4 lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:overscroll-y-contain lg:rounded-[16px] lg:shadow-card">
       <h2 className="mb-6 px-3 font-heading text-lg font-semibold text-dark">{title}</h2>
 
       {user && (
