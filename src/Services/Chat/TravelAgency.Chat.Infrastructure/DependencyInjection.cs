@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddDbContext<ChatDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IChatMessageRepository, MessageRepository>();
 
         services.AddHttpContextAccessor();

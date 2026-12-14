@@ -92,6 +92,12 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             BookingGrpcClientMock
                 .Setup(x => x.CanWriteBookingAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
+            BookingGrpcClientMock
+                .Setup(x => x.GetBookingClientIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(TestUserId);
+
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero)));
 
             services.RemoveAll<IBookingGrpcClient>();
             services.AddSingleton<IBookingGrpcClient>(_ => BookingGrpcClientMock.Object);

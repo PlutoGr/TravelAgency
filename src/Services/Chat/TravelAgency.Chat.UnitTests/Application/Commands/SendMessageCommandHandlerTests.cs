@@ -5,6 +5,7 @@ using TravelAgency.Chat.Application.Features.Messages.Commands.SendMessage;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
+using TravelAgency.Chat.Domain.Models;
 using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Chat.UnitTests.Application.Commands;
@@ -18,10 +19,15 @@ public class SendMessageCommandHandlerTests
 
     private static readonly Guid BookingId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
+    private static readonly Guid ClientId = Guid.NewGuid();
     private const string DisplayName = "Test User";
+    private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero));
 
     public SendMessageCommandHandlerTests()
     {
+        _bookingGrpcClient
+            .GetBookingClientIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(ClientId);
         _handler = new SendMessageCommandHandler(_bookingGrpcClient, _currentUserService, _messageRepository);
     }
 
@@ -40,14 +46,17 @@ public class SendMessageCommandHandlerTests
         _currentUserService.DisplayName.Returns(DisplayName);
 
         var createdMessage = ChatMessage.Create(
-            BookingId,
+            Guid.NewGuid(),
+            1,
             UserId.ToString(),
             DisplayName,
             SenderRole.Client,
-            "Hello");
+            "Hello",
+            Clock,
+            BookingId);
 
         _messageRepository
-            .AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>())
+            .AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>())
             .Returns(createdMessage);
 
         var command = new SendMessageCommand(BookingId, "Hello");
@@ -73,7 +82,7 @@ public class SendMessageCommandHandlerTests
 
         await act.Should().ThrowAsync<ForbiddenException>()
             .WithMessage("*access*");
-        await _messageRepository.DidNotReceive().AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>());
+        await _messageRepository.DidNotReceive().AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -95,7 +104,7 @@ public class SendMessageCommandHandlerTests
 
         var exception = await act.Should().ThrowAsync<ForbiddenException>();
         exception.Which.StatusCode.Should().Be(403);
-        await _messageRepository.DidNotReceive().AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>());
+        await _messageRepository.DidNotReceive().AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -117,7 +126,7 @@ public class SendMessageCommandHandlerTests
 
         await act.Should().ThrowAsync<ForbiddenException>()
             .WithMessage("*Invalid user identity*");
-        await _messageRepository.DidNotReceive().AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>());
+        await _messageRepository.DidNotReceive().AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -134,24 +143,41 @@ public class SendMessageCommandHandlerTests
         _currentUserService.Role.Returns(AppRoles.Manager);
         _currentUserService.DisplayName.Returns(DisplayName);
 
-        ChatMessage? capturedMessage = null;
+        AppendChatMessage? captured = null;
         _messageRepository
-            .AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>())
+            .AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var msg = call.Arg<ChatMessage>();
-                capturedMessage = msg;
-                return msg;
+                captured = call.Arg<AppendChatMessage>();
+                return ChatMessage.Create(
+                    Guid.NewGuid(),
+                    1,
+                    UserId.ToString(),
+                    DisplayName,
+                    SenderRole.Manager,
+                    captured.Text,
+                    Clock,
+                    captured.BookingId,
+                    attachments: captured.Attachments);
             });
 
-        var command = new SendMessageCommand(BookingId, "Test message", new[] { "attachment1" }.ToList().AsReadOnly());
+        var attachmentId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        var command = new SendMessageCommand(BookingId, "Test message", new[] { attachmentId.ToString("D") });
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        await _messageRepository.Received(1).AddAsync(Arg.Any<ChatMessage>(), Arg.Any<CancellationToken>());
-        capturedMessage.Should().NotBeNull();
-        capturedMessage!.BookingId.Should().Be(BookingId);
-        capturedMessage.Text.Should().Be("Test message");
-        capturedMessage.SenderRole.Should().Be(SenderRole.Manager);
-        capturedMessage.Attachments.Should().NotBeNull().And.Contain("attachment1");
+        await _messageRepository.Received(1).AppendAsync(Arg.Any<AppendChatMessage>(), Arg.Any<CancellationToken>());
+        captured.Should().NotBeNull();
+        captured!.ClientId.Should().Be(ClientId);
+        captured.BookingId.Should().Be(BookingId);
+        captured.Text.Should().Be("Test message");
+        captured.SenderRole.Should().Be(SenderRole.Manager);
+        captured.Attachments.Should().NotBeNull();
+        captured.Attachments!.Should().ContainSingle(a => a.MediaId == attachmentId);
+        result.Attachments.Should().Contain(attachmentId.ToString("D"));
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

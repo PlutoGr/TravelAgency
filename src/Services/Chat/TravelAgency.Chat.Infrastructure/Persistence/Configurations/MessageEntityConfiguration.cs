@@ -1,13 +1,22 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using System.Text.Json;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
+using TravelAgency.Chat.Domain.ValueObjects;
 
 namespace TravelAgency.Chat.Infrastructure.Persistence.Configurations;
 
 public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
 {
+    private static readonly JsonSerializerOptions AttachmentJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
     public void Configure(EntityTypeBuilder<ChatMessage> builder)
     {
         builder.ToTable("chat_messages");
@@ -17,18 +26,47 @@ public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
         builder.Property(e => e.Id)
             .HasColumnName("id");
 
-        builder.Property(e => e.BookingId)
-            .HasColumnName("booking_id")
+        builder.Property(e => e.ConversationId)
+            .HasColumnName("conversation_id")
             .IsRequired();
+
+        builder.HasOne<ChatConversation>()
+            .WithMany()
+            .HasForeignKey(e => e.ConversationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_chat_messages_conversation_id");
+
+        builder.Property(e => e.Seq)
+            .HasColumnName("seq")
+            .IsRequired();
+
+        builder.HasIndex(e => new { e.ConversationId, e.Seq })
+            .IsUnique()
+            .HasDatabaseName("ux_chat_messages_conversation_seq");
+
+        builder.Property(e => e.BookingId)
+            .HasColumnName("booking_id");
+
+        builder.HasIndex(e => e.BookingId)
+            .HasDatabaseName("ix_chat_messages_booking_id");
+
+        builder.Property(e => e.ClientMessageId)
+            .HasColumnName("client_message_id")
+            .HasMaxLength(ChatMessage.MaxClientMessageIdLength);
+
+        builder.HasIndex(e => new { e.ConversationId, e.SenderId, e.ClientMessageId })
+            .IsUnique()
+            .HasFilter("client_message_id IS NOT NULL")
+            .HasDatabaseName("ux_chat_messages_client_message");
 
         builder.Property(e => e.SenderId)
             .HasColumnName("sender_id")
-            .HasMaxLength(100)
+            .HasMaxLength(ChatMessage.MaxSenderIdLength)
             .IsRequired();
 
         builder.Property(e => e.SenderName)
             .HasColumnName("sender_name")
-            .HasMaxLength(200)
+            .HasMaxLength(ChatMessage.MaxSenderNameLength)
             .IsRequired();
 
         builder.Property(e => e.SenderRole)
@@ -44,14 +82,38 @@ public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
             .HasColumnName("attachments")
             .HasColumnType("jsonb")
             .HasConversion(
-                v => v == null ? null : JsonSerializer.Serialize(v.ToList()),
-                v => string.IsNullOrEmpty(v) ? null : (IReadOnlyList<string>)(JsonSerializer.Deserialize<List<string>>(v) ?? new List<string>()).AsReadOnly());
+                v => v == null ? null : JsonSerializer.Serialize(v, AttachmentJson),
+                v => string.IsNullOrEmpty(v)
+                    ? null
+                    : (IReadOnlyList<ChatAttachment>?)JsonSerializer.Deserialize<List<ChatAttachment>>(v, AttachmentJson));
+
+        builder.Property(e => e.Kind)
+            .HasColumnName("kind")
+            .HasConversion<int>()
+            .HasDefaultValue(MessageKind.Human)
+            .IsRequired();
+
+        builder.Property(e => e.EventKey)
+            .HasColumnName("event_key")
+            .HasMaxLength(ChatMessage.MaxEventKeyLength);
+
+        builder.HasIndex(e => e.EventKey)
+            .IsUnique()
+            .HasFilter("event_key IS NOT NULL")
+            .HasDatabaseName("ux_chat_messages_event_key");
+
+        builder.Property(e => e.Channel)
+            .HasColumnName("channel")
+            .HasConversion<int>()
+            .HasDefaultValue(MessageChannel.Site)
+            .IsRequired();
+
+        builder.Property(e => e.ExternalMessageId)
+            .HasColumnName("external_message_id")
+            .HasMaxLength(ChatMessage.MaxExternalMessageIdLength);
 
         builder.Property(e => e.CreatedAt)
             .HasColumnName("created_at")
             .IsRequired();
-
-        builder.HasIndex(e => e.BookingId)
-            .HasDatabaseName("ix_chat_messages_booking_id");
     }
 }

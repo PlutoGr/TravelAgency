@@ -19,4 +19,10 @@ public interface IBookingGrpcClient
     /// Owning client, responsible manager and admin may write. Other managers may only read.
     /// </summary>
     Task<bool> CanWriteBookingAsync(Guid bookingId, Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Клиент заявки через GetBookingAssignment.
+    /// Пусто, если Booking недоступен, заявки нет или идентификатор клиента пустой.
+    /// </summary>
+    Task<Guid?> GetBookingClientIdAsync(Guid bookingId, CancellationToken ct = default);
 }

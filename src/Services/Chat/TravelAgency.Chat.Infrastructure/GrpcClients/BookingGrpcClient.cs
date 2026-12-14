@@ -56,4 +56,21 @@ public sealed class BookingGrpcClient : IBookingGrpcClient
             return null;
         }
     }
+
+    public async Task<Guid?> GetBookingClientIdAsync(Guid bookingId, CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new GetBookingAssignmentRequest { BookingId = bookingId.ToString() };
+            var response = await _client.GetBookingAssignmentAsync(request, _callOptionsFactory.Create(ct));
+            return Guid.TryParse(response.ClientId, out var clientId) && clientId != Guid.Empty
+                ? clientId
+                : null;
+        }
+        catch (Grpc.Core.RpcException ex)
+        {
+            _logger.LogWarning(ex, "gRPC GetBookingAssignment failed for booking {BookingId}", bookingId);
+            return null;
+        }
+    }
 }

@@ -8,14 +8,19 @@ public static class ChatMessageMapper
     /// <summary>
     /// Maps a domain ChatMessage to ChatMessageDto.
     /// </summary>
-    public static ChatMessageDto ToDto(this ChatMessage message) =>
-        new(
+    public static ChatMessageDto ToDto(this ChatMessage message)
+    {
+        if (message.BookingId is not Guid bookingId)
+            throw new InvalidOperationException("Booking chat response requires a booking id.");
+
+        return new ChatMessageDto(
             message.Id,
-            message.BookingId,
+            bookingId,
             message.SenderId,
             message.SenderName,
             message.SenderRole.ToString(),
             message.Text,
-            message.Attachments,
+            message.LegacyAttachmentIds(),
             message.CreatedAt);
+    }
 }
