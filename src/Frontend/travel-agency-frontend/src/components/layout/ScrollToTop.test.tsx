@@ -31,6 +31,25 @@ describe('ScrollToTop', () => {
     expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it('resets the cabinet column scroll together with the window', () => {
+    const main = document.createElement('main');
+    let top = 240;
+    Object.defineProperty(main, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    document.body.appendChild(main);
+
+    renderAt('/dashboard/bookings');
+
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(top).toBe(0);
+    main.remove();
+  });
+
   it('scrolls to the hashed element instead of the top', async () => {
     renderAt('/#reviews', ['reviews']);
     await waitFor(() => {

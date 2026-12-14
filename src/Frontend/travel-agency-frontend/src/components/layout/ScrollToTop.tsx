@@ -4,12 +4,19 @@ import { useLocation } from 'react-router-dom';
 const MAX_HASH_FRAMES = 60;
 const ALIGN_MS = 1800;
 
+function scrollPageToTop() {
+  window.scrollTo(0, 0);
+  for (const node of document.querySelectorAll('main')) {
+    if (node.scrollTop !== 0) node.scrollTop = 0;
+  }
+}
+
 export default function ScrollToTop() {
   const { pathname, hash, key } = useLocation();
 
   useEffect(() => {
     if (!hash) {
-      window.scrollTo(0, 0);
+      scrollPageToTop();
       return;
     }
 
@@ -18,7 +25,7 @@ export default function ScrollToTop() {
       id = decodeURIComponent(hash.slice(1));
     } catch (error) {
       if (error instanceof URIError) {
-        window.scrollTo(0, 0);
+        scrollPageToTop();
         return;
       }
       throw error;
@@ -105,7 +112,7 @@ export default function ScrollToTop() {
       attempts += 1;
       const timedOut = performance.now() - startedAt >= 2000;
       if (attempts >= MAX_HASH_FRAMES || timedOut) {
-        window.scrollTo(0, 0);
+        scrollPageToTop();
         return;
       }
       frame = window.requestAnimationFrame(scrollToHash);
