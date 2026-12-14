@@ -112,6 +112,23 @@ describe('лента сообщений', () => {
     expect(list.scrollTop).toBe(500);
   });
 
+  it('вставка перед неотправленным не сбрасывает прокрутку', () => {
+    installScroll();
+    const view = render(feed([message('одно'), message('черновик', true)], { newFromId: 'одно' }));
+    const list = screen.getByTestId('chat-message-list');
+    list.scrollTop = 20;
+    fireEvent.scroll(list);
+    view.rerender(feed([message('одно'), message('чужое'), message('черновик', true)], { newFromId: 'одно' }));
+    expect(list.scrollTop).toBe(20);
+
+    list.scrollTop = 500;
+    fireEvent.scroll(list);
+    view.rerender(
+      feed([message('одно'), message('чужое'), message('ещё'), message('черновик', true)], { newFromId: 'одно' }),
+    );
+    expect(list.scrollTop).toBe(500);
+  });
+
   it('«Раньше» сохраняет место по разнице высоты', () => {
     const metrics = installScroll();
     function Harness() {

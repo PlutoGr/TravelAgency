@@ -74,9 +74,14 @@ export default function MessageFeed({
     if (!element) return;
     const nextIds = messages.map((message) => message.id);
     const prevIds = seenIds.current;
+    const nextSet = new Set(nextIds);
+    const prevSet = new Set(prevIds);
     const prepended =
       nextIds.length > prevIds.length && samePrefix(prevIds, nextIds.slice(nextIds.length - prevIds.length));
     const appended = nextIds.length > prevIds.length && samePrefix(prevIds, nextIds);
+    const added = messages.filter((message) => !prevSet.has(message.id));
+    const dropped = prevIds.filter((id) => !nextSet.has(id));
+    const droppedReal = dropped.some((id) => !id.startsWith('local:'));
     if (olderHeight.current != null && (prepended || !loadingOlder)) {
       if (prepended) element.scrollTop += element.scrollHeight - olderHeight.current;
       olderHeight.current = null;
@@ -84,15 +89,16 @@ export default function MessageFeed({
       seenIds.current = nextIds;
       return;
     }
+    const followTail = pinned.current || added.some((message) => message.own);
+    const grewPastPending = added.length > dropped.length && !droppedReal && !prepended;
     if (prevIds.length === 0 && nextIds.length > 0) {
       const marker = element.querySelector<HTMLElement>('[data-new-boundary]');
       element.scrollTop = marker ? marker.offsetTop : element.scrollHeight;
       pinned.current = nearBottom(element);
-    } else if (appended) {
-      const added = messages.slice(prevIds.length);
-      if (pinned.current || added.some((message) => message.own)) element.scrollTop = element.scrollHeight;
+    } else if (appended || grewPastPending) {
+      if (followTail) element.scrollTop = element.scrollHeight;
       pinned.current = nearBottom(element);
-    } else if (prevIds.length > 0 && nextIds.length !== prevIds.length && !appended && !prepended) {
+    } else if (droppedReal) {
       const marker = element.querySelector<HTMLElement>('[data-new-boundary]');
       element.scrollTop = marker ? marker.offsetTop : element.scrollHeight;
       pinned.current = nearBottom(element);
