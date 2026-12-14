@@ -7,9 +7,8 @@ import MyBookingsPage from './MyBookingsPage';
 import BookingDetailPage from './BookingDetailPage';
 import ManagerBookingDetailPage from './ManagerBookingDetailPage';
 import { getManagerCard } from '@/api/managerCard';
-import { getMessages } from '@/api/chat';
+import { getConversationMessages } from '@/api/chat';
 import { useAuthStore } from '@/store/authStore';
-import type { ChatMessage } from '@/types';
 import { BOOKING_WITH_PROPOSAL_JSON, TOUR_CARD_JSON, parseBookingJson } from '@/test/bookingDtoJson';
 
 const { mockApiClient } = vi.hoisted(() => ({
@@ -24,11 +23,36 @@ vi.mock('@/api/client', () => ({
   apiClient: mockApiClient,
 }));
 
+const { emptyConversation } = vi.hoisted(() => ({
+  emptyConversation: {
+    id: 'conv-1',
+    clientId: '11111111-1111-1111-1111-111111111111',
+    clientName: 'Илья',
+    exists: true,
+    header: { title: 'Турагентство', managerId: null, managerName: null },
+    bookings: [] as [],
+    clientReadSeq: 0,
+    agencyReadSeq: 0,
+    unreadCount: 0,
+  },
+}));
+
 vi.mock('@/api/chat', () => ({
-  getMessages: vi.fn().mockResolvedValue([]),
-  sendMessage: vi.fn(),
-  subscribeToMessages: vi.fn(() => () => {}),
-  disconnectChat: vi.fn(),
+  getMyConversation: vi.fn(async () => emptyConversation),
+  getClientConversation: vi.fn(async () => emptyConversation),
+  getConversation: vi.fn(async () => emptyConversation),
+  getConversationMessages: vi.fn(async () => ({ messages: [], hasMoreBefore: false, hasMoreAfter: false })),
+  sendMyMessage: vi.fn(),
+  sendConversationMessage: vi.fn(),
+  sendToClient: vi.fn(),
+  markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
+  listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
+  getUnread: vi.fn(async () => ({ kind: 'client', count: 0, mine: 0, all: 0, total: 0 })),
+  subscribeChat: vi.fn(() => () => {}),
+  ensureChatConnected: vi.fn(async () => {}),
+  joinConversation: vi.fn(async () => {}),
+  leaveConversation: vi.fn(async () => {}),
+  notifyTyping: vi.fn(async () => false),
 }));
 
 vi.mock('@/api/managerCard', () => ({
@@ -68,7 +92,7 @@ function installBooking(body: Record<string, unknown>) {
 describe('manager row on booking pages', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getMessages).mockResolvedValue([]);
+    vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
     useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
     vi.mocked(getManagerCard).mockResolvedValue({
       id: MANAGER_ID,
@@ -249,26 +273,40 @@ describe('manager row on booking pages', () => {
       assignedManagerId: MANAGER_ID,
       assignedManagerName: 'Марина Иванова',
     });
-    vi.mocked(getMessages).mockResolvedValue([
-      {
-        id: 'own',
-        bookingId: String(booking.id),
-        senderId: 'self-client',
-        senderName: 'ilya@example.com',
-        senderRole: 'client',
-        text: 'Я на месте',
-        createdAt: '2026-04-02T08:00:00Z',
-      },
-      {
-        id: 'marina',
-        bookingId: String(booking.id),
-        senderId: MANAGER_ID,
-        senderName: 'marina@example.com',
-        senderRole: 'manager',
-        text: 'Здравствуйте',
-        createdAt: '2026-04-02T08:01:00Z',
-      },
-    ] satisfies ChatMessage[]);
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+      messages: [
+        {
+          id: 'own',
+          conversationId: 'conv-1',
+          seq: 1,
+          clientMessageId: null,
+          bookingId: String(booking.id),
+          senderId: 'self-client',
+          senderName: 'ilya@example.com',
+          senderRole: 'client',
+          text: 'Я на месте',
+          kind: 'Human',
+          createdAt: '2026-04-02T08:00:00Z',
+          delivery: 'sent',
+        },
+        {
+          id: 'marina',
+          conversationId: 'conv-1',
+          seq: 2,
+          clientMessageId: null,
+          bookingId: String(booking.id),
+          senderId: MANAGER_ID,
+          senderName: 'marina@example.com',
+          senderRole: 'manager',
+          text: 'Здравствуйте',
+          kind: 'Human',
+          createdAt: '2026-04-02T08:01:00Z',
+          delivery: 'sent',
+        },
+      ],
+    });
 
     renderAt(
       `/dashboard/bookings/${booking.id}`,
@@ -295,7 +333,7 @@ describe('manager row on booking pages', () => {
 describe('session avatar on the manager booking chat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getMessages).mockResolvedValue([]);
+    vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
     vi.mocked(getManagerCard).mockResolvedValue({
       id: MANAGER_ID,
       displayName: 'Марина Иванова',
@@ -325,17 +363,26 @@ describe('session avatar on the manager booking chat', () => {
       assignedManagerId: MANAGER_ID,
       assignedManagerName: 'Марина Иванова',
     });
-    vi.mocked(getMessages).mockResolvedValue([
-      {
-        id: 'own',
-        bookingId: String(booking.id),
-        senderId: 'self-admin',
-        senderName: 'admin@example.com',
-        senderRole: 'admin',
-        text: 'Проверяю заявку',
-        createdAt: '2026-04-02T08:00:00Z',
-      },
-    ] satisfies ChatMessage[]);
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+      messages: [
+        {
+          id: 'own',
+          conversationId: 'conv-1',
+          seq: 1,
+          clientMessageId: null,
+          bookingId: String(booking.id),
+          senderId: 'self-admin',
+          senderName: 'admin@example.com',
+          senderRole: 'admin',
+          text: 'Проверяю заявку',
+          kind: 'Human',
+          createdAt: '2026-04-02T08:00:00Z',
+          delivery: 'sent',
+        },
+      ],
+    });
 
     renderAt(
       `/manager/bookings/${booking.id}`,

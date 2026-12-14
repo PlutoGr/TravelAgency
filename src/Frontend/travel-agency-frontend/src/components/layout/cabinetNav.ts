@@ -6,6 +6,7 @@ import {
   Heart,
   LayoutDashboard,
   Map,
+  MessageCircle,
   Settings,
   Shield,
   User,
@@ -24,6 +25,7 @@ const MANAGER_ICON: LucideIcon = ClipboardList;
 const CLIENT_ITEMS: SidebarItem[] = [
   { icon: DASHBOARD_ICON, label: 'Главная', path: '/dashboard' },
   { icon: Briefcase, label: 'Мои бронирования', path: '/dashboard/bookings' },
+  { icon: MessageCircle, label: 'Сообщения', path: '/dashboard/messages' },
   { icon: Heart, label: 'Избранное', path: '/dashboard/favorites' },
   { icon: User, label: 'Профиль', path: '/dashboard/profile' },
 ];
@@ -31,12 +33,14 @@ const CLIENT_ITEMS: SidebarItem[] = [
 const MANAGER_ITEMS: SidebarItem[] = [
   { icon: MANAGER_ICON, label: 'Дашборд', path: '/manager' },
   { icon: CalendarCheck, label: 'Бронирования', path: '/manager/bookings' },
+  { icon: MessageCircle, label: 'Сообщения', path: '/manager/messages' },
   { icon: Map, label: 'Туры', path: '/manager/tours' },
   { icon: Contact, label: 'Клиенты', path: '/manager/clients' },
 ];
 
 const ADMIN_ITEMS: SidebarItem[] = [
   { icon: Users, label: 'Пользователи', path: '/admin/users' },
+  { icon: MessageCircle, label: 'Сообщения', path: '/admin/messages' },
   { icon: Settings, label: 'Настройки сайта', path: '/admin/settings' },
 ];
 
@@ -92,4 +96,28 @@ export function cabinetChrome(
   ).map((entry) => entry.item);
 
   return { title, items, otherSections };
+}
+
+const MESSAGE_PATHS = new Set(['/dashboard/messages', '/manager/messages', '/admin/messages']);
+
+/** Общий значок непрочитанного на пункте «Сообщения» текущего кабинета. */
+export function messageNavBadge(
+  path: string,
+  role: string | null | undefined,
+  unread: { clientCount: number; total: number },
+): number {
+  if (!MESSAGE_PATHS.has(path)) return 0;
+  if (path === '/dashboard/messages') return role === 'client' ? unread.clientCount : 0;
+  return role === 'manager' || role === 'admin' ? unread.total : 0;
+}
+
+export function withMessageBadges(
+  items: SidebarItem[],
+  role: string | null | undefined,
+  unread: { clientCount: number; total: number },
+): SidebarItem[] {
+  return items.map((item) => {
+    const badge = messageNavBadge(item.path, role, unread);
+    return badge > 0 ? { ...item, badge } : item;
+  });
 }

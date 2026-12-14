@@ -141,17 +141,6 @@ export type Booking = {
   tour?: Tour;
 };
 
-export type ChatMessage = {
-  id: string;
-  bookingId: string;
-  senderId: string;
-  senderName: string;
-  senderRole: 'client' | 'manager' | 'admin' | 'system';
-  text: string;
-  attachments?: string[];
-  createdAt: string;
-};
-
 export type AuthTokens = {
   accessToken: string;
   refreshToken: string;

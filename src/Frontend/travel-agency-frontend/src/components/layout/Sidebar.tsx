@@ -9,6 +9,7 @@ export interface SidebarItem {
   icon: LucideIcon;
   label: string;
   path: string;
+  badge?: number;
 }
 
 interface SidebarProps {
@@ -59,7 +60,7 @@ export default function Sidebar({ items, title, otherSections = [] }: SidebarPro
 }
 
 function CabinetLink({ item, layoutId }: { item: SidebarItem; layoutId: string }) {
-  const { icon: Icon, label, path } = item;
+  const { icon: Icon, label, path, badge = 0 } = item;
 
   return (
     <NavLink
@@ -84,7 +85,12 @@ function CabinetLink({ item, layoutId }: { item: SidebarItem; layoutId: string }
             />
           )}
           <Icon size={18} />
-          {label}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {badge > 0 && (
+            <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-semibold text-white" aria-hidden>
+              {badge > 99 ? '99+' : badge}
+            </span>
+          )}
         </>
       )}
     </NavLink>

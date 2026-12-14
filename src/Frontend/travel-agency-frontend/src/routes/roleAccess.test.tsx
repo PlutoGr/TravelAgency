@@ -48,6 +48,10 @@ vi.mock('@/pages/ManagerClientsPage', () => ({
   default: () => createElement('h1', null, 'Клиенты менеджера'),
 }));
 
+vi.mock('@/pages/MessagesPage', () => ({
+  default: () => <h1>Сообщения</h1>,
+}));
+
 vi.mock('@/pages/ManagerClientCardPage', () => ({
   default: () => createElement('h1', null, 'Карточка клиента'),
 }));
@@ -83,6 +87,7 @@ vi.mock('@/api/siteSettings', () => ({
 const MANAGER_PAGE_TITLES: Record<string, string> = {
   '/manager': 'Дашборд менеджера',
   '/manager/bookings': 'Бронирования менеджера',
+  '/manager/messages': 'Сообщения',
   '/manager/bookings/1': 'Заявка менеджера',
   '/manager/tours': 'Туры менеджера',
   '/manager/tours/new': 'Мастер тура',
@@ -248,6 +253,7 @@ describe('role access', () => {
     });
     const sectionNav = screen.getByRole('navigation', { name: 'Подразделы администрирования' });
     expect(within(sectionNav).getByRole('link', { name: 'Пользователи' })).toHaveAttribute('href', '/admin/users');
+    expect(within(sectionNav).getByRole('link', { name: 'Сообщения' })).toHaveAttribute('href', '/admin/messages');
     expect(within(sectionNav).getByRole('link', { name: 'Настройки сайта' })).toHaveAttribute(
       'href',
       '/admin/settings',

@@ -9,7 +9,9 @@ import { useUIStore } from '@/store/uiStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { usePublicSiteSettings } from '@/store/siteSettingsStore';
 import { Button, Avatar } from '@/components/ui';
-import { cabinetChrome } from './cabinetNav';
+import { useChatUnread } from '@/components/chat/useChatUnread';
+import { useUnreadStore } from '@/components/chat/unreadStore';
+import { cabinetChrome, withMessageBadges } from './cabinetNav';
 
 const NAV_LINKS = [
   { label: 'Туры', href: '/tours' },
@@ -27,7 +29,11 @@ export default function Header() {
   const { pathname } = useLocation();
 
   const { user, isAuthenticated, logout } = useAuthStore();
+  useChatUnread(user?.role);
+  const unread = useUnreadStore();
   const chrome = cabinetChrome(pathname, user?.role);
+  const cabinetItems = withMessageBadges(chrome.items, user?.role, unread);
+  const menuHasUnread = cabinetItems.some((item) => (item.badge ?? 0) > 0);
   const { isMobileMenuOpen, toggleMobileMenu, closeMobileMenu, openAuthModal } =
     useUIStore();
   const favoriteCount = useFavoritesStore((s) => s.count);
@@ -180,11 +186,12 @@ export default function Header() {
                     </div>
 
                     <div className="py-1">
-                      {chrome.items.map((item) => (
+                      {cabinetItems.map((item) => (
                         <DropdownLink
                           key={item.path}
                           icon={item.icon}
                           label={item.label}
+                          badge={item.badge}
                           onClick={() => openCabinetPath(item.path)}
                         />
                       ))}
@@ -246,9 +253,12 @@ export default function Header() {
             aria-label="Меню"
             aria-expanded={isMobileMenuOpen}
             onClick={toggleMobileMenu}
-            className="cursor-pointer rounded-full p-2 text-dark/70 transition-colors hover:bg-sand"
+            className="relative cursor-pointer rounded-full p-2 text-dark/70 transition-colors hover:bg-sand"
           >
             {isMobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
+            {!isMobileMenuOpen && menuHasUnread && (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-terracotta" aria-hidden />
+            )}
           </button>
         </div>
       </div>
@@ -309,13 +319,18 @@ export default function Header() {
                     <p id="cabinet-menu-title" className="px-4 font-heading text-sm font-semibold text-dark/70">
                       {chrome.title}
                     </p>
-                    {chrome.items.map((item) => (
+                    {cabinetItems.map((item) => (
                       <button
                         key={item.path}
                         onClick={() => openCabinetPath(item.path)}
-                        className="w-full cursor-pointer rounded-xl px-4 py-3 text-left text-lg font-medium text-dark transition-colors hover:bg-sand"
+                        className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-left text-lg font-medium text-dark transition-colors hover:bg-sand"
                       >
-                        {item.label}
+                        <span className="min-w-0 flex-1">{item.label}</span>
+                        {(item.badge ?? 0) > 0 && (
+                          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-xs font-semibold text-white" aria-hidden>
+                            {item.badge}
+                          </span>
+                        )}
                       </button>
                     ))}
                     {chrome.otherSections.length > 0 && (
@@ -367,11 +382,13 @@ export default function Header() {
 function DropdownLink({
   icon: Icon,
   label,
+  badge = 0,
   onClick,
   danger = false,
 }: {
   icon: LucideIcon;
   label: string;
+  badge?: number;
   onClick: () => void;
   danger?: boolean;
 }) {
@@ -386,7 +403,12 @@ function DropdownLink({
       )}
     >
       <Icon size={16} />
-      {label}
+      <span className="min-w-0 flex-1 text-left">{label}</span>
+      {badge > 0 && (
+        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-semibold text-white" aria-hidden>
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
     </button>
   );
 }

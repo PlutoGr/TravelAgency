@@ -7,27 +7,28 @@ import toast from 'react-hot-toast';
 import ProfilePage from './ProfilePage';
 import * as authApi from '@/api/auth';
 import { apiClient } from '@/api/client';
-import { getMessages, subscribeToMessages } from '@/api/chat';
 import Header from '@/components/layout/Header';
 import Sidebar from '@/components/layout/Sidebar';
-import ChatWindow from '@/components/booking/ChatWindow';
+import MessageFeed from '@/components/thread/MessageFeed';
 import ClientShortCard from '@/components/booking/ClientShortCard';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import { AVATAR_MAX_BYTES } from '@/domain/profileForm';
 import { useAuthStore } from '@/store/authStore';
 import { renderPage } from '@/test/render';
 import { avatarDraws, clearAvatarDraws, installAvatarCanvas, setAvatarToBlob } from '@/test/avatarCanvas';
-import type { ChatMessage, User } from '@/types';
+import type { User } from '@/types';
 
 vi.mock('react-hot-toast', () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
 
 vi.mock('@/api/chat', () => ({
-  getMessages: vi.fn(async () => []),
-  sendMessage: vi.fn(),
-  subscribeToMessages: vi.fn(() => () => {}),
-  disconnectChat: vi.fn(),
+  getUnread: vi.fn(async () => ({ kind: 'client', count: 0, mine: 0, all: 0, total: 0 })),
+  subscribeChat: vi.fn(() => () => {}),
+  ensureChatConnected: vi.fn(async () => {}),
+  joinConversation: vi.fn(async () => {}),
+  leaveConversation: vi.fn(async () => {}),
+  notifyTyping: vi.fn(async () => false),
 }));
 
 const user: User = {
@@ -140,8 +141,6 @@ beforeEach(() => {
   setAvatarToBlob('jpeg');
   vi.stubGlobal('createImageBitmap', async () => bitmap(64, 64));
   useAuthStore.setState({ user, isAuthenticated: true, isLoading: false });
-  vi.mocked(getMessages).mockResolvedValue([]);
-  vi.mocked(subscribeToMessages).mockImplementation(() => () => {});
 });
 
 describe('Profile avatar crop', () => {
@@ -600,36 +599,30 @@ describe('Profile avatar crop', () => {
     expect(sent.type).toBe('image/jpeg');
     view.unmount();
 
-    const feed: ChatMessage[] = [
-      {
-        id: 'own',
-        bookingId: 'booking-1',
-        senderId: user.id,
-        senderName: 'Анна Смирнова',
-        senderRole: 'client',
-        text: 'своё',
-        createdAt: '2026-04-02T08:00:00Z',
-      },
-      {
-        id: 'system',
-        bookingId: 'booking-1',
-        senderId: 'system',
-        senderName: 'Сервис',
-        senderRole: 'system',
-        text: 'служебное',
-        createdAt: '2026-04-02T08:01:00Z',
-      },
-    ];
-    expect(feed.every((message) => !('file' in message))).toBe(true);
-    vi.mocked(getMessages).mockResolvedValue(feed);
     renderPage(
-      <div className="h-[480px]">
-        <ChatWindow
-          bookingId="booking-1"
-          currentUserId={user.id}
-          currentUserName="Анна Смирнова"
-          currentUserRole="client"
-          currentUserAvatar={useAuthStore.getState().user?.avatar}
+      <div className="flex h-[480px] min-h-0 flex-col">
+        <MessageFeed
+          timeZone="UTC"
+          now={new Date('2026-04-02T12:00:00Z')}
+          messages={[
+            {
+              id: 'own',
+              authorId: user.id,
+              authorName: 'Анна Смирнова',
+              text: 'своё',
+              createdAt: '2026-04-02T08:00:00Z',
+              own: true,
+              avatarSrc: useAuthStore.getState().user?.avatar,
+            },
+            {
+              id: 'system',
+              authorId: 'system',
+              authorName: 'Сервис',
+              text: 'служебное',
+              createdAt: '2026-04-02T08:01:00Z',
+              own: false,
+            },
+          ]}
         />
       </div>,
     );
