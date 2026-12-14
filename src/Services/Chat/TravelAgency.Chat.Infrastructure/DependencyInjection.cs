@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IChatMessageRepository, MessageRepository>();
         services.AddScoped<IChatConversationRepository, ConversationRepository>();
+        services.AddScoped<IChatPresenceRepository, PresenceRepository>();
 
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();

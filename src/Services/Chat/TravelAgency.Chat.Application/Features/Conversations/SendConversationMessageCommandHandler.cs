@@ -1,10 +1,12 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.Access;
 using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Application.Mapping;
+using TravelAgency.Chat.Application.Realtime;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
@@ -15,13 +17,15 @@ using TravelAgency.Shared.Contracts.Authorization;
 namespace TravelAgency.Chat.Application.Features.Conversations;
 
 /// <summary>
-/// Отправка через REST. Хаб ничего не рассылает: живые события относятся к другой фиче.
+/// Отправка через REST. После сохранения рассылает живые события; сбой рассылки ответ не меняет.
 /// </summary>
 public sealed class SendConversationMessageCommandHandler(
     ICurrentUserService currentUser,
     IChatMessageRepository messages,
     IChatConversationRepository conversations,
-    ConversationSupport support)
+    ConversationSupport support,
+    IChatEventPublisher events,
+    ILogger<SendConversationMessageCommandHandler> logger)
     : IRequestHandler<SendConversationMessageCommand, ConversationMessageDto>
 {
     public async Task<ConversationMessageDto> Handle(
@@ -53,6 +57,7 @@ public sealed class SendConversationMessageCommandHandler(
         if (command.BookingId is Guid bookingId)
             await support.EnsureBookingOwnedByClientAsync(bookingId, clientId, cancellationToken);
 
+        var conversationExisted = await conversations.FindByClientIdAsync(clientId, cancellationToken) is not null;
         var created = await messages.AppendAsync(
             new AppendChatMessage(
                 clientId,
@@ -65,7 +70,16 @@ public sealed class SendConversationMessageCommandHandler(
                 command.ClientMessageId),
             cancellationToken);
 
-        return created.ToConversationDto();
+        var dto = created.ToConversationDto();
+        await ChatEventDispatch.AfterMessageAsync(
+            events,
+            logger,
+            conversationCreated: !conversationExisted,
+            created.ConversationId,
+            clientId,
+            dto,
+            cancellationToken);
+        return dto;
     }
 
     private async Task<(Guid ClientId, string ClientName)> ResolveTargetAsync(

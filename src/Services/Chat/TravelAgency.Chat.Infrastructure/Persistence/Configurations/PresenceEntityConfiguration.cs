@@ -19,5 +19,10 @@ public class PresenceEntityConfiguration : IEntityTypeConfiguration<ChatPresence
         builder.Property(e => e.LastSeenAt)
             .HasColumnName("last_seen_at")
             .IsRequired();
+
+        builder.Property(e => e.IsStaff)
+            .HasColumnName("is_staff")
+            .HasDefaultValue(false)
+            .IsRequired();
     }
 }

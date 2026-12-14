@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Application.Features.Messages.Commands.SendMessage;
@@ -35,7 +37,9 @@ public class SendMessageCommandHandlerTests
             _currentUserService,
             _messageRepository,
             _conversations,
-            _identity);
+            _identity,
+            new SilentPublisher(),
+            NullLogger<SendMessageCommandHandler>.Instance);
     }
 
     [Fact]
@@ -181,6 +185,25 @@ public class SendMessageCommandHandlerTests
         captured.Attachments.Should().NotBeNull();
         captured.Attachments!.Should().ContainSingle(a => a.MediaId == attachmentId);
         result.Attachments.Should().Contain(attachmentId.ToString("D"));
+    }
+
+    private sealed class SilentPublisher : IChatEventPublisher
+    {
+        public Task MessageCreatedAsync(
+            Guid conversationId,
+            Guid clientId,
+            ConversationMessageDto message,
+            CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task ReadUpToAsync(
+            Guid conversationId,
+            Guid clientId,
+            string side,
+            long seq,
+            CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task ConversationUpdatedAsync(Guid conversationId, Guid clientId, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
