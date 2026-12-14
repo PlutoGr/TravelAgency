@@ -20,6 +20,9 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(m => m.Status).IsRequired().HasConversion<int>();
         builder.Property(m => m.CreatedAt).IsRequired();
         builder.Property(m => m.ProcessedAt);
+        builder.Property(m => m.AttemptCount).IsRequired().HasDefaultValue(0);
+        builder.Property(m => m.NextAttemptAt);
+        builder.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxLastErrorLength);
 
         builder.HasIndex(m => new { m.Status, m.CreatedAt });
     }

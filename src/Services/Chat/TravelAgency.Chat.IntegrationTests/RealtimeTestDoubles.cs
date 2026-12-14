@@ -10,9 +10,20 @@ using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Chat.IntegrationTests;
 
+public sealed record PublishedChatEvent(string Name, Guid ConversationId, Guid? ClientId, ConversationMessageDto? Message);
+
 public sealed class ChatEventProbe
 {
     public Exception? Failure { get; set; }
+
+    public ConcurrentQueue<PublishedChatEvent> Published { get; } = new();
+
+    public void Reset()
+    {
+        while (Published.TryDequeue(out _))
+        {
+        }
+    }
 }
 
 public sealed class ProbeChatEventPublisher(SignalRChatEventPublisher inner, ChatEventProbe probe) : IChatEventPublisher
@@ -21,8 +32,11 @@ public sealed class ProbeChatEventPublisher(SignalRChatEventPublisher inner, Cha
         Guid conversationId,
         Guid clientId,
         ConversationMessageDto message,
-        CancellationToken ct = default) =>
-        Next(() => inner.MessageCreatedAsync(conversationId, clientId, message, ct));
+        CancellationToken ct = default)
+    {
+        probe.Published.Enqueue(new PublishedChatEvent("MessageCreated", conversationId, clientId, message));
+        return Next(() => inner.MessageCreatedAsync(conversationId, clientId, message, ct));
+    }
 
     public Task ReadUpToAsync(
         Guid conversationId,
@@ -32,8 +46,11 @@ public sealed class ProbeChatEventPublisher(SignalRChatEventPublisher inner, Cha
         CancellationToken ct = default) =>
         Next(() => inner.ReadUpToAsync(conversationId, clientId, side, seq, ct));
 
-    public Task ConversationUpdatedAsync(Guid conversationId, Guid clientId, CancellationToken ct = default) =>
-        Next(() => inner.ConversationUpdatedAsync(conversationId, clientId, ct));
+    public Task ConversationUpdatedAsync(Guid conversationId, Guid clientId, CancellationToken ct = default)
+    {
+        probe.Published.Enqueue(new PublishedChatEvent("ConversationUpdated", conversationId, clientId, null));
+        return Next(() => inner.ConversationUpdatedAsync(conversationId, clientId, ct));
+    }
 
     private Task Next(Func<Task> call) =>
         probe.Failure is null ? call() : Task.FromException(probe.Failure);

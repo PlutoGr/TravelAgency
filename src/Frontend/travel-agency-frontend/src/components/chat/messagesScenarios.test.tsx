@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
@@ -1416,5 +1417,162 @@ describe('сценарии переписки', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
     expect(screen.queryByText('Не удалось загрузить сообщения')).not.toBeInTheDocument();
+  });
+
+  it('ТК-28 карточка приходит по хабу один раз и догружается после обрыва', async () => {
+    const bookingId = '11111111-2222-3333-4444-555555555555';
+    const card: ThreadMessage = {
+      id: 'card-live',
+      conversationId: 'conv-1',
+      seq: 2,
+      clientMessageId: null,
+      bookingId,
+      senderId: '00000000-0000-0000-0000-000000000001',
+      senderName: 'Турагентство',
+      senderRole: 'system',
+      text: 'Создана заявка: Анталья, 7 ночей',
+      kind: 'System',
+      createdAt: '2026-03-02T09:00:00.000Z',
+      delivery: 'sent',
+      event: {
+        type: 'BookingCreated',
+        data: { tourTitle: 'Анталья, 7 ночей', durationDays: 1, createdAt: '2026-03-02T09:00:00.000Z' },
+      },
+    };
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    renderPane({ details: details({ clientReadSeq: 0, agencyReadSeq: 0, unreadCount: 0 }) });
+    await screen.findByText(/Напишите в турагентство/);
+    act(() => emit('onMessage', 'conv-1', card));
+    act(() => emit('onMessage', 'conv-1', card));
+    expect(await screen.findAllByTestId('booking-event-card')).toHaveLength(1);
+    expect(screen.getByText('1 день')).toBeInTheDocument();
+
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.afterSeq === 2) {
+        return { messages: [], hasMoreBefore: false, hasMoreAfter: false };
+      }
+      return { messages: [card], hasMoreBefore: false, hasMoreAfter: false };
+    });
+    act(() => emit('onReconnected'));
+    expect(await screen.findAllByTestId('booking-event-card')).toHaveLength(1);
+    expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ afterSeq: 2 }));
+  });
+
+  it('ТК-29 фильтр по заявке оставляет карточку, «без заявки» её скрывает', async () => {
+    const bookingId = 'booking-card';
+    const card: ThreadMessage = {
+      id: 'card-filter',
+      conversationId: 'conv-1',
+      seq: 1,
+      clientMessageId: null,
+      bookingId,
+      senderId: '00000000-0000-0000-0000-000000000001',
+      senderName: 'Турагентство',
+      senderRole: 'system',
+      text: 'Создана заявка: Анталья, 7 ночей',
+      kind: 'System',
+      createdAt: '2026-03-02T09:00:00.000Z',
+      delivery: 'sent',
+      event: {
+        type: 'BookingCreated',
+        data: { tourTitle: 'Анталья, 7 ночей', durationDays: 2, createdAt: '2026-03-02T09:00:00.000Z' },
+      },
+    };
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.withoutBooking) return { messages: [], hasMoreBefore: false, hasMoreAfter: false };
+      return { messages: [card], hasMoreBefore: false, hasMoreAfter: false };
+    });
+    function FilterHarness() {
+      const [filter, setFilter] = useState<
+        { kind: 'all' } | { kind: 'booking'; bookingId: string } | { kind: 'none' }
+      >({ kind: 'all' });
+      return (
+        <MemoryRouter>
+          <ConversationPane
+            details={details({
+              bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+            })}
+            viewer={clientViewer}
+            filter={filter}
+            onFilter={setFilter}
+            emptyTitle="Турагентство"
+            emptyText="Напишите в турагентство — менеджер ответит в этом диалоге."
+            send={(input) => sendMyMessage(input)}
+            now={NOW}
+            timeZone="UTC"
+          />
+        </MemoryRouter>
+      );
+    }
+    const view = render(<FilterHarness />);
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    expect(screen.getByText('2 дня')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Заявка/ }));
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ bookingId })),
+    );
+    expect(screen.getByTestId('booking-event-card')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Без заявки' }));
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ withoutBooking: true })),
+    );
+    await waitFor(() => expect(screen.queryByTestId('booking-event-card')).not.toBeInTheDocument());
+    view.unmount();
+
+    vi.mocked(getMyConversation).mockResolvedValue(
+      details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+      }),
+    );
+    const { unmount } = render(
+      <MemoryRouter>
+        <BookingThread bookingId={bookingId} clientId="client-1" viewer={clientViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    unmount();
+  });
+
+  it('ТК-30 системная карточка не считается непрочитанной и не рисует границу', async () => {
+    const card: ThreadMessage = {
+      id: 'card-unread',
+      conversationId: 'conv-1',
+      seq: 1,
+      clientMessageId: null,
+      bookingId: 'booking-unread',
+      senderId: '00000000-0000-0000-0000-000000000001',
+      senderName: 'Турагентство',
+      senderRole: 'system',
+      text: 'Создана заявка: Анталья, 7 ночей',
+      kind: 'System',
+      createdAt: '2026-03-02T09:00:00.000Z',
+      delivery: 'sent',
+      event: {
+        type: 'BookingCreated',
+        data: { tourTitle: 'Анталья, 7 ночей', durationDays: 5, createdAt: '2026-03-02T09:00:00.000Z' },
+      },
+    };
+    vi.mocked(getUnread).mockResolvedValue({ kind: 'client', count: 0, mine: 0, all: 0, total: 0 });
+    vi.mocked(getMyConversation).mockResolvedValue(details({ unreadCount: 0, clientReadSeq: 0, agencyReadSeq: 0 }));
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [card],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    expect(screen.queryByText('Новые сообщения')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Непрочитанных/)).not.toBeInTheDocument();
   });
 });

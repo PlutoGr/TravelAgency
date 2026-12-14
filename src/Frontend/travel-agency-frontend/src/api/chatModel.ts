@@ -2,6 +2,11 @@ export type SenderRole = 'client' | 'manager' | 'admin' | 'system';
 
 export type Delivery = 'sending' | 'sent' | 'read' | 'failed';
 
+export type MessageEvent = {
+  type: string;
+  data: unknown;
+};
+
 export type ThreadMessage = {
   id: string;
   conversationId: string;
@@ -15,6 +20,7 @@ export type ThreadMessage = {
   kind: string;
   createdAt: string;
   delivery: Delivery;
+  event?: MessageEvent | null;
 };
 
 export type ConversationHeader = {
@@ -96,6 +102,7 @@ export function mapDtoToMessage(dto: Record<string, unknown> & {
   text?: unknown;
   kind?: unknown;
   createdAt?: unknown;
+  event?: unknown;
 }): ThreadMessage {
   return {
     id: idOf(dto.id) ?? '',
@@ -110,7 +117,15 @@ export function mapDtoToMessage(dto: Record<string, unknown> & {
     kind: textOf(dto.kind) || 'Human',
     createdAt: textOf(dto.createdAt),
     delivery: 'sent',
+    event: mapEvent(dto.event),
   };
+}
+
+function mapEvent(value: unknown): MessageEvent | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const event = value as { type?: unknown; data?: unknown };
+  if (typeof event.type !== 'string' || event.type.trim() === '') return null;
+  return { type: event.type, data: event.data ?? null };
 }
 
 function pending(message: ThreadMessage): boolean {

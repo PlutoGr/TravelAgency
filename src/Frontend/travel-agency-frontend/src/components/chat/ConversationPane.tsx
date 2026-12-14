@@ -18,6 +18,7 @@ import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import Composer from '@/components/thread/Composer';
 import MessageFeed, { type FeedMessage } from '@/components/thread/MessageFeed';
 import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
+import { bookingEventContent } from './bookingEvent';
 import { useConversationSession, type SessionSend } from './useConversationSession';
 
 export type Viewer = {
@@ -167,6 +168,7 @@ export default function ConversationPane({
         onAuthor: open ? () => setCard({ kind: open, id: message.senderId }) : undefined,
         authorLabel: open === 'manager' ? `Карточка менеджера, ${authorName}` : open === 'client' ? `Карточка клиента, ${authorName}` : undefined,
         mark: showMark && booking ? <BookingMark booking={booking} viewerIsClient={viewerIsClient} timeZone={timeZone} /> : undefined,
+        content: bookingEventContent(message, viewerIsClient, timeZone),
       };
     });
   }, [details?.bookings, faces, lockBookingId, session.messages, timeZone, viewer.avatar, viewer.id, viewer.name, viewerIsClient]);

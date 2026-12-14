@@ -74,9 +74,9 @@ public sealed class GrpcAuthInterceptor(IConfiguration configuration) : Intercep
             ? entry.Value["Bearer ".Length..]
             : entry.Value;
 
-        if (!CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(token),
-                Encoding.UTF8.GetBytes(expectedToken)))
+        var actual = Encoding.UTF8.GetBytes(token);
+        var expected = Encoding.UTF8.GetBytes(expectedToken);
+        if (actual.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(actual, expected))
             throw new RpcException(new Status(StatusCode.Unauthenticated, "Invalid internal service token."));
     }
 }

@@ -10,7 +10,10 @@ public class ChatMessage
     public const int MaxSenderNameLength = 200;
     public const int MaxClientMessageIdLength = 100;
     public const int MaxEventKeyLength = 200;
+    public const int MaxEventTypeLength = 100;
     public const int MaxExternalMessageIdLength = 200;
+    public const string SystemSenderId = "00000000-0000-0000-0000-000000000001";
+    public const string SystemSenderName = "Турагентство";
 
     public Guid Id { get; private set; }
     public Guid ConversationId { get; private set; }
@@ -25,6 +28,8 @@ public class ChatMessage
     public IReadOnlyList<ChatAttachment>? Attachments { get; private set; }
     public MessageKind Kind { get; private set; }
     public string? EventKey { get; private set; }
+    public string? EventType { get; private set; }
+    public string? EventData { get; private set; }
     public MessageChannel Channel { get; private set; }
     public string? ExternalMessageId { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -45,9 +50,13 @@ public class ChatMessage
         MessageKind kind = MessageKind.Human,
         string? eventKey = null,
         MessageChannel channel = MessageChannel.Site,
-        string? externalMessageId = null)
+        string? externalMessageId = null,
+        DateTime? occurredAt = null,
+        string? eventType = null,
+        string? eventData = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        var createdAt = occurredAt ?? UtcFrom(clock);
         return CreateAt(
             conversationId,
             seq,
@@ -55,14 +64,16 @@ public class ChatMessage
             senderName,
             senderRole,
             text,
-            UtcFrom(clock),
+            createdAt,
             bookingId,
             clientMessageId,
             attachments,
             kind,
             eventKey,
             channel,
-            externalMessageId);
+            externalMessageId,
+            eventType,
+            eventData);
     }
 
     public static string? NormalizeOptional(string? value, int maxLength, string fieldName)
@@ -99,7 +110,9 @@ public class ChatMessage
         MessageKind kind,
         string? eventKey,
         MessageChannel channel,
-        string? externalMessageId)
+        string? externalMessageId,
+        string? eventType,
+        string? eventData)
     {
         if (conversationId == Guid.Empty)
             throw new ChatDomainException("ConversationId must not be empty.");
@@ -158,6 +171,8 @@ public class ChatMessage
             Attachments = storedAttachments,
             Kind = kind,
             EventKey = NormalizeOptional(eventKey, MaxEventKeyLength, nameof(EventKey)),
+            EventType = NormalizeOptional(eventType, MaxEventTypeLength, nameof(EventType)),
+            EventData = string.IsNullOrWhiteSpace(eventData) ? null : eventData,
             Channel = channel,
             ExternalMessageId = NormalizeOptional(externalMessageId, MaxExternalMessageIdLength, nameof(ExternalMessageId)),
             CreatedAt = createdAtUtc

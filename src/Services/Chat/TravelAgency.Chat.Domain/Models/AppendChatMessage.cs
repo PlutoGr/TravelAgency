@@ -17,4 +17,7 @@ public sealed record AppendChatMessage(
     MessageKind Kind = MessageKind.Human,
     string? EventKey = null,
     MessageChannel Channel = MessageChannel.Site,
-    string? ExternalMessageId = null);
+    string? ExternalMessageId = null,
+    DateTime? OccurredAt = null,
+    string? EventType = null,
+    string? EventDataJson = null);

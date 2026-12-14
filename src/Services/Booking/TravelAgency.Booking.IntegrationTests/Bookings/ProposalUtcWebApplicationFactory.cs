@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.PostgreSql;
 using TravelAgency.Booking.Application.Abstractions;
+using TravelAgency.Booking.Infrastructure.Outbox;
 using TravelAgency.Booking.Infrastructure.Persistence;
 using TravelAgency.Contracts.Grpc.Catalog;
 
@@ -149,6 +150,9 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
 
         builder.ConfigureTestServices(services =>
         {
+            foreach (var hosted in services.Where(d => d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
+                services.Remove(hosted);
+
             services.RemoveAll<DbContextOptions<BookingDbContext>>();
             services.RemoveAll<BookingDbContext>();
 

@@ -97,6 +97,14 @@ public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
             .HasColumnName("event_key")
             .HasMaxLength(ChatMessage.MaxEventKeyLength);
 
+        builder.Property(e => e.EventType)
+            .HasColumnName("event_type")
+            .HasMaxLength(ChatMessage.MaxEventTypeLength);
+
+        builder.Property(e => e.EventData)
+            .HasColumnName("event_data")
+            .HasColumnType("jsonb");
+
         builder.HasIndex(e => e.EventKey)
             .IsUnique()
             .HasFilter("event_key IS NOT NULL")
