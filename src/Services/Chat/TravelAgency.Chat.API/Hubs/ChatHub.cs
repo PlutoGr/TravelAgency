@@ -147,7 +147,7 @@ public class ChatHub(
             {
                 // Запись визита могла задержаться. За это время соединение уже перешло в другое состояние,
                 // и рассылать устаревший переход нельзя: нового пересечения нуля не будет.
-                if (change.NotifyUser && registry.IsOnline(change.UserId) == change.UserOnline)
+                if (change.NotifyUser && registry.AdmitUserPresence(change.UserId, change.Sequence, change.UserOnline))
                 {
                     await Clients.Group(ChatRealtimeNames.Staff).SendAsync(
                         ChatRealtimeNames.Presence,
@@ -156,7 +156,7 @@ public class ChatHub(
                         change.UserOnline ? null : change.LastSeenAt);
                 }
 
-                if (change.AgencyEdge && registry.IsAgencyOnline == change.AgencyOnline)
+                if (change.AgencyEdge && registry.AdmitAgencyPresence(change.Sequence, change.AgencyOnline))
                 {
                     await Clients.Group(ChatRealtimeNames.Clients).SendAsync(
                         ChatRealtimeNames.Presence,

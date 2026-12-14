@@ -558,6 +558,49 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LaterOffline_IsNotRewoundByEarlierVisit()
+    {
+        var clientId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        var earlier = Utc(18, 10, 0);
+        var later = Utc(18, 20, 0);
+        At(earlier);
+        await using var manager = await ConnectAsync(managerId, AppRoles.Manager);
+
+        _fixture.Factory.VisitGate.HoldNext();
+        try
+        {
+            await using (var first = await ConnectAsync(clientId, AppRoles.Client))
+            {
+                await WaitAsync(manager.Presence, item => IsUser(item, clientId) && item.Online);
+            }
+
+            await _fixture.Factory.VisitGate.WaitForEntryAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            At(later);
+            await using (var second = await ConnectAsync(clientId, AppRoles.Client))
+            {
+                await WaitAsync(manager.Presence, item => IsUser(item, clientId) && item.Online);
+            }
+
+            var fresh = await WaitAsync(
+                manager.Presence,
+                item => IsUser(item, clientId) && !item.Online && SameInstant(item.LastSeenAt, later));
+            SameTime(fresh.LastSeenAt, later);
+
+            _fixture.Factory.VisitGate.Release();
+            await QuietAsync();
+
+            var last = manager.Presence.ToArray().Last(item => IsUser(item, clientId) && !item.Online);
+            SameTime(last.LastSeenAt, later);
+            SameTime((await LoadPresenceAsync(clientId))!.LastSeenAt, later);
+        }
+        finally
+        {
+            _fixture.Factory.VisitGate.Release();
+        }
+    }
+
+    [Fact]
     public async Task Tk18_BroadcastFailure_KeepsSavedMessage_AndLogs()
     {
         var clientId = Guid.NewGuid();
@@ -922,6 +965,20 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
         actual.SenderRole.Should().Be(expected.SenderRole);
         actual.Kind.Should().Be(expected.Kind);
         actual.BookingId.Should().Be(expected.BookingId);
+    }
+
+    private static bool SameInstant(DateTime? value, DateTime expected)
+    {
+        if (value is not DateTime time)
+            return false;
+
+        var utc = time.Kind switch
+        {
+            DateTimeKind.Utc => time,
+            DateTimeKind.Local => time.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(time, DateTimeKind.Utc)
+        };
+        return utc == expected;
     }
 
     private static void SameTime(DateTime? actual, DateTime expected)

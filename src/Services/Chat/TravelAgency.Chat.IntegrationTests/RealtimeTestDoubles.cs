@@ -87,14 +87,28 @@ public sealed class PresenceVisitGate
     private readonly object _gate = new();
     private TaskCompletionSource? _hold;
     private TaskCompletionSource? _entered;
+    private int _blockedCalls;
+    private int _seenCalls;
 
     public void Hold()
     {
         lock (_gate)
-        {
-            _entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
+            Arm(int.MaxValue);
+    }
+
+    /// <summary>Задерживает только ближайшую запись визита. Следующие проходят сразу.</summary>
+    public void HoldNext()
+    {
+        lock (_gate)
+            Arm(1);
+    }
+
+    private void Arm(int blockedCalls)
+    {
+        _blockedCalls = blockedCalls;
+        _seenCalls = 0;
+        _entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     public async Task WaitForEntryAsync(CancellationToken cancellationToken = default)
@@ -116,6 +130,8 @@ public sealed class PresenceVisitGate
             entered = _entered;
             _hold = null;
             _entered = null;
+            _blockedCalls = 0;
+            _seenCalls = 0;
         }
 
         entered?.TrySetResult();
@@ -128,6 +144,13 @@ public sealed class PresenceVisitGate
         TaskCompletionSource? entered;
         lock (_gate)
         {
+            if (_hold is null || _seenCalls >= _blockedCalls)
+            {
+                _seenCalls++;
+                return;
+            }
+
+            _seenCalls++;
             hold = _hold;
             entered = _entered;
         }

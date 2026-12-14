@@ -18,6 +18,8 @@ public sealed class ChatConnectionRegistry(TimeProvider clock)
     private int _userOnlineEdges;
     private int _userOfflineEdges;
     private int _visits;
+    private readonly Dictionary<Guid, long> _sentUserPresence = new();
+    private long _sentAgencyPresence;
 
     public int UserOnlineEdges
     {
@@ -61,6 +63,35 @@ public sealed class ChatConnectionRegistry(TimeProvider clock)
         finally
         {
             _presenceSend.Release();
+        }
+    }
+
+    /// <summary>
+    /// Событие с меньшим номером, чем уже рассмотренное, не отправляется.
+    /// Иначе более раннее «не в сети» приходит после более позднего и откатывает время визита.
+    /// </summary>
+    public bool AdmitUserPresence(Guid userId, long sequence, bool online)
+    {
+        lock (_gate)
+        {
+            if (_sentUserPresence.TryGetValue(userId, out var sent) && sequence < sent)
+                return false;
+
+            _sentUserPresence[userId] = sequence;
+            var live = _users.TryGetValue(userId, out var slot) && slot.Connections.Count > 0;
+            return live == online;
+        }
+    }
+
+    public bool AdmitAgencyPresence(long sequence, bool online)
+    {
+        lock (_gate)
+        {
+            if (sequence < _sentAgencyPresence)
+                return false;
+
+            _sentAgencyPresence = sequence;
+            return (_staffUsers > 0) == online;
         }
     }
 
