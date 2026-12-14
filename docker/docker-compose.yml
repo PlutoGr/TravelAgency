@@ -43,16 +43,17 @@ services:
       - minio-data:/data
 
   # clamd для Media по имени clamav:3310. Порт наружу не публикуется.
-  # Базы в томе: перезапуск не качает их заново. freshclam в образе обновляет их сам.
-  # Память 1,5 ГиБ и ConcurrentDatabaseReload no: при обновлении баз clamd не держит две копии.
+  # Образ 1.4.7 уже содержит базы (тег пересобирается ежедневно). Тома нет:
+  # пустой том скрыл бы базы образа. freshclam выключен: с dev-сервера
+  # database.clamav.net отвечает отказом, и скрипт запуска контейнера падает.
+  # Новая сборка образа приезжает с деплоем. Память 1,5 ГиБ и ConcurrentDatabaseReload no.
   clamav:
-    image: clamav/clamav:1.4.7_base
+    image: clamav/clamav:1.4.7
     platform: linux/amd64
     restart: unless-stopped
     environment:
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
-    volumes:
-      - clamav-db:/var/lib/clamav
+      CLAMAV_NO_FRESHCLAMD: "true"
     # Оба поля задают один предел 1,5 ГиБ: mem_limit и deploy.resources.
     mem_limit: 1536m
     deploy:
@@ -254,4 +255,3 @@ volumes:
   postgres-data:
   minio-data:
   gateway-dp-keys:
-  clamav-db:
