@@ -27,6 +27,7 @@ import {
 
 const SEND_TIMEOUT_MS = 15_000;
 const TYPING_HIDE_MS = 5_000;
+const CATCH_UP_PAGES = 20;
 
 export type SessionSend = (input: {
   clientMessageId: string;
@@ -162,12 +163,20 @@ export function useConversationSession(options: SessionOptions) {
       onReconnected: () => {
         const current = optionsRef.current;
         if (!current.conversationId || !current.exists) return;
-        const afterSeq = maxSeq(messagesRef.current);
-        void getConversationMessages(current.conversationId, queryOf(current, { afterSeq }))
-          .then((page) => {
+        const conversationId = current.conversationId;
+        void (async () => {
+          let afterSeq = maxSeq(messagesRef.current);
+          for (let pageNo = 0; pageNo < CATCH_UP_PAGES; pageNo += 1) {
+            if (optionsRef.current.conversationId !== conversationId) return;
+            const page = await getConversationMessages(conversationId, queryOf(optionsRef.current, { afterSeq }));
+            if (optionsRef.current.conversationId !== conversationId) return;
             remember(upsertAll(messagesRef.current, page.messages));
-          })
-          .catch(() => {});
+            if (!page.hasMoreAfter) return;
+            const nextSeq = maxSeq(messagesRef.current);
+            if (nextSeq <= afterSeq) return;
+            afterSeq = nextSeq;
+          }
+        })().catch(() => {});
       },
     });
   }, [markSeen, remember]);

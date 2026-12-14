@@ -37,6 +37,20 @@ function countLabel(count: number): string {
   return String(count);
 }
 
+const LIST_QUIET_MS = 300;
+
+function timeOf(value: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function mergeConversations(current: ConversationListItem[], fresh: ConversationListItem[]): ConversationListItem[] {
+  const byId = new Map(current.map((item) => [item.id, item]));
+  for (const item of fresh) byId.set(item.id, item);
+  return [...byId.values()].sort((left, right) => timeOf(right.lastMessageAt) - timeOf(left.lastMessageAt));
+}
+
 export default function MessagesSection({ audience }: { audience: Audience }) {
   const wide = useWideScreen();
   const user = useAuthStore((state) => state.user);
@@ -52,11 +66,14 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [listVersion, setListVersion] = useState(0);
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
   const listLoad = useRef(0);
+  const pageCount = useRef(0);
+  const quietTimer = useRef<number | null>(null);
   const tabRef = useRef(tab);
   const cursorRef = useRef<string | null>(null);
   tabRef.current = tab;
@@ -81,7 +98,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       setItems([]);
       putCursor(null);
       setLoadedTab(null);
+      setMoreError(false);
       setLoading(true);
+      pageCount.current = 0;
     } else if (!quiet) setLoading(true);
     const run = async () => {
       try {
@@ -93,8 +112,16 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
         } else {
           const page = await listConversations(tab);
           if (cancelled || load !== listLoad.current) return;
-          setItems(page.items);
-          putCursor(page.nextCursor);
+          if (quiet && pageCount.current > 1) {
+            setItems((prev) => mergeConversations(prev, page.items));
+          } else if (quiet) {
+            setItems((prev) => mergeConversations(prev, page.items));
+            putCursor(page.nextCursor);
+          } else {
+            setItems(page.items);
+            putCursor(page.nextCursor);
+            pageCount.current = 1;
+          }
           setLoadedTab(tab);
         }
       } catch {
@@ -116,13 +143,20 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       .catch(() => {});
     void ensureChatConnected().catch(() => {});
     return subscribeChat({
-      onMessage: () => setListVersion((value) => value + 1),
-      onConversation: () => setListVersion((value) => value + 1),
+      onMessage: () => scheduleListRefresh(),
+      onConversation: () => scheduleListRefresh(),
       onRead: () => {
         void getUnread().then(setSnapshot).catch(() => {});
       },
     });
   }, [role, setSnapshot]);
+
+  useEffect(
+    () => () => {
+      if (quietTimer.current != null) window.clearTimeout(quietTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!wide || audience !== 'staff' || loading || loadedTab !== tab || selectedId || items.length === 0) return;
@@ -155,7 +189,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     setItems([]);
     putCursor(null);
     setLoadedTab(null);
+    setMoreError(false);
     setLoading(true);
+    pageCount.current = 0;
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('tab', nextTab);
@@ -165,18 +201,32 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     setPhoneOpen(false);
   }
 
+  function scheduleListRefresh() {
+    if (quietTimer.current != null) window.clearTimeout(quietTimer.current);
+    quietTimer.current = window.setTimeout(() => {
+      quietTimer.current = null;
+      setListVersion((value) => value + 1);
+    }, LIST_QUIET_MS);
+  }
+
   async function showMore() {
     if (!nextCursor) return;
     const requestedTab = tab;
     const requestedCursor = nextCursor;
     const load = listLoad.current;
-    const page = await listConversations(requestedTab, requestedCursor);
-    if (requestedTab !== tabRef.current || load !== listLoad.current || requestedCursor !== cursorRef.current) return;
-    setItems((prev) => {
-      const known = new Set(prev.map((item) => item.id));
-      return [...prev, ...page.items.filter((item) => !known.has(item.id))];
-    });
-    putCursor(page.nextCursor);
+    setMoreError(false);
+    try {
+      const page = await listConversations(requestedTab, requestedCursor);
+      if (requestedTab !== tabRef.current || load !== listLoad.current || requestedCursor !== cursorRef.current) return;
+      setItems((prev) => {
+        const known = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !known.has(item.id))];
+      });
+      pageCount.current += 1;
+      putCursor(page.nextCursor);
+    } catch {
+      if (requestedTab === tabRef.current && load === listLoad.current) setMoreError(true);
+    }
   }
 
   function born(message: ThreadMessage) {
@@ -185,7 +235,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
         ? { ...prev, id: message.conversationId, exists: true }
         : prev,
     );
-    setListVersion((value) => value + 1);
+    scheduleListRefresh();
   }
 
   if (!user) return <ThreadLoading />;
@@ -265,7 +315,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 ))
               )}
               {nextCursor && (
-                <div className="flex justify-center p-3">
+                <div className="flex items-center justify-center gap-3 p-3">
                   <button
                     type="button"
                     className="cursor-pointer text-sm font-medium text-primary"
@@ -273,6 +323,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                   >
                     Показать ещё
                   </button>
+                  {moreError && (
+                    <button type="button" className="cursor-pointer text-sm font-medium text-primary" onClick={() => void showMore()}>
+                      Повторить
+                    </button>
+                  )}
                 </div>
               )}
             </div>

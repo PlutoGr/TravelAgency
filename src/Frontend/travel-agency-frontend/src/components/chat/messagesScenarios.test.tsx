@@ -516,29 +516,55 @@ describe('сценарии переписки', () => {
     renderPane();
     await screen.findByText('Уже в ленте');
     vi.mocked(getConversationMessages).mockClear();
-    vi.mocked(getConversationMessages).mockResolvedValue({
-      messages: [
-        {
-          id: 'late',
-          conversationId: 'conv-1',
-          seq: 8,
-          clientMessageId: null,
-          bookingId: null,
-          senderId: 'manager-1',
-          senderName: 'Тест Менеджер',
-          senderRole: 'manager',
-          text: 'Догон',
-          kind: 'Human',
-          createdAt: '2026-04-03T11:00:00Z',
-          delivery: 'sent',
-        },
-      ],
-      hasMoreBefore: false,
-      hasMoreAfter: false,
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.afterSeq === 8) {
+        return {
+          messages: [
+            {
+              id: 'later',
+              conversationId: 'conv-1',
+              seq: 9,
+              clientMessageId: null,
+              bookingId: null,
+              senderId: 'manager-1',
+              senderName: 'Тест Менеджер',
+              senderRole: 'manager',
+              text: 'Догон дальше',
+              kind: 'Human',
+              createdAt: '2026-04-03T11:01:00Z',
+              delivery: 'sent',
+            },
+          ],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      return {
+        messages: [
+          {
+            id: 'late',
+            conversationId: 'conv-1',
+            seq: 8,
+            clientMessageId: null,
+            bookingId: null,
+            senderId: 'manager-1',
+            senderName: 'Тест Менеджер',
+            senderRole: 'manager',
+            text: 'Догон',
+            kind: 'Human',
+            createdAt: '2026-04-03T11:00:00Z',
+            delivery: 'sent',
+          },
+        ],
+        hasMoreBefore: false,
+        hasMoreAfter: true,
+      };
     });
     act(() => emit('onReconnected'));
     expect(await screen.findByText('Догон')).toBeInTheDocument();
+    expect(await screen.findByText('Догон дальше')).toBeInTheDocument();
     expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ afterSeq: 7 }));
+    expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ afterSeq: 8 }));
   });
 
   it('9. набор текста уходит не чаще раза в 3 секунды и гаснет через 5 секунд', async () => {
@@ -911,16 +937,27 @@ describe('сценарии переписки', () => {
     expect(within(list).getByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
   });
 
-  it('поздний ответ «Показать ещё» не дописывается после новой загрузки списка', async () => {
+  it('после «Показать ещё» живое сообщение оставляет вторую страницу', async () => {
     signIn('manager');
-    let releaseMore: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: string }) => void) | null = null;
     let releaseReload: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: null }) => void) | null = null;
     let opened = false;
     vi.mocked(listConversations).mockImplementation(async (_tab, cursor) => {
       if (cursor) {
-        return new Promise((resolve) => {
-          releaseMore = resolve;
-        });
+        return {
+          items: [
+            {
+              id: 'conv-more',
+              clientId: 'client-2',
+              clientName: 'Вторая страница',
+              lastMessageText: 'дальше',
+              lastMessageAt: '2026-04-03T08:00:00Z',
+              unreadCount: 0,
+              managerId: 'manager-1',
+              managerName: 'Тест Менеджер',
+            },
+          ],
+          nextCursor: 'page-3',
+        };
       }
       if (opened) {
         return new Promise((resolve) => {
@@ -951,37 +988,49 @@ describe('сценарии переписки', () => {
     );
     expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-    act(() => emit('onConversation', 'conv-1'));
-
-    await act(async () => {
-      releaseMore?.({
-        items: [
-          {
-            id: 'conv-stale',
-            clientId: 'client-3',
-            clientName: 'Чужой клиент',
-            lastMessageText: 'чужое',
-            lastMessageAt: '2026-04-03T08:00:00Z',
-            unreadCount: 0,
-            managerId: 'manager-1',
-            managerName: 'Тест Менеджер',
-          },
-        ],
-        nextCursor: 'page-3',
+    expect(await screen.findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
+    const calls = vi.mocked(listConversations).mock.calls.length;
+    act(() => {
+      emit('onMessage', 'conv-1', {
+        id: 'live',
+        conversationId: 'conv-1',
+        seq: 1,
+        clientMessageId: null,
+        bookingId: null,
+        senderId: 'client-1',
+        senderName: 'Мой клиент',
+        senderRole: 'client',
+        text: 'живое',
+        kind: 'Human',
+        createdAt: '2026-04-03T12:00:00Z',
+        delivery: 'sent',
+      });
+      emit('onMessage', 'conv-1', {
+        id: 'live-2',
+        conversationId: 'conv-1',
+        seq: 2,
+        clientMessageId: null,
+        bookingId: null,
+        senderId: 'client-1',
+        senderName: 'Мой клиент',
+        senderRole: 'client',
+        text: 'ещё живое',
+        kind: 'Human',
+        createdAt: '2026-04-03T12:01:00Z',
+        delivery: 'sent',
       });
     });
-    expect(screen.queryByRole('button', { name: /Чужой клиент/ })).not.toBeInTheDocument();
-
+    await waitFor(() => expect(vi.mocked(listConversations).mock.calls.length).toBe(calls + 1));
     await act(async () => {
       releaseReload?.({
         items: [
           {
-            id: 'conv-fresh',
-            clientId: 'client-4',
-            clientName: 'Свежий клиент',
+            id: 'conv-mine',
+            clientId: 'client-1',
+            clientName: 'Мой клиент',
             lastMessageText: 'свежее',
-            lastMessageAt: '2026-04-03T12:00:00Z',
-            unreadCount: 0,
+            lastMessageAt: '2026-04-03T12:01:00Z',
+            unreadCount: 1,
             managerId: 'manager-1',
             managerName: 'Тест Менеджер',
           },
@@ -990,9 +1039,10 @@ describe('сценарии переписки', () => {
       });
     });
     const list = screen.getByLabelText('Список чатов');
-    expect(await within(list).findByRole('button', { name: /Свежий клиент/ })).toBeInTheDocument();
-    expect(within(list).queryByRole('button', { name: /Чужой клиент/ })).not.toBeInTheDocument();
-    expect(within(list).queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /свежее/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Показать ещё' })).toBeInTheDocument();
+    expect(vi.mocked(listConversations).mock.calls.length).toBe(calls + 1);
   });
 
   it('«Показать ещё» во время обновления не подменяет курсор новой страницы', async () => {
@@ -1036,6 +1086,7 @@ describe('сценарии переписки', () => {
     expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     act(() => emit('onConversation', 'conv-1'));
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    await waitFor(() => expect(releaseReload).toBeTruthy());
 
     await act(async () => {
       releaseReload?.({
@@ -1078,6 +1129,59 @@ describe('сценарии переписки', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     await waitFor(() => expect(listConversations).toHaveBeenCalledWith('mine', 'page-fresh'));
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[1] === 'page-3')).toBe(false);
+  });
+
+  it('ошибка «Показать ещё» предлагает повтор', async () => {
+    signIn('manager');
+    let moreCalls = 0;
+    vi.mocked(listConversations).mockImplementation(async (_tab, cursor) => {
+      if (cursor) {
+        moreCalls += 1;
+        if (moreCalls === 1) throw new Error('network');
+        return {
+          items: [
+            {
+              id: 'conv-more',
+              clientId: 'client-2',
+              clientName: 'Вторая страница',
+              lastMessageText: 'дальше',
+              lastMessageAt: '2026-04-03T08:00:00Z',
+              unreadCount: 0,
+              managerId: 'manager-1',
+              managerName: 'Тест Менеджер',
+            },
+          ],
+          nextCursor: null,
+        };
+      }
+      return {
+        items: [
+          {
+            id: 'conv-mine',
+            clientId: 'client-1',
+            clientName: 'Мой клиент',
+            lastMessageText: 'моё',
+            lastMessageAt: '2026-04-03T10:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: 'page-2',
+      };
+    });
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    expect(await screen.findByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Вторая страница/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
   });
 
   it('диалог по адресу открывается, даже если его нет на первой странице', async () => {

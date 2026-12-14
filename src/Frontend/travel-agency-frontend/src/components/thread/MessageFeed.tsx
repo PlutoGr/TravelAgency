@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
 import MessageText from './MessageText';
@@ -23,6 +23,16 @@ const STATUS_TEXT = {
   read: 'прочитано',
   failed: 'не отправлено',
 } as const;
+
+const NEAR_BOTTOM = 48;
+
+function nearBottom(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= NEAR_BOTTOM;
+}
+
+function samePrefix(prev: string[], next: string[]): boolean {
+  return prev.every((id, index) => next[index] === id);
+}
 
 type MessageFeedProps = {
   messages: FeedMessage[];
@@ -53,15 +63,62 @@ export default function MessageFeed({
   onRetry,
   typingName = null,
 }: MessageFeedProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const seenIds = useRef<string[]>([]);
+  const olderHeight = useRef<number | null>(null);
   let lastDay = '';
+
+  useLayoutEffect(() => {
+    const element = scrollerRef.current;
+    if (!element) return;
+    const nextIds = messages.map((message) => message.id);
+    const prevIds = seenIds.current;
+    const prepended =
+      nextIds.length > prevIds.length && samePrefix(prevIds, nextIds.slice(nextIds.length - prevIds.length));
+    const appended = nextIds.length > prevIds.length && samePrefix(prevIds, nextIds);
+    if (olderHeight.current != null && (prepended || !loadingOlder)) {
+      if (prepended) element.scrollTop += element.scrollHeight - olderHeight.current;
+      olderHeight.current = null;
+      pinned.current = nearBottom(element);
+      seenIds.current = nextIds;
+      return;
+    }
+    if (prevIds.length === 0 && nextIds.length > 0) {
+      const marker = element.querySelector<HTMLElement>('[data-new-boundary]');
+      element.scrollTop = marker ? marker.offsetTop : element.scrollHeight;
+      pinned.current = nearBottom(element);
+    } else if (appended) {
+      const added = messages.slice(prevIds.length);
+      if (pinned.current || added.some((message) => message.own)) element.scrollTop = element.scrollHeight;
+      pinned.current = nearBottom(element);
+    } else if (prevIds.length > 0 && nextIds.length !== prevIds.length && !appended && !prepended) {
+      const marker = element.querySelector<HTMLElement>('[data-new-boundary]');
+      element.scrollTop = marker ? marker.offsetTop : element.scrollHeight;
+      pinned.current = nearBottom(element);
+    }
+    seenIds.current = nextIds;
+  }, [loadingOlder, messages]);
+
   return (
-    <div data-testid="chat-message-list" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5">
+    <div
+      ref={scrollerRef}
+      data-testid="chat-message-list"
+      className="relative min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5"
+      onScroll={(event) => {
+        pinned.current = nearBottom(event.currentTarget);
+      }}
+    >
       {hasMoreBefore && onLoadOlder && (
         <div className="flex justify-center">
           <button
             type="button"
             className="cursor-pointer rounded-full bg-sand px-3 py-1 text-xs font-medium text-dark/70 hover:text-dark"
-            onClick={onLoadOlder}
+            onClick={() => {
+              const element = scrollerRef.current;
+              if (element) olderHeight.current = element.scrollHeight;
+              onLoadOlder();
+            }}
             disabled={loadingOlder}
           >
             {loadingOlder ? 'Загрузка…' : 'Раньше'}
@@ -84,7 +141,7 @@ export default function MessageFeed({
               </div>
             )}
             {showNew && (
-              <div className="flex items-center gap-3 py-1" role="separator" aria-label="Новые сообщения">
+              <div className="flex items-center gap-3 py-1" role="separator" aria-label="Новые сообщения" data-new-boundary="">
                 <span className="h-px flex-1 bg-primary/30" />
                 <span className="text-xs font-medium text-primary">Новые сообщения</span>
                 <span className="h-px flex-1 bg-primary/30" />
