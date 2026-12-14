@@ -1,7 +1,29 @@
 # Board
 One private GitHub Project titled «Задачи», at `PlutoGr/projects/2`. One Status field. Every Status option is visible on that board. Columns = route stages = `статус:*` labels. The label on the issue is the FSM state and the source of truth; wiki pages carry no status line.
 
-If the live project title is not «Задачи», the orchestrator renames it to «Задачи». A token that cannot read this private project leaves that rename to the orchestrator.
+If the live project title is not «Задачи», the orchestrator renames it to «Задачи».
+
+## Access and how to set Status
+- The default `gh` token has no Projects access (403). Board reads and writes use the classic token in `/home/box/shared/travelagency/secrets/GH_PROJECT_TOKEN` (scopes `project` and `repo`). Never print its value or write it to logs or files; pass it per command, for example `GH_TOKEN="$(cat /home/box/shared/travelagency/secrets/GH_PROJECT_TOKEN)" gh api graphql ...`, without echoing it.
+- Project: user `PlutoGr`, projectV2 number 2, id `PVT_kwHOAwCr0M4BlcPE`. Status field id `PVTSSF_lAHOAwCr0M4BlcPEzhkJHcE`.
+- On every change of the `статус:*` label, in the same step, set the card Status with GraphQL `updateProjectV2ItemFieldValue(input:{projectId, itemId, fieldId, value:{singleSelectOptionId}})`. Find the item id from the issue (`projectItems`) or by listing the project items. If the open issue has no card, add it with `addProjectV2ItemById` and then set Status. After the write, read the card back and confirm the column.
+- Label to column (Status option id):
+
+| Label | Column | Option id |
+|---|---|---|
+| `статус: очередь` | Очередь | `d06a943d` |
+| `статус: бизнес-анализ` | Бизнес-анализ | `468f4f9a` |
+| `статус: архитектура` | Архитектура | `90428645` |
+| `статус: разбиение` | Разбиение | `255ae9bc` |
+| `статус: тест-кейсы` | Тест-кейсы | `a4dbefb9` |
+| `статус: разработка` | Разработка | `0a429887` |
+| `статус: в работе` | В работе | `f1ec85f1` |
+| `статус: приёмка` | Приёмка | `6b9053b8` |
+| `статус: демо` | Демо | `79073368` |
+| `статус: готово` (also every closed issue) | Готово | `c0157822` |
+| `статус: удержание` | Удержание | `76fc4b35` |
+
+- A new issue is added to the project by the built-in project automation without a Status, so intake sets Очередь right after creating the issue. The weekly audit compares every card Status with the issue label and fixes mismatches.
 
 ## Who changes what
 - **Only the orchestrator** sets `статус:*` on every enter/advance, sets field «Приоритет» ([queue priority](queue-priority.md)), and sets the board Status to the same column name **in the same step**. Nobody else, including cloud agents, Cursor Automations and workflows.
