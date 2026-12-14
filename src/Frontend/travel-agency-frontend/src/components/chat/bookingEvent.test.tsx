@@ -109,7 +109,7 @@ function renderFeed(viewer: Viewer, messages: ThreadMessage[]) {
         filter={{ kind: 'all' }}
         emptyTitle="Турагентство"
         emptyText="Пусто"
-        send={async () => {}}
+        send={async () => human('sent', 0)}
         now={new Date('2026-03-02T12:00:00.000Z')}
         timeZone="UTC"
       />
