@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { useWideScreen } from '@/components/common/useWideScreen';
@@ -55,34 +55,41 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [listVersion, setListVersion] = useState(0);
+  const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
 
   const staffOnClient = audience === 'client' && role !== undefined && role !== 'client';
   const timeZone = userTimeZone();
 
-  const loadList = useCallback(async () => {
+  useEffect(() => {
     if (!role || staffOnClient) return;
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    try {
-      if (audience === 'client') {
-        const conversation = await getMyConversation();
-        setDetails(conversation);
-        setItems([]);
-      } else {
-        const page = await listConversations(tab);
-        setItems(page.items);
-        setNextCursor(page.nextCursor);
+    const run = async () => {
+      try {
+        if (audience === 'client') {
+          const conversation = await getMyConversation();
+          if (cancelled) return;
+          setDetails(conversation);
+          setItems([]);
+        } else {
+          const page = await listConversations(tab);
+          if (cancelled) return;
+          setItems(page.items);
+          setNextCursor(page.nextCursor);
+          setLoadedTab(tab);
+        }
+      } catch {
+        if (!cancelled) setError('Не удалось загрузить сообщения');
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch {
-      setError('Не удалось загрузить сообщения');
-    } finally {
-      setLoading(false);
-    }
-  }, [audience, role, staffOnClient, tab]);
-
-  useEffect(() => {
-    void loadList();
-  }, [loadList, listVersion]);
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [audience, listVersion, role, staffOnClient, tab]);
 
   useEffect(() => {
     if (!role) return;
@@ -100,13 +107,16 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }, [role, setSnapshot]);
 
   useEffect(() => {
-    if (!wide || audience !== 'staff' || selectedId || items.length === 0) return;
+    if (!wide || audience !== 'staff' || loading || loadedTab !== tab || selectedId || items.length === 0) return;
+    const id = items[0].id;
     setParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('chat', items[0].id);
+      const urlTab = next.get('tab') === 'all' ? 'all' : 'mine';
+      if (next.get('chat') || urlTab !== tab) return prev;
+      next.set('chat', id);
       return next;
     }, { replace: true });
-  }, [audience, items, selectedId, setParams, wide]);
+  }, [audience, items, loadedTab, loading, selectedId, setParams, tab, wide]);
 
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
@@ -122,6 +132,12 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
 
   function changeTab(nextTab: StaffTab) {
+    if (nextTab === tab) return;
+    setFilter({ kind: 'all' });
+    setItems([]);
+    setNextCursor(null);
+    setLoadedTab(null);
+    setLoading(true);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('tab', nextTab);
@@ -256,9 +272,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 send={(input) => sendMyMessage(input)}
                 onConversationBorn={born}
               />
-            ) : audience === 'staff' && selected ? (
+            ) : audience === 'staff' && selectedId ? (
               <StaffDialog
-                item={selected}
+                key={selectedId}
+                conversationId={selectedId}
+                hint={selected}
                 viewer={viewer}
                 filter={filter}
                 onFilter={setFilter}
@@ -283,14 +301,16 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 }
 
 function StaffDialog({
-  item,
+  conversationId,
+  hint,
   viewer,
   filter,
   onFilter,
   showBack,
   onBack,
 }: {
-  item: ConversationListItem;
+  conversationId: string;
+  hint: ConversationListItem | null;
   viewer: Viewer;
   filter: Filter;
   onFilter: (filter: Filter) => void;
@@ -299,12 +319,11 @@ function StaffDialog({
 }) {
   const [details, setDetails] = useState<ConversationDetails | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setDetails(null);
-    setError(false);
-    void getConversation(item.id)
+    void getConversation(conversationId)
       .then((conversation) => {
         if (!cancelled) setDetails(conversation);
       })
@@ -314,20 +333,31 @@ function StaffDialog({
     return () => {
       cancelled = true;
     };
-  }, [item.id]);
+  }, [attempt, conversationId]);
 
-  if (error) return <ThreadError message="Не удалось открыть диалог" />;
+  if (error) {
+    return (
+      <ThreadError
+        message="Не удалось открыть диалог"
+        onRetry={() => {
+          setError(false);
+          setDetails(null);
+          setAttempt((value) => value + 1);
+        }}
+      />
+    );
+  }
   if (!details) return <ThreadLoading />;
 
   return (
     <ConversationPane
-      key={details.id ?? item.id}
+      key={details.id ?? conversationId}
       details={{
         ...details,
-        clientName: details.clientName || item.clientName,
+        clientName: details.clientName || hint?.clientName || '',
         header: {
           ...details.header,
-          managerName: details.header.managerName || item.managerName || null,
+          managerName: details.header.managerName || hint?.managerName || null,
         },
       }}
       viewer={viewer}
@@ -337,7 +367,7 @@ function StaffDialog({
       onBack={onBack}
       emptyTitle="Пока нет сообщений"
       emptyText="Напишите клиенту — сообщение появится в его диалоге с агентством."
-      send={(input) => sendConversationMessage(item.id, input)}
+      send={(input) => sendConversationMessage(conversationId, input)}
     />
   );
 }

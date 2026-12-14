@@ -231,7 +231,7 @@ export default function ConversationPane({
       {session.loading ? (
         <ThreadLoading />
       ) : session.error ? (
-        <ThreadError message={session.error} />
+        <ThreadError message={session.error} onRetry={session.reload} />
       ) : (
         <>
           {feed.length === 0 ? (

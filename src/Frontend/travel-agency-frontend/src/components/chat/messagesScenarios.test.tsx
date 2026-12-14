@@ -596,4 +596,180 @@ describe('сценарии переписки', () => {
     expect(await screen.findByLabelText('Список чатов')).toBeInTheDocument();
     expect(screen.queryByLabelText('Диалог')).not.toBeInTheDocument();
   });
+
+  it('смена вкладки открывает первую строку нового списка и сбрасывает фильтр', async () => {
+    signIn('manager');
+    let releaseAll: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: null }) => void) | null = null;
+    vi.mocked(listConversations).mockImplementation(async (tab) => {
+      if (tab === 'all') {
+        return new Promise((resolve) => {
+          releaseAll = resolve;
+        });
+      }
+      return {
+        items: [
+          {
+            id: 'conv-mine',
+            clientId: 'client-1',
+            clientName: 'Мой клиент',
+            lastMessageText: 'моё',
+            lastMessageAt: '2026-04-03T10:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: null,
+      };
+    });
+    vi.mocked(getConversation).mockImplementation(async (id) =>
+      details({
+        id,
+        clientName: id === 'conv-all' ? 'Общий клиент' : 'Мой клиент',
+        bookings: [
+          {
+            id: 'booking-1',
+            status: 'in_progress',
+            assignedManagerId: 'manager-1',
+            createdAt: '2026-04-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/manager/messages']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: /Заявка/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Заявка/ }));
+    expect(screen.getByRole('button', { name: /Заявка/ })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(vi.mocked(getConversation).mock.calls.filter((call) => call[0] === 'conv-mine').length).toBe(1);
+
+    await act(async () => {
+      releaseAll?.({
+        items: [
+          {
+            id: 'conv-all',
+            clientId: 'client-2',
+            clientName: 'Общий клиент',
+            lastMessageText: 'общее',
+            lastMessageAt: '2026-04-03T11:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-2',
+            managerName: 'Другой менеджер',
+          },
+        ],
+        nextCursor: null,
+      });
+    });
+    expect(await screen.findAllByText('Общий клиент')).toHaveLength(2);
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-all'));
+    expect(screen.getByRole('button', { name: 'Все сообщения' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('диалог по адресу открывается, даже если его нет на первой странице', async () => {
+    signIn('manager');
+    vi.mocked(listConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-mine',
+          clientId: 'client-1',
+          clientName: 'Мой клиент',
+          lastMessageText: 'моё',
+          lastMessageAt: '2026-04-03T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(getConversation).mockImplementation(async (id) =>
+      details({ id, clientName: id === 'conv-deep' ? 'Дальний клиент' : 'Мой клиент' }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?chat=conv-deep']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Дальний клиент')).toBeInTheDocument();
+    expect(getConversation).toHaveBeenCalledWith('conv-deep');
+    expect(vi.mocked(getConversation).mock.calls.some((call) => call[0] === 'conv-mine')).toBe(false);
+  });
+
+  it('ошибка открытия диалога повторяет запрос', async () => {
+    signIn('manager');
+    vi.mocked(listConversations).mockResolvedValue({ items: [], nextCursor: null });
+    vi.mocked(getConversation).mockRejectedValueOnce(new Error('network'));
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?chat=conv-deep']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Не удалось открыть диалог')).toBeInTheDocument();
+    vi.mocked(getConversation).mockResolvedValue(details({ id: 'conv-deep', clientName: 'Дальний клиент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Дальний клиент')).toBeInTheDocument();
+  });
+
+  it('входящее в открытом диалоге отмечается прочитанным', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    vi.mocked(markConversationRead).mockClear();
+    act(() =>
+      emit('onMessage', 'conv-1', {
+        id: 'fresh-in',
+        conversationId: 'conv-1',
+        seq: 4,
+        clientMessageId: null,
+        bookingId: null,
+        senderId: 'manager-1',
+        senderName: 'Тест Менеджер',
+        senderRole: 'manager',
+        text: 'Свежее',
+        kind: 'Human',
+        createdAt: '2026-04-03T12:00:00Z',
+        delivery: 'sent',
+      }),
+    );
+    expect(await screen.findByText('Свежее')).toBeInTheDocument();
+    await waitFor(() => expect(markConversationRead).toHaveBeenCalledWith('conv-1', 4));
+  });
+
+  it('ошибка ленты повторяет загрузку', async () => {
+    vi.mocked(getConversationMessages).mockRejectedValueOnce(new Error('network'));
+    renderPane();
+    expect(await screen.findByText('Не удалось загрузить переписку')).toBeInTheDocument();
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          id: 'again',
+          conversationId: 'conv-1',
+          seq: 1,
+          clientMessageId: null,
+          bookingId: null,
+          senderId: 'manager-1',
+          senderName: 'Тест Менеджер',
+          senderRole: 'manager',
+          text: 'После повтора',
+          kind: 'Human',
+          createdAt: '2026-04-03T09:00:00Z',
+          delivery: 'sent',
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('После повтора')).toBeInTheDocument();
+  });
 });

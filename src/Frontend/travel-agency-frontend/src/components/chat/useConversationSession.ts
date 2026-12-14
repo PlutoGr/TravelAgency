@@ -16,6 +16,7 @@ import {
   maxSeq,
   minSeq,
   newClientMessageId,
+  otherSide,
   upsertAll,
   upsertMessage,
   withReadState,
@@ -68,6 +69,7 @@ export function useConversationSession(options: SessionOptions) {
   const [draft, setDraft] = useState('');
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
+  const [reloadToken, setReloadToken] = useState(0);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const cursors = useRef({ agency: options.agencyReadSeq, client: options.clientReadSeq });
@@ -93,12 +95,31 @@ export function useConversationSession(options: SessionOptions) {
     return stamped;
   }, [apply]);
 
+  const markSeen = useCallback((seq: number) => {
+    const current = optionsRef.current;
+    const id = current.conversationId;
+    if (!id || seq <= 0) return;
+    const cursor = current.viewerIsClient ? cursors.current.client : cursors.current.agency;
+    if (seq <= cursor) return;
+    void markConversationRead(id, seq)
+      .then((state) => {
+        cursors.current = {
+          agency: Math.max(cursors.current.agency, state.agencyReadSeq),
+          client: Math.max(cursors.current.client, state.clientReadSeq),
+        };
+        remember(messagesRef.current);
+      })
+      .catch(() => {});
+  }, [remember]);
+
   useEffect(() => {
     void ensureChatConnected();
     return subscribeChat({
       onMessage: (conversationId, message) => {
-        if (conversationId !== optionsRef.current.conversationId) return;
+        const current = optionsRef.current;
+        if (conversationId !== current.conversationId) return;
         remember(upsertMessage(messagesRef.current, message));
+        if (otherSide(message, current.viewerIsClient, current.viewerId)) markSeen(message.seq);
       },
       onRead: (conversationId, side, seq) => {
         if (conversationId !== optionsRef.current.conversationId) return;
@@ -133,7 +154,7 @@ export function useConversationSession(options: SessionOptions) {
           .catch(() => {});
       },
     });
-  }, [remember]);
+  }, [markSeen, remember]);
 
   useEffect(() => {
     const id = options.conversationId;
@@ -220,6 +241,7 @@ export function useConversationSession(options: SessionOptions) {
     options.viewerIsClient,
     options.clientReadSeq,
     options.agencyReadSeq,
+    reloadToken,
     remember,
   ]);
 
@@ -332,9 +354,7 @@ export function useConversationSession(options: SessionOptions) {
     loadOlder,
     typingName,
     presence,
-    reload: () => {
-      setError(null);
-    },
+    reload: () => setReloadToken((value) => value + 1),
   };
 }
 
