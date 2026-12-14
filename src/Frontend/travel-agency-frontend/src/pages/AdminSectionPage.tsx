@@ -3,6 +3,7 @@ import { PageTransition } from '@/components/common';
 
 const SUBSECTIONS = [
   { to: '/admin/users', label: 'Пользователи' },
+  { to: '/admin/messages', label: 'Сообщения' },
   { to: '/admin/settings', label: 'Настройки сайта' },
 ] as const;
 

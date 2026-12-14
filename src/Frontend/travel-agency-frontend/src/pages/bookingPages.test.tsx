@@ -15,14 +15,24 @@ import {
   parseBookingJson,
 } from '@/test/bookingDtoJson';
 import { mediaImageUrl } from '@/utils/media';
-import { getMessages } from '@/api/chat';
-import type { ChatMessage } from '@/types';
+import { getClientConversation, getConversationMessages, getMyConversation } from '@/api/chat';
 
-const { mockApiClient } = vi.hoisted(() => ({
+const { mockApiClient, emptyConversation } = vi.hoisted(() => ({
   mockApiClient: {
     get: vi.fn(),
     post: vi.fn(),
     patch: vi.fn(),
+  },
+  emptyConversation: {
+    id: 'conv-1',
+    clientId: '11111111-1111-1111-1111-111111111111',
+    clientName: 'Илья',
+    exists: true,
+    header: { title: 'Турагентство', managerId: null, managerName: null },
+    bookings: [] as [],
+    clientReadSeq: 0,
+    agencyReadSeq: 0,
+    unreadCount: 0,
   },
 }));
 
@@ -31,10 +41,21 @@ vi.mock('@/api/client', () => ({
 }));
 
 vi.mock('@/api/chat', () => ({
-  getMessages: vi.fn().mockResolvedValue([]),
-  sendMessage: vi.fn(),
-  subscribeToMessages: vi.fn(() => () => {}),
-  disconnectChat: vi.fn(),
+  getMyConversation: vi.fn(async () => emptyConversation),
+  getClientConversation: vi.fn(async () => emptyConversation),
+  getConversation: vi.fn(async () => emptyConversation),
+  getConversationMessages: vi.fn(async () => ({ messages: [], hasMoreBefore: false, hasMoreAfter: false })),
+  sendMyMessage: vi.fn(),
+  sendConversationMessage: vi.fn(),
+  sendToClient: vi.fn(),
+  markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
+  listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
+  getUnread: vi.fn(async () => ({ kind: 'client', count: 0, mine: 0, all: 0, total: 0 })),
+  subscribeChat: vi.fn(() => () => {}),
+  ensureChatConnected: vi.fn(async () => {}),
+  joinConversation: vi.fn(async () => {}),
+  leaveConversation: vi.fn(async () => {}),
+  notifyTyping: vi.fn(async () => false),
 }));
 
 const bookingWithProposal = parseBookingJson(BOOKING_WITH_PROPOSAL_JSON);
@@ -270,19 +291,28 @@ describe('bookings stay visible when catalog cards fail', () => {
   });
 });
 
-function longChatHistory(): ChatMessage[] {
-  return Array.from({ length: 40 }, (_, index) => {
-    const fromManager = index % 2 === 0;
-    return {
-      id: `msg-${index + 1}`,
-      bookingId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-      senderId: fromManager ? 'manager-1' : 'client-1',
-      senderName: fromManager ? 'Марина' : 'Илья',
-      senderRole: fromManager ? 'manager' : 'client',
-      text: `Сообщение ${index + 1}`,
-      createdAt: new Date(Date.UTC(2026, 3, 2, 8, 0, index)).toISOString(),
-    };
-  });
+function longChatHistory() {
+  return {
+    messages: Array.from({ length: 40 }, (_, index) => {
+      const fromManager = index % 2 === 0;
+      return {
+        id: `msg-${index + 1}`,
+        conversationId: 'conv-1',
+        seq: index + 1,
+        clientMessageId: null,
+        bookingId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        senderId: fromManager ? 'manager-1' : 'client-1',
+        senderName: fromManager ? 'Марина' : 'Илья',
+        senderRole: fromManager ? ('manager' as const) : ('client' as const),
+        text: `Сообщение ${index + 1}`,
+        kind: 'Human',
+        createdAt: new Date(Date.UTC(2026, 3, 2, 8, 0, index)).toISOString(),
+        delivery: 'sent' as const,
+      };
+    }),
+    hasMoreBefore: false,
+    hasMoreAfter: false,
+  };
 }
 
 function expectPinnedChatInput(heading: HTMLElement) {
@@ -305,7 +335,9 @@ function expectPinnedChatInput(heading: HTMLElement) {
 describe('chat input stays pinned under a long history', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getMessages).mockResolvedValue(longChatHistory());
+    vi.mocked(getConversationMessages).mockResolvedValue(longChatHistory());
+    vi.mocked(getMyConversation).mockResolvedValue(emptyConversation);
+    vi.mocked(getClientConversation).mockResolvedValue(emptyConversation);
     mockApiClient.get.mockImplementation((url: string) => {
       const path = String(url);
       if (path.startsWith('/catalog/tours/cards')) {
@@ -352,7 +384,7 @@ const QUICK_REPLY = 'Добрый день! Мы подобрали для ва�
 describe('manager booking notes and invoice stubs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getMessages).mockResolvedValue([]);
+    vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
     mockApiClient.get.mockImplementation((url: string) => {
       const path = String(url);
       if (path.startsWith('/catalog/tours/cards')) {

@@ -1,0 +1,416 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuthStore } from '@/store/authStore';
+import { useWideScreen } from '@/components/common/useWideScreen';
+import {
+  ensureChatConnected,
+  getConversation,
+  getMyConversation,
+  getUnread,
+  listConversations,
+  sendConversationMessage,
+  sendMyMessage,
+  subscribeChat,
+  type ConversationListItem,
+} from '@/api/chat';
+import { dayLabel, userTimeZone, type ConversationDetails, type ThreadMessage } from '@/api/chatModel';
+import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
+import { useUnreadStore } from './unreadStore';
+import ConversationPane, { type Viewer } from './ConversationPane';
+
+type Audience = 'client' | 'staff';
+type Filter = { kind: 'all' } | { kind: 'booking'; bookingId: string } | { kind: 'none' };
+type StaffTab = 'mine' | 'all';
+
+function viewerOf(user: { id: string; firstName: string; lastName: string; avatar?: string; role: string }): Viewer {
+  const role = user.role === 'admin' ? 'admin' : user.role === 'manager' ? 'manager' : 'client';
+  return {
+    id: user.id,
+    name: `${user.firstName} ${user.lastName}`.trim(),
+    avatar: user.avatar,
+    role,
+  };
+}
+
+function countLabel(count: number): string {
+  if (count > 99) return '99+';
+  return String(count);
+}
+
+export default function MessagesSection({ audience }: { audience: Audience }) {
+  const wide = useWideScreen();
+  const user = useAuthStore((state) => state.user);
+  const role = user?.role;
+  const setSnapshot = useUnreadStore((state) => state.setSnapshot);
+  const mine = useUnreadStore((state) => state.mine);
+  const all = useUnreadStore((state) => state.all);
+  const [params, setParams] = useSearchParams();
+  const tab: StaffTab = params.get('tab') === 'all' ? 'all' : 'mine';
+  const selectedId = params.get('chat');
+  const [details, setDetails] = useState<ConversationDetails | null>(null);
+  const [items, setItems] = useState<ConversationListItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [filter, setFilter] = useState<Filter>({ kind: 'all' });
+  const [listVersion, setListVersion] = useState(0);
+
+  const staffOnClient = audience === 'client' && role !== undefined && role !== 'client';
+  const timeZone = userTimeZone();
+
+  const loadList = useCallback(async () => {
+    if (!role || staffOnClient) return;
+    setLoading(true);
+    setError(null);
+    try {
+      if (audience === 'client') {
+        const conversation = await getMyConversation();
+        setDetails(conversation);
+        setItems([]);
+      } else {
+        const page = await listConversations(tab);
+        setItems(page.items);
+        setNextCursor(page.nextCursor);
+      }
+    } catch {
+      setError('Не удалось загрузить сообщения');
+    } finally {
+      setLoading(false);
+    }
+  }, [audience, role, staffOnClient, tab]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList, listVersion]);
+
+  useEffect(() => {
+    if (!role) return;
+    void getUnread()
+      .then(setSnapshot)
+      .catch(() => {});
+    void ensureChatConnected().catch(() => {});
+    return subscribeChat({
+      onMessage: () => setListVersion((value) => value + 1),
+      onConversation: () => setListVersion((value) => value + 1),
+      onRead: () => {
+        void getUnread().then(setSnapshot).catch(() => {});
+      },
+    });
+  }, [role, setSnapshot]);
+
+  useEffect(() => {
+    if (!wide || audience !== 'staff' || selectedId || items.length === 0) return;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('chat', items[0].id);
+      return next;
+    }, { replace: true });
+  }, [audience, items, selectedId, setParams, wide]);
+
+  const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
+  const showList = wide || !showDialog;
+
+  function selectChat(id: string) {
+    setFilter({ kind: 'all' });
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('chat', id);
+      return next;
+    });
+    setPhoneOpen(true);
+  }
+
+  function changeTab(nextTab: StaffTab) {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', nextTab);
+      next.delete('chat');
+      return next;
+    });
+    setPhoneOpen(false);
+  }
+
+  async function showMore() {
+    if (!nextCursor) return;
+    const page = await listConversations(tab, nextCursor);
+    setItems((prev) => {
+      const known = new Set(prev.map((item) => item.id));
+      return [...prev, ...page.items.filter((item) => !known.has(item.id))];
+    });
+    setNextCursor(page.nextCursor);
+  }
+
+  function born(message: ThreadMessage) {
+    setDetails((prev) =>
+      prev
+        ? { ...prev, id: message.conversationId, exists: true }
+        : prev,
+    );
+    setListVersion((value) => value + 1);
+  }
+
+  if (!user) return <ThreadLoading />;
+
+  if (staffOnClient) {
+    const href = role === 'admin' ? '/admin/messages' : '/manager/messages';
+    return (
+      <section aria-label="Сообщения" className="flex min-h-[40vh] items-center justify-center">
+        <h1 className="sr-only">Сообщения</h1>
+        <ThreadEmpty
+          title="Сообщения клиентов"
+          text="Переписка с клиентами открывается в панели сотрудника."
+          action={
+            <Link to={href} className="mt-4 text-sm font-medium text-primary hover:underline">
+              Открыть сообщения
+            </Link>
+          }
+        />
+      </section>
+    );
+  }
+
+  const viewer = viewerOf(user);
+  const selected = items.find((item) => item.id === selectedId) ?? null;
+
+  return (
+    <section
+      aria-label="Сообщения"
+      className="flex h-[calc(100dvh-4rem-2rem)] min-h-[28rem] flex-col lg:h-[calc(100dvh-5rem-4rem)]"
+    >
+      <h1 className="sr-only">Сообщения</h1>
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-[16px] bg-white shadow-card">
+        {showList && (
+          <div
+            className={`flex min-h-0 flex-col border-sand ${wide ? 'w-[320px] shrink-0 border-r' : 'w-full'}`}
+          >
+            <div className="shrink-0 border-b border-sand px-4 py-3">
+              <p className="font-heading text-base font-semibold text-dark">Сообщения</p>
+              {audience === 'staff' && (
+                <div className="mt-3 flex rounded-full bg-sand p-1" role="tablist" aria-label="Вкладки чатов">
+                  <TabButton active={tab === 'mine'} count={mine} onClick={() => changeTab('mine')}>
+                    Мои
+                  </TabButton>
+                  <TabButton active={tab === 'all'} count={all} onClick={() => changeTab('all')}>
+                    Общие
+                  </TabButton>
+                </div>
+              )}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto" aria-label="Список чатов">
+              {loading ? (
+                <ThreadLoading />
+              ) : error ? (
+                <ThreadError message={error} onRetry={() => setListVersion((value) => value + 1)} />
+              ) : audience === 'client' ? (
+                <ChatRow
+                  title={details?.header.managerName || details?.header.title || 'Турагентство'}
+                  preview={details?.exists ? 'Открыть диалог' : 'Напишите нам'}
+                  active={showDialog}
+                  unread={details?.unreadCount ?? 0}
+                  onClick={() => setPhoneOpen(true)}
+                />
+              ) : items.length === 0 ? (
+                <ThreadEmpty title="Пока нет переписок" text="Когда клиент напишет, диалог появится здесь." />
+              ) : (
+                items.map((item) => (
+                  <ChatRow
+                    key={item.id}
+                    title={item.clientName || 'Клиент'}
+                    preview={item.lastMessageText}
+                    when={item.lastMessageAt ? dayLabel(item.lastMessageAt, new Date(), timeZone) : ''}
+                    subtitle={tab === 'all' && item.managerName ? `Менеджер: ${item.managerName}` : undefined}
+                    active={item.id === selectedId}
+                    unread={item.unreadCount}
+                    onClick={() => selectChat(item.id)}
+                  />
+                ))
+              )}
+              {nextCursor && (
+                <div className="flex justify-center p-3">
+                  <button
+                    type="button"
+                    className="cursor-pointer text-sm font-medium text-primary"
+                    onClick={() => void showMore()}
+                  >
+                    Показать ещё
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {showDialog && (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Диалог">
+            {audience === 'client' && details ? (
+              <ConversationPane
+                key={details.id ?? 'new'}
+                details={details}
+                viewer={viewer}
+                filter={filter}
+                onFilter={setFilter}
+                showBack={!wide}
+                onBack={() => setPhoneOpen(false)}
+                emptyTitle="Турагентство"
+                emptyText="Напишите в турагентство — менеджер ответит в этом диалоге."
+                send={(input) => sendMyMessage(input)}
+                onConversationBorn={born}
+              />
+            ) : audience === 'staff' && selected ? (
+              <StaffDialog
+                item={selected}
+                viewer={viewer}
+                filter={filter}
+                onFilter={setFilter}
+                showBack={!wide}
+                onBack={() => {
+                  setParams((prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.delete('chat');
+                    return next;
+                  });
+                  setPhoneOpen(false);
+                }}
+              />
+            ) : (
+              <ThreadEmpty title="Выберите диалог" text="Список слева, переписка откроется здесь." />
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function StaffDialog({
+  item,
+  viewer,
+  filter,
+  onFilter,
+  showBack,
+  onBack,
+}: {
+  item: ConversationListItem;
+  viewer: Viewer;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
+  showBack: boolean;
+  onBack: () => void;
+}) {
+  const [details, setDetails] = useState<ConversationDetails | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDetails(null);
+    setError(false);
+    void getConversation(item.id)
+      .then((conversation) => {
+        if (!cancelled) setDetails(conversation);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id]);
+
+  if (error) return <ThreadError message="Не удалось открыть диалог" />;
+  if (!details) return <ThreadLoading />;
+
+  return (
+    <ConversationPane
+      key={details.id ?? item.id}
+      details={{
+        ...details,
+        clientName: details.clientName || item.clientName,
+        header: {
+          ...details.header,
+          managerName: details.header.managerName || item.managerName || null,
+        },
+      }}
+      viewer={viewer}
+      filter={filter}
+      onFilter={onFilter}
+      showBack={showBack}
+      onBack={onBack}
+      emptyTitle="Пока нет сообщений"
+      emptyText="Напишите клиенту — сообщение появится в его диалоге с агентством."
+      send={(input) => sendConversationMessage(item.id, input)}
+    />
+  );
+}
+
+function TabButton({
+  active,
+  count,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  count: number;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${
+        active ? 'bg-white text-dark shadow-sm' : 'text-dark/60'
+      }`}
+    >
+      {children}
+      {count > 0 && (
+        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-semibold text-white">
+          {countLabel(count)}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function ChatRow({
+  title,
+  preview,
+  when,
+  subtitle,
+  active,
+  unread,
+  onClick,
+}: {
+  title: string;
+  preview: string;
+  when?: string;
+  subtitle?: string;
+  active: boolean;
+  unread: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'true' : undefined}
+      className={`flex w-full cursor-pointer flex-col gap-0.5 border-b border-sand px-4 py-3 text-left ${
+        active ? 'bg-primary/5' : 'hover:bg-cream'
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-dark">{title}</span>
+        {when && <span className="shrink-0 text-[11px] text-warm-gray">{when}</span>}
+        {unread > 0 && (
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-semibold text-white">
+            <span className="sr-only">Непрочитанных: </span>
+            {countLabel(unread)}
+          </span>
+        )}
+      </span>
+      {subtitle && <span className="truncate text-xs text-primary">{subtitle}</span>}
+      <span className="truncate text-xs text-warm-gray">{preview}</span>
+    </button>
+  );
+}

@@ -29,7 +29,7 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { Card, Button, Select, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
-import ChatWindow from '@/components/booking/ChatWindow.tsx';
+import BookingThread from '@/components/chat/BookingThread';
 import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
 
@@ -270,14 +270,15 @@ export default function ManagerBookingDetailPage() {
                 </h3>
               </div>
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <ChatWindow
+                <BookingThread
                   bookingId={booking.id}
-                  currentUserId={user?.id ?? ''}
-                  currentUserName={
-                    user ? `${user.firstName} ${user.lastName}` : ''
-                  }
-                  currentUserRole="manager"
-                  currentUserAvatar={user?.avatar}
+                  clientId={booking.clientId}
+                  viewer={{
+                    id: user?.id ?? '',
+                    name: user ? `${user.firstName} ${user.lastName}` : '',
+                    avatar: user?.avatar,
+                    role: user?.role === 'admin' ? 'admin' : 'manager',
+                  }}
                 />
               </div>
               {/* Quick replies */}

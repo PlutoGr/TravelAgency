@@ -242,6 +242,7 @@ describe('Header pointer', () => {
     await user.click(zone);
     expect(screen.getByRole('button', { name: 'Главная' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Мои бронирования' })).toHaveClass('cursor-pointer');
+    expect(screen.getByRole('button', { name: 'Сообщения' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Избранное' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Профиль' })).toHaveClass('cursor-pointer');
     expect(screen.getByRole('button', { name: 'Выход' })).toHaveClass('cursor-pointer');
@@ -285,12 +286,13 @@ describe('Header pointer', () => {
     expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
       'Дашборд',
       'Бронирования',
+      'Сообщения',
       'Туры',
       'Клиенты',
       'Личный кабинет',
       'Выход',
     ]);
-    for (const label of ['Дашборд', 'Бронирования', 'Туры', 'Клиенты', 'Личный кабинет', 'Выход']) {
+    for (const label of ['Дашборд', 'Бронирования', 'Сообщения', 'Туры', 'Клиенты', 'Личный кабинет', 'Выход']) {
       expect(within(menu).getByRole('button', { name: label })).toHaveClass('cursor-pointer');
     }
     expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
@@ -310,6 +312,7 @@ describe('Header pointer', () => {
     expect(within(menu).getByText('Другие разделы')).toBeInTheDocument();
     expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
       'Пользователи',
+      'Сообщения',
       'Настройки сайта',
       'Личный кабинет',
       'Панель менеджера',
@@ -334,7 +337,7 @@ describe('Header pointer', () => {
     expect(toggle).toHaveClass('cursor-pointer');
     await user.click(toggle);
     expect(screen.getByText('Другие разделы')).toBeInTheDocument();
-    for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
+    for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Сообщения', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
       const buttons = screen.getAllByRole('button', { name: label });
       expect(buttons.length).toBeGreaterThan(0);
       for (const button of buttons) expect(button).toHaveClass('cursor-pointer');
@@ -396,6 +399,7 @@ describe('Header pointer', () => {
     expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
       'Дашборд',
       'Бронирования',
+      'Сообщения',
       'Туры',
       'Клиенты',
       'Личный кабинет',
@@ -408,7 +412,18 @@ describe('Header pointer', () => {
 
 describe('cabinetChrome', () => {
   it('один адрес держит один значок, блок зависит от роли и текущего кабинета', () => {
-    const paths = ['/', '/dashboard', '/dashboard/bookings', '/manager', '/manager/clients', '/admin', '/admin/settings'];
+    const paths = [
+      '/',
+      '/dashboard',
+      '/dashboard/bookings',
+      '/dashboard/messages',
+      '/manager',
+      '/manager/clients',
+      '/manager/messages',
+      '/admin',
+      '/admin/settings',
+      '/admin/messages',
+    ];
     const roles = ['client', 'manager', 'admin'] as const;
     const iconByPath = new Map<string, unknown>();
 
@@ -423,8 +438,13 @@ describe('cabinetChrome', () => {
       }
     }
 
-    const icons = [...iconByPath.values()];
-    expect(new Set(icons).size).toBe(icons.length);
+    const sharedMessages = ['/dashboard/messages', '/manager/messages', '/admin/messages'];
+    const uniqueIcons = [...iconByPath.entries()]
+      .filter(([path]) => !sharedMessages.includes(path))
+      .map(([, icon]) => icon);
+    expect(new Set(uniqueIcons).size).toBe(uniqueIcons.length);
+    const messageIcons = sharedMessages.map((path) => iconByPath.get(path));
+    expect(new Set(messageIcons).size).toBe(1);
     expect(iconByPath.get('/dashboard')).not.toBe(iconByPath.get('/manager'));
 
     const clientHome = cabinetChrome('/dashboard', 'client');
@@ -432,6 +452,7 @@ describe('cabinetChrome', () => {
     expect(clientHome.items.map((item) => item.label)).toEqual([
       'Главная',
       'Мои бронирования',
+      'Сообщения',
       'Избранное',
       'Профиль',
     ]);
@@ -452,7 +473,7 @@ describe('cabinetChrome', () => {
 
     const adminHome = cabinetChrome('/admin/users', 'admin');
     expect(adminHome.title).toBe('Администрирование');
-    expect(adminHome.items.map((item) => item.label)).toEqual(['Пользователи', 'Настройки сайта']);
+    expect(adminHome.items.map((item) => item.label)).toEqual(['Пользователи', 'Сообщения', 'Настройки сайта']);
     expect(adminHome.otherSections.map((item) => item.path)).toEqual(['/dashboard', '/manager']);
     expect(adminHome.otherSections.some((item) => item.path === '/admin')).toBe(false);
 

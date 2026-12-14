@@ -36,6 +36,7 @@ const MyBookingsPage = lazy(() => import('@/pages/MyBookingsPage'));
 const BookingDetailPage = lazy(() => import('@/pages/BookingDetailPage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const FavoritesPage = lazy(() => import('@/pages/FavoritesPage'));
+const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 
 const ManagerDashboardPage = lazy(() => import('@/pages/ManagerDashboardPage'));
 const ManagerBookingsPage = lazy(() => import('@/pages/ManagerBookingsPage'));
@@ -56,6 +57,8 @@ function managerRouteElement(path: string): ReactElement | null {
       return <ManagerDashboardPage />;
     case 'manager/bookings':
       return <ManagerBookingsPage />;
+    case 'manager/messages':
+      return <MessagesPage />;
     case 'manager/bookings/:id':
       return <ManagerBookingDetailPage />;
     case 'manager/tours/new':
@@ -78,6 +81,8 @@ function adminRouteElement(path: string): ReactElement | null {
       return <AdminSectionPage />;
     case 'admin/users':
       return <AdminUsersPage />;
+    case 'admin/messages':
+      return <MessagesPage />;
     case 'admin/users/:userId':
       return <AdminUserCardPage />;
     case 'admin/settings':
@@ -130,6 +135,7 @@ export function AppRoutes() {
             <Route path="dashboard/bookings/:id" element={<BookingDetailPage />} />
             <Route path="dashboard/profile" element={<ProfilePage />} />
             <Route path="dashboard/favorites" element={<FavoritesPage />} />
+            <Route path="dashboard/messages" element={<MessagesPage />} />
           </Route>
         </Route>
 

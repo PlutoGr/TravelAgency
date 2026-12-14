@@ -23,7 +23,8 @@ import {
 } from '@/api/bookings';
 import { PageTransition } from '@/components/common';
 import { Breadcrumbs } from '@/components/layout';
-import { BookingStatusBadge, ChatWindow } from '@/components/booking';
+import { BookingStatusBadge } from '@/components/booking';
+import BookingThread from '@/components/chat/BookingThread';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import { getManagerCard, type ManagerPublicCard } from '@/api/managerCard';
 import { Card, Button, Skeleton, StarRating, Avatar } from '@/components/ui';
@@ -409,16 +410,20 @@ export default function BookingDetailPage() {
                   </h2>
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <ChatWindow
+                  <BookingThread
                     bookingId={booking.id}
-                    currentUserId={user?.id ?? ''}
-                    currentUserName={
-                      user ? `${user.firstName} ${user.lastName}` : ''
-                    }
-                    currentUserRole={
-                      (user?.role as 'client' | 'manager') ?? 'client'
-                    }
-                    currentUserAvatar={user?.avatar}
+                    clientId={booking.clientId}
+                    viewer={{
+                      id: user?.id ?? '',
+                      name: user ? `${user.firstName} ${user.lastName}` : '',
+                      avatar: user?.avatar,
+                      role:
+                        user?.role === 'admin'
+                          ? 'admin'
+                          : user?.role === 'manager'
+                            ? 'manager'
+                            : 'client',
+                    }}
                   />
                 </div>
               </Card>

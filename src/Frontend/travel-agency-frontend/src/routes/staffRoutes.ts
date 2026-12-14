@@ -13,6 +13,7 @@ export const ADMIN_AREA_ROLES = ['admin'] as const satisfies readonly AppRole[];
 export const MANAGER_ROUTE_DEFS: readonly StaffRouteDef[] = [
   { path: 'manager', url: '/manager' },
   { path: 'manager/bookings', url: '/manager/bookings' },
+  { path: 'manager/messages', url: '/manager/messages' },
   { path: 'manager/bookings/:id', url: '/manager/bookings/1' },
   { path: 'manager/tours/new', url: '/manager/tours/new' },
   { path: 'manager/tours/:tourId', url: '/manager/tours/tour-1' },
@@ -24,6 +25,7 @@ export const MANAGER_ROUTE_DEFS: readonly StaffRouteDef[] = [
 export const ADMIN_ROUTE_DEFS: readonly StaffRouteDef[] = [
   { path: 'admin', url: '/admin' },
   { path: 'admin/users', url: '/admin/users' },
+  { path: 'admin/messages', url: '/admin/messages' },
   { path: 'admin/users/:userId', url: '/admin/users/11111111-1111-1111-1111-111111111111' },
   { path: 'admin/settings', url: '/admin/settings' },
 ];
