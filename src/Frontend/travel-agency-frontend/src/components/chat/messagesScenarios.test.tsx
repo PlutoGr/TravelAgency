@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import {
   getClientConversation,
   getConversation,
@@ -672,6 +672,95 @@ describe('сценарии переписки', () => {
     expect(await screen.findAllByText('Общий клиент')).toHaveLength(2);
     await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-all'));
     expect(screen.getByRole('button', { name: 'Все сообщения' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('возврат по истории сразу убирает чаты предыдущей вкладки', async () => {
+    signIn('manager');
+    let releaseAll: ((page: {
+      items: {
+        id: string;
+        clientId: string;
+        clientName: string;
+        lastMessageText: string;
+        lastMessageAt: string;
+        unreadCount: number;
+        managerId: string;
+        managerName: string;
+      }[];
+      nextCursor: null;
+    }) => void) | null = null;
+    vi.mocked(listConversations).mockImplementation(async (tab) => {
+      if (tab === 'all') {
+        return new Promise((resolve) => {
+          releaseAll = resolve;
+        });
+      }
+      return {
+        items: [
+          {
+            id: 'conv-mine',
+            clientId: 'client-1',
+            clientName: 'Мой клиент',
+            lastMessageText: 'моё',
+            lastMessageAt: '2026-04-03T10:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-1',
+            managerName: 'Тест Менеджер',
+          },
+        ],
+        nextCursor: 'page-2',
+      };
+    });
+    function HistoryTab() {
+      const [, setParams] = useSearchParams();
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            setParams((prev) => {
+              const next = new URLSearchParams(prev);
+              next.set('tab', 'all');
+              return next;
+            })
+          }
+        >
+          История: общие
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?tab=mine']}>
+        <HistoryTab />
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать ещё' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'История: общие' }));
+    const list = screen.getByLabelText('Список чатов');
+    expect(within(list).queryByRole('button', { name: /Мой клиент/ })).not.toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      releaseAll?.({
+        items: [
+          {
+            id: 'conv-all',
+            clientId: 'client-2',
+            clientName: 'Общий клиент',
+            lastMessageText: 'общее',
+            lastMessageAt: '2026-04-03T11:00:00Z',
+            unreadCount: 0,
+            managerId: 'manager-2',
+            managerName: 'Другой менеджер',
+          },
+        ],
+        nextCursor: null,
+      });
+    });
+    expect(await within(screen.getByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
   });
 
   it('диалог по адресу открывается, даже если его нет на первой странице', async () => {

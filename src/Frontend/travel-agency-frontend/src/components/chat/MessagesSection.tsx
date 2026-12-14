@@ -63,9 +63,16 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   useEffect(() => {
     if (!role || staffOnClient) return;
     let cancelled = false;
-    const quiet = audience === 'client' ? details !== null : items.length > 0;
+    const switchingTab = audience === 'staff' && loadedTab !== null && loadedTab !== tab;
+    const quiet = !switchingTab && (audience === 'client' ? details !== null : items.length > 0);
     setError(null);
-    if (!quiet) setLoading(true);
+    if (switchingTab) {
+      setFilter({ kind: 'all' });
+      setItems([]);
+      setNextCursor(null);
+      setLoadedTab(null);
+      setLoading(true);
+    } else if (!quiet) setLoading(true);
     const run = async () => {
       try {
         if (audience === 'client') {

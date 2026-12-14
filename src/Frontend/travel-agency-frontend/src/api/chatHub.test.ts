@@ -121,4 +121,64 @@ describe('соединение чата', () => {
     expect(first.invoke).not.toHaveBeenCalled();
     expect(second.invoke).not.toHaveBeenCalled();
   });
+
+  it('запоздалый вход не снимает членство нового соединения', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = fakeHub();
+    first.start.mockImplementation(() => gate);
+
+    const pending = joinConversation('conv-1');
+    await vi.waitFor(() => expect(first.start).toHaveBeenCalled());
+    await disconnectChat();
+
+    const second = fakeHub();
+    await joinConversation('conv-1');
+    expect(second.invoke).toHaveBeenCalledWith('JoinConversation', 'conv-1');
+
+    release();
+    await pending;
+    second.reconnect();
+
+    expect(first.invoke).not.toHaveBeenCalled();
+    expect(second.invoke.mock.calls.filter((call) => call[0] === 'JoinConversation')).toEqual([
+      ['JoinConversation', 'conv-1'],
+      ['JoinConversation', 'conv-1'],
+    ]);
+  });
+
+  it('ошибка старого входа не снимает членство нового соединения', async () => {
+    const first = fakeHub();
+    let rejectInvoke: (error: Error) => void = () => {};
+    const invokeGate = new Promise<never>((_resolve, reject) => {
+      rejectInvoke = reject;
+    });
+    first.invoke.mockImplementation(() => invokeGate);
+
+    const pending = joinConversation('conv-1');
+    await vi.waitFor(() => expect(first.invoke).toHaveBeenCalledWith('JoinConversation', 'conv-1'));
+    const stopping = disconnectChat();
+
+    const second = fakeHub();
+    await joinConversation('conv-1');
+    rejectInvoke(new Error('stopped'));
+    await pending;
+    await stopping;
+    second.reconnect();
+
+    expect(second.invoke.mock.calls.filter((call) => call[0] === 'JoinConversation')).toEqual([
+      ['JoinConversation', 'conv-1'],
+      ['JoinConversation', 'conv-1'],
+    ]);
+  });
+
+  it('ошибка входа в том же поколении снимает членство', async () => {
+    const hub = fakeHub();
+    hub.invoke.mockRejectedValueOnce(new Error('fail'));
+    await expect(joinConversation('conv-1')).rejects.toThrow('fail');
+    await joinConversation('conv-1');
+    expect(hub.invoke).toHaveBeenCalledTimes(2);
+  });
 });

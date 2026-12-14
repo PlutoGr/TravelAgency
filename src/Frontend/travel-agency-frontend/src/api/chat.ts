@@ -204,15 +204,18 @@ export function subscribeChat(listener: ChatListener): () => void {
 
 export async function joinConversation(conversationId: string): Promise<void> {
   if (!conversationId || joined.has(conversationId)) return;
+  const generation = epoch;
   joined.add(conversationId);
   try {
     const current = await ensureChatConnected();
+    if (generation !== epoch) return;
     if (!current) {
       joined.delete(conversationId);
       return;
     }
     await current.invoke('JoinConversation', conversationId);
   } catch (error) {
+    if (generation !== epoch) return;
     joined.delete(conversationId);
     throw error;
   }
