@@ -26,6 +26,23 @@ public class MessageRepository : IChatMessageRepository
             .ToListAsync(ct);
     }
 
+    public async Task<ChatMessage?> FindByClientMessageAsync(
+        Guid clientId,
+        string senderId,
+        string clientMessageId,
+        CancellationToken ct = default)
+    {
+        return await (
+            from message in _db.Messages.AsNoTracking()
+            join conversation in _db.Conversations.AsNoTracking()
+                on message.ConversationId equals conversation.Id
+            where conversation.ClientId == clientId
+                  && message.SenderId == senderId
+                  && message.ClientMessageId == clientMessageId
+            select message
+        ).FirstOrDefaultAsync(ct);
+    }
+
     public async Task<ChatMessage> AppendAsync(AppendChatMessage message, CancellationToken ct = default)
     {
         var normalized = message with

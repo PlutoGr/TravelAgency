@@ -535,6 +535,39 @@ public class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RepeatWithSameClientMessageId_ReturnsStoredMessageWhenBookingIsDown()
+    {
+        var clientId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        StubBookingClient(bookingId, clientId);
+        var created = await SendOwn(clientId, "К1", "без заявки", "c0");
+        var saved = await SendToConversation(
+            clientId, AppRoles.Client, "К1", created.ConversationId, "по заявке", "c-book", bookingId);
+
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.GetBookingClientAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingClientLink(BookingClientStatus.Unavailable, null));
+
+        SetUser(clientId, AppRoles.Client, "К1");
+        using var http = Client(clientId, AppRoles.Client);
+        var repeat = await http.PostAsJsonAsync(
+            $"/chat/conversations/{created.ConversationId}/messages",
+            Body("c-book", "повтор", bookingId));
+        var repeatBody = await repeat.Content.ReadAsStringAsync();
+        repeat.StatusCode.Should().Be(HttpStatusCode.OK, repeatBody);
+        var again = JsonSerializer.Deserialize<ConversationMessageDto>(repeatBody, Json);
+        again!.Id.Should().Be(saved.Id);
+        again.Seq.Should().Be(saved.Seq);
+        again.Text.Should().Be("по заявке");
+
+        var fresh = await http.PostAsJsonAsync(
+            $"/chat/conversations/{created.ConversationId}/messages",
+            Body("c-new", "ещё", bookingId));
+        fresh.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await CountMessages(created.ConversationId)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Tk26_MessageWindow_PagesLimitsAndEdges()
     {
         var clientId = Guid.NewGuid();

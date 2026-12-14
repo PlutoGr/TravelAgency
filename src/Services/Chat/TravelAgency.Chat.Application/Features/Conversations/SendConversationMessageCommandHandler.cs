@@ -5,6 +5,7 @@ using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Application.Mapping;
+using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Chat.Domain.Models;
@@ -33,6 +34,21 @@ public sealed class SendConversationMessageCommandHandler(
 
         var role = currentUser.Role;
         var (clientId, clientName) = await ResolveTargetAsync(command, userId, role, cancellationToken);
+
+        var clientMessageId = ChatMessage.NormalizeOptional(
+            command.ClientMessageId,
+            ChatMessage.MaxClientMessageIdLength,
+            nameof(ChatMessage.ClientMessageId));
+        if (clientMessageId is not null)
+        {
+            var stored = await messages.FindByClientMessageAsync(
+                clientId,
+                userId.ToString(),
+                clientMessageId,
+                cancellationToken);
+            if (stored is not null)
+                return stored.ToConversationDto();
+        }
 
         if (command.BookingId is Guid bookingId)
             await support.EnsureBookingOwnedByClientAsync(bookingId, clientId, cancellationToken);
