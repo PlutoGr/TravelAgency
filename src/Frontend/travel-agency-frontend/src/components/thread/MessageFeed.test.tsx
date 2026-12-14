@@ -129,6 +129,19 @@ describe('лента сообщений', () => {
     expect(list.scrollTop).toBe(500);
   });
 
+  it('подтверждение своего сообщения не утаскивает ленту вниз', () => {
+    installScroll();
+    const pending = message('local:черновик', true);
+    const view = render(feed([message('одно'), pending], { newFromId: 'одно' }));
+    const list = screen.getByTestId('chat-message-list');
+    list.scrollTop = 20;
+    fireEvent.scroll(list);
+    view.rerender(
+      feed([message('одно'), message('чужое'), message('сервер', true)], { newFromId: 'одно' }),
+    );
+    expect(list.scrollTop).toBe(20);
+  });
+
   it('«Раньше» сохраняет место по разнице высоты', () => {
     const metrics = installScroll();
     function Harness() {

@@ -89,7 +89,9 @@ export default function MessageFeed({
       seenIds.current = nextIds;
       return;
     }
-    const followTail = pinned.current || added.some((message) => message.own);
+    const confirmed = dropped.filter((id) => id.startsWith('local:')).length;
+    const freshOwn = added.filter((message) => message.own).length > confirmed;
+    const followTail = pinned.current || freshOwn;
     const grewPastPending = added.length > dropped.length && !droppedReal && !prepended;
     if (prevIds.length === 0 && nextIds.length > 0) {
       const marker = element.querySelector<HTMLElement>('[data-new-boundary]');
