@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -19,15 +20,17 @@ public static class JwtTokenHelper
     /// <summary>
     /// Generates a valid JWT for the Chat API with Client role.
     /// </summary>
-    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client)
+    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client, long? sessionVersion = null)
     {
         var id = userId ?? Guid.NewGuid();
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, id.ToString()),
-            new Claim(ClaimTypes.Role, role),
-            new Claim(JwtRegisteredClaimNames.Sub, id.ToString()),
+            new(ClaimTypes.NameIdentifier, id.ToString()),
+            new(ClaimTypes.Role, role),
+            new(JwtRegisteredClaimNames.Sub, id.ToString()),
         };
+        if (sessionVersion is long version)
+            claims.Add(new Claim(SessionRevocationNames.ClaimType, version.ToString(CultureInfo.InvariantCulture)));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

@@ -5,11 +5,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Testcontainers.PostgreSql;
+using TravelAgency.Chat.API.Hubs;
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Infrastructure.Persistence;
+using TravelAgency.Chat.Infrastructure.Repositories;
 using TravelAgency.Shared.Contracts.Authorization;
 using Xunit;
 
@@ -27,11 +31,22 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     /// </summary>
     public static readonly Guid TestUserId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithDatabase("TravelAgency_Chat_Test")
-        .WithUsername("postgres")
-        .WithPassword("postgres")
-        .Build();
+    private readonly PostgreSqlContainer? _postgres;
+    private readonly string? _externalConnectionString;
+
+    public ChatApiApplicationFactory()
+    {
+        _postgres = new PostgreSqlBuilder()
+            .WithDatabase("TravelAgency_Chat_Test")
+            .WithUsername("postgres")
+            .WithPassword("postgres")
+            .Build();
+    }
+
+    private ChatApiApplicationFactory(string connectionString)
+    {
+        _externalConnectionString = connectionString;
+    }
 
     /// <summary>
     /// Mock for IBookingGrpcClient. Default: returns true for any bookingId/userId.
@@ -48,13 +63,33 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     /// </summary>
     public Mock<ICurrentUserService> CurrentUserServiceMock { get; } = new();
 
-    public async Task InitializeAsync() => await _postgres.StartAsync();
+    public MemorySessionRevocationStore Sessions { get; } = new();
+
+    public ManualSessionRevocationListener Revocations { get; } = new();
+
+    public ChatEventProbe Events { get; } = new();
+
+    public PresenceVisitGate VisitGate { get; } = new();
+
+    public CollectingLoggerProvider Logs { get; } = new();
+
+    public async Task InitializeAsync()
+    {
+        if (_postgres is not null)
+            await _postgres.StartAsync();
+    }
 
     public new async Task DisposeAsync()
     {
-        await _postgres.DisposeAsync();
+        if (_postgres is not null)
+            await _postgres.DisposeAsync();
         await base.DisposeAsync();
     }
+
+    /// <summary>Второй хост на той же базе: пустой реестр, как после перезапуска Chat.</summary>
+    public ChatApiApplicationFactory CreateRestartedHost() => new(ConnectionString);
+
+    private string ConnectionString => _externalConnectionString ?? _postgres!.GetConnectionString();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -84,7 +119,7 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             services.RemoveAll<ChatDbContext>();
 
             var options = new DbContextOptionsBuilder<ChatDbContext>()
-                .UseNpgsql(_postgres.GetConnectionString())
+                .UseNpgsql(ConnectionString)
                 .Options;
 
             services.AddScoped<ChatDbContext>(sp => new ChatDbContext(options));
@@ -130,7 +165,27 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
 
             services.RemoveAll<ICurrentUserService>();
             services.AddSingleton<ICurrentUserService>(_ => CurrentUserServiceMock.Object);
+
+            services.RemoveAll<ISessionRevocationStore>();
+            services.RemoveAll<ISessionRevocationListener>();
+            services.AddSingleton<ISessionRevocationStore>(Sessions);
+            services.AddSingleton<ISessionRevocationListener>(Revocations);
+
+            services.RemoveAll<IChatEventPublisher>();
+            services.AddSingleton<IChatEventPublisher>(sp => new ProbeChatEventPublisher(
+                sp.GetRequiredService<SignalRChatEventPublisher>(),
+                Events));
+            services.AddSingleton<Serilog.Core.ILogEventSink>(_ => new CollectingSerilogSink(Logs));
+
+            services.RemoveAll<IChatPresenceRepository>();
+            services.AddScoped<PresenceRepository>();
+            services.AddSingleton(VisitGate);
+            services.AddScoped<IChatPresenceRepository>(sp => new GatedPresenceRepository(
+                sp.GetRequiredService<PresenceRepository>(),
+                sp.GetRequiredService<PresenceVisitGate>()));
         });
+
+        builder.ConfigureLogging(logging => logging.AddProvider(Logs));
     }
 
     /// <summary>Возвращает подмены Booking и Identity к пустым успешным ответам новых методов.</summary>

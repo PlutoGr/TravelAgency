@@ -1,10 +1,12 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.Access;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Application.Mapping;
+using TravelAgency.Chat.Application.Realtime;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Chat.Domain.Models;
@@ -21,7 +23,9 @@ public sealed class SendMessageCommandHandler(
     ICurrentUserService currentUser,
     IChatMessageRepository messageRepository,
     IChatConversationRepository conversations,
-    IIdentityGrpcClient identity)
+    IIdentityGrpcClient identity,
+    IChatEventPublisher events,
+    ILogger<SendMessageCommandHandler> logger)
     : IRequestHandler<SendMessageCommand, ChatMessageDto>
 {
     public async Task<ChatMessageDto> Handle(SendMessageCommand command, CancellationToken cancellationToken)
@@ -47,6 +51,7 @@ public sealed class SendMessageCommandHandler(
         var senderRole = MapRoleToSenderRole(role);
         var clientName = await ClientNameAsync(userId, bookingClientId, senderName, cancellationToken);
 
+        var conversationExisted = await conversations.FindByClientIdAsync(bookingClientId, cancellationToken) is not null;
         var created = await messageRepository.AppendAsync(
             new AppendChatMessage(
                 bookingClientId,
@@ -57,6 +62,14 @@ public sealed class SendMessageCommandHandler(
                 command.Text ?? string.Empty,
                 command.BookingId,
                 Attachments: ChatAttachment.FromLegacyMediaIds(command.Attachments)),
+            cancellationToken);
+        await ChatEventDispatch.AfterMessageAsync(
+            events,
+            logger,
+            conversationCreated: !conversationExisted,
+            created.ConversationId,
+            bookingClientId,
+            created.ToConversationDto(),
             cancellationToken);
         return created.ToDto();
     }

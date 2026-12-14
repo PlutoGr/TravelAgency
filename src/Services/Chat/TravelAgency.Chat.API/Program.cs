@@ -3,6 +3,7 @@ using TravelAgency.Chat.API.Extensions;
 using TravelAgency.Chat.API.Hosting;
 using TravelAgency.Chat.API.Hubs;
 using TravelAgency.Chat.API.Middleware;
+using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Infrastructure;
 using TravelAgency.Shared.Infrastructure.Authorization;
 using TravelAgency.Shared.Infrastructure.Logging;
@@ -16,6 +17,9 @@ builder.Host.AddChatSerilog();
 
 builder.Services.AddControllers();
 builder.Services.AddSingleton<ChatConnectionRegistry>();
+builder.Services.AddSingleton<TypingGate>();
+builder.Services.AddSingleton<SignalRChatEventPublisher>();
+builder.Services.AddSingleton<IChatEventPublisher>(sp => sp.GetRequiredService<SignalRChatEventPublisher>());
 builder.Services.AddSingleton<SessionRevocationHubFilter>();
 builder.Services.AddSignalR(options => options.AddFilter<SessionRevocationHubFilter>());
 builder.Services.AddChatAuthentication(builder.Configuration);
