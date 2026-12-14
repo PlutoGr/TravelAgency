@@ -39,6 +39,10 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     /// </summary>
     public Mock<IBookingGrpcClient> BookingGrpcClientMock { get; } = new();
 
+    public Mock<IIdentityGrpcClient> IdentityGrpcClientMock { get; } = new();
+
+    public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
+
     /// <summary>
     /// Mock for ICurrentUserService. Returns valid UserId for SignalR tests where HttpContext.User is empty.
     /// </summary>
@@ -95,12 +99,16 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             BookingGrpcClientMock
                 .Setup(x => x.GetBookingClientIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(TestUserId);
+            ApplyConversationClientDefaults();
 
             services.RemoveAll<TimeProvider>();
-            services.AddSingleton<TimeProvider>(new FixedClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero)));
+            services.AddSingleton<TimeProvider>(Clock);
 
             services.RemoveAll<IBookingGrpcClient>();
             services.AddSingleton<IBookingGrpcClient>(_ => BookingGrpcClientMock.Object);
+
+            services.RemoveAll<IIdentityGrpcClient>();
+            services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
 
             // Mock ICurrentUserService: SignalR Hub in WebApplicationFactory doesn't populate HttpContext.User.
             // SendMessageCommandHandler requires UserId != Guid.Empty.
@@ -124,4 +132,31 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             services.AddSingleton<ICurrentUserService>(_ => CurrentUserServiceMock.Object);
         });
     }
+
+    /// <summary>Возвращает подмены Booking и Identity к пустым успешным ответам новых методов.</summary>
+    public void ApplyConversationClientDefaults()
+    {
+        BookingGrpcClientMock
+            .Setup(x => x.ListManagerClientIdsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<Guid>.Ok([]));
+        BookingGrpcClientMock
+            .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<ClientBookingSnapshot>.Ok([]));
+        BookingGrpcClientMock
+            .Setup(x => x.GetBookingClientAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingClientLink(BookingClientStatus.NotFound, null));
+
+        IdentityGrpcClientMock
+            .Setup(x => x.GetUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid userId, CancellationToken _) => IdentityUserLookup.Unavailable(userId));
+
+        Clock.UtcNow = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+    }
+}
+
+public sealed class MutableClock(DateTimeOffset utcNow) : TimeProvider
+{
+    public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+    public override DateTimeOffset GetUtcNow() => UtcNow;
 }

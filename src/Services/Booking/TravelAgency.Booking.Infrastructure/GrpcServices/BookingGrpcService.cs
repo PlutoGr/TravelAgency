@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Domain.Interfaces;
@@ -78,6 +79,62 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
         }
 
         return response;
+    }
+
+    public override async Task<ListManagerClientIdsResponse> ListManagerClientIds(
+        ListManagerClientIdsRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ManagerId, out var managerId) || managerId == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "manager_id is invalid."));
+
+        var clientIds = await _bookingRepository.ListClientIdsByManagerAsync(managerId, context.CancellationToken);
+        var response = new ListManagerClientIdsResponse();
+        foreach (var clientId in clientIds)
+            response.ClientIds.Add(clientId.ToString());
+
+        return response;
+    }
+
+    public override async Task<GetClientBookingsResponse> GetClientBookings(
+        GetClientBookingsRequest request,
+        ServerCallContext context)
+    {
+        var clientIds = new List<Guid>(request.ClientIds.Count);
+        foreach (var raw in request.ClientIds)
+        {
+            if (!Guid.TryParse(raw, out var clientId) || clientId == Guid.Empty)
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "client_id is invalid."));
+
+            clientIds.Add(clientId);
+        }
+
+        var bookings = await _bookingRepository.ListClientBookingsAsync(clientIds, context.CancellationToken);
+        var response = new GetClientBookingsResponse();
+        foreach (var booking in bookings)
+        {
+            response.Bookings.Add(new ClientBookingItem
+            {
+                BookingId = booking.Id.ToString(),
+                ClientId = booking.ClientId.ToString(),
+                Status = booking.Status.ToString(),
+                AssignedManagerId = booking.AssignedManagerId?.ToString() ?? string.Empty,
+                CreatedAt = FormatUtc(booking.CreatedAt)
+            });
+        }
+
+        return response;
+    }
+
+    private static string FormatUtc(DateTime value)
+    {
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+        return utc.ToString("o", CultureInfo.InvariantCulture);
     }
 
     private static void AddPrevious(

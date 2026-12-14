@@ -196,6 +196,7 @@ services:
       - ConnectionStrings__ChatDb=Host=postgres;Port=5432;Database=travel_chat;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       - ConnectionStrings__Redis=redis:6379
       - GrpcClients__BookingServiceUrl=http://booking-service:8081
+      - GrpcClients__IdentityServiceUrl=http://identity-service:8081
       - GrpcSettings__InternalServiceToken=${GRPC_INTERNAL_SERVICE_TOKEN}
       - JwtSettings__SigningKey=${JWT_SIGNING_KEY}
       - JwtSettings__Issuer=TravelAgency.Identity
@@ -206,6 +207,8 @@ services:
       redis:
         condition: service_healthy
       booking-service:
+        condition: service_started
+      identity-service:
         condition: service_started
 
   media-service:
