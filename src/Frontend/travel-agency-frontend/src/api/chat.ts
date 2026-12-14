@@ -48,6 +48,7 @@ export type ChatListener = {
 
 type ChatHub = {
   start: () => Promise<void>;
+  stop?: () => Promise<void>;
   invoke: (method: string, ...args: unknown[]) => Promise<unknown>;
   on: (event: string, handler: (...args: unknown[]) => void) => void;
   onreconnected: (handler: () => void) => void;
@@ -78,6 +79,7 @@ function createSignalRHub(): ChatHub {
     return {
       state: 'Connected',
       start: async () => {},
+      stop: async () => {},
       invoke: async () => undefined,
       on: () => {},
       onreconnected: () => {},
@@ -92,6 +94,7 @@ function createSignalRHub(): ChatHub {
       return connection.state;
     },
     start: () => connection.start(),
+    stop: () => connection.stop(),
     invoke: (method, ...args) => connection.invoke(method, ...args),
     on: (event, handler) => {
       connection.on(event, handler);
@@ -151,6 +154,21 @@ function connection(): ChatHub {
     attach(hub);
   }
   return hub;
+}
+
+export async function disconnectChat(): Promise<void> {
+  const current = hub;
+  hub = null;
+  starting = null;
+  attached = false;
+  joined.clear();
+  typingAt.clear();
+  if (!current?.stop) return;
+  try {
+    await current.stop();
+  } catch {
+    // Обрыв сокета не должен мешать выходу.
+  }
 }
 
 export async function ensureChatConnected(): Promise<void> {

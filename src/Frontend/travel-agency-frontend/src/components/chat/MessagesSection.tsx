@@ -63,8 +63,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   useEffect(() => {
     if (!role || staffOnClient) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
+    const quiet = listVersion > 0 && (audience === 'client' || items.length > 0);
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     const run = async () => {
       try {
         if (audience === 'client') {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  disconnectChat,
   ensureChatConnected,
   installChatHub,
   joinConversation,
@@ -18,8 +19,12 @@ function fakeHub() {
     state = 'Connected';
   });
   const invoke = vi.fn(async (..._args: unknown[]) => undefined);
+  const stop = vi.fn(async () => {
+    state = 'Disconnected';
+  });
   installChatHub(() => ({
     start,
+    stop,
     invoke,
     on: (event, handler) => {
       handlers.set(event, handler as Handler);
@@ -33,6 +38,7 @@ function fakeHub() {
   }));
   return {
     start,
+    stop,
     invoke,
     reconnect: () => reconnected?.(),
     emit: (event: string, ...args: unknown[]) => handlers.get(event)?.(...args),
@@ -76,5 +82,20 @@ describe('соединение чата', () => {
       ['JoinConversation', 'conv-9'],
     ]);
     expect(seen).toEqual(['again']);
+  });
+
+  it('после выхода останавливает сокет, следующее соединение новое', async () => {
+    const first = fakeHub();
+    await ensureChatConnected();
+    await ensureChatConnected();
+    expect(first.start).toHaveBeenCalledTimes(1);
+
+    await disconnectChat();
+    expect(first.stop).toHaveBeenCalledTimes(1);
+
+    const second = fakeHub();
+    await ensureChatConnected();
+    expect(second.start).toHaveBeenCalledTimes(1);
+    expect(first.start).toHaveBeenCalledTimes(1);
   });
 });

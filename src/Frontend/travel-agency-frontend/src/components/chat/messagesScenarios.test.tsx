@@ -772,4 +772,123 @@ describe('сценарии переписки', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(await screen.findByText('После повтора')).toBeInTheDocument();
   });
+
+  it('чужое сообщение не попадает в фильтр заявки и не отмечается прочитанным', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          id: 'own-booking',
+          conversationId: 'conv-1',
+          seq: 2,
+          clientMessageId: null,
+          bookingId: 'booking-1',
+          senderId: 'manager-1',
+          senderName: 'Тест Менеджер',
+          senderRole: 'manager',
+          text: 'По заявке',
+          kind: 'Human',
+          createdAt: '2026-04-03T09:00:00Z',
+          delivery: 'sent',
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    renderPane({
+      filter: { kind: 'booking', bookingId: 'booking-1' },
+      details: details({ clientReadSeq: 0 }),
+    });
+    expect(await screen.findByText('По заявке')).toBeInTheDocument();
+    expect(markConversationRead).not.toHaveBeenCalled();
+
+    act(() =>
+      emit('onMessage', 'conv-1', {
+        id: 'other-booking',
+        conversationId: 'conv-1',
+        seq: 5,
+        clientMessageId: null,
+        bookingId: 'booking-2',
+        senderId: 'manager-1',
+        senderName: 'Тест Менеджер',
+        senderRole: 'manager',
+        text: 'Другая заявка',
+        kind: 'Human',
+        createdAt: '2026-04-03T12:00:00Z',
+        delivery: 'sent',
+      }),
+    );
+    expect(screen.queryByText('Другая заявка')).not.toBeInTheDocument();
+    expect(markConversationRead).not.toHaveBeenCalled();
+  });
+
+  it('подгруженные ранние сообщения остаются при смене курсора прочтения', async () => {
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq != null) {
+        return {
+          messages: [
+            {
+              id: 'early',
+              conversationId: 'conv-1',
+              seq: 1,
+              clientMessageId: null,
+              bookingId: null,
+              senderId: 'manager-1',
+              senderName: 'Тест Менеджер',
+              senderRole: 'manager',
+              text: 'Раннее',
+              kind: 'Human',
+              createdAt: '2026-04-01T09:00:00Z',
+              delivery: 'sent',
+            },
+          ],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      return {
+        messages: [
+          {
+            id: 'late',
+            conversationId: 'conv-1',
+            seq: 4,
+            clientMessageId: null,
+            bookingId: null,
+            senderId: 'manager-1',
+            senderName: 'Тест Менеджер',
+            senderRole: 'manager',
+            text: 'Позднее',
+            kind: 'Human',
+            createdAt: '2026-04-03T09:00:00Z',
+            delivery: 'sent',
+          },
+        ],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    const view = renderPane({ details: details({ clientReadSeq: 0 }) });
+    expect(await screen.findByText('Позднее')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Раньше' }));
+    expect(await screen.findByText('Раннее')).toBeInTheDocument();
+    const calls = vi.mocked(getConversationMessages).mock.calls.length;
+
+    view.rerender(
+      <MemoryRouter>
+        <ConversationPane
+          details={details({ clientReadSeq: 4 })}
+          viewer={clientViewer}
+          filter={{ kind: 'all' }}
+          emptyTitle="Турагентство"
+          emptyText="Напишите в турагентство — менеджер ответит в этом диалоге."
+          send={(input) => sendMyMessage(input)}
+          now={NOW}
+          timeZone="UTC"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Раннее')).toBeInTheDocument();
+    expect(screen.getByText('Позднее')).toBeInTheDocument();
+    expect(vi.mocked(getConversationMessages).mock.calls.length).toBe(calls);
+  });
 });

@@ -49,6 +49,16 @@ type SessionOptions = {
   onConversationBorn?: (message: ThreadMessage) => void;
 };
 
+function visibleIn(options: SessionOptions, message: ThreadMessage): boolean {
+  if (options.bookingId) return message.bookingId === options.bookingId;
+  if (options.withoutBooking) return message.bookingId == null;
+  return true;
+}
+
+function fullThread(options: SessionOptions): boolean {
+  return !options.bookingId && !options.withoutBooking;
+}
+
 function queryOf(options: SessionOptions, extra: MessageQuery = {}): MessageQuery {
   return {
     ...extra,
@@ -78,10 +88,6 @@ export function useConversationSession(options: SessionOptions) {
   const typingTimer = useRef<number | null>(null);
   const lastTyping = useRef(0);
   const joinedId = useRef<string | null>(null);
-
-  useEffect(() => {
-    cursors.current = { agency: options.agencyReadSeq, client: options.clientReadSeq };
-  }, [options.agencyReadSeq, options.clientReadSeq]);
 
   const apply = useCallback((list: ThreadMessage[]) => {
     const { viewerId, viewerIsClient } = optionsRef.current;
@@ -113,13 +119,23 @@ export function useConversationSession(options: SessionOptions) {
   }, [remember]);
 
   useEffect(() => {
+    cursors.current = {
+      agency: Math.max(cursors.current.agency, options.agencyReadSeq),
+      client: Math.max(cursors.current.client, options.clientReadSeq),
+    };
+    if (messagesRef.current.length > 0) remember(messagesRef.current);
+  }, [options.agencyReadSeq, options.clientReadSeq, remember]);
+
+  useEffect(() => {
     void ensureChatConnected();
     return subscribeChat({
       onMessage: (conversationId, message) => {
         const current = optionsRef.current;
-        if (conversationId !== current.conversationId) return;
+        if (conversationId !== current.conversationId || !visibleIn(current, message)) return;
         remember(upsertMessage(messagesRef.current, message));
-        if (otherSide(message, current.viewerIsClient, current.viewerId)) markSeen(message.seq);
+        if (fullThread(current) && otherSide(message, current.viewerIsClient, current.viewerId)) {
+          markSeen(message.seq);
+        }
       },
       onRead: (conversationId, side, seq) => {
         if (conversationId !== optionsRef.current.conversationId) return;
@@ -214,7 +230,7 @@ export function useConversationSession(options: SessionOptions) {
         }
         const last = maxSeq(stamped);
         const cursor = options.viewerIsClient ? options.clientReadSeq : options.agencyReadSeq;
-        if (last > cursor) {
+        if (fullThread(options) && last > cursor) {
           void markConversationRead(id, last)
             .then((state) => {
               cursors.current = { agency: state.agencyReadSeq, client: state.clientReadSeq };
@@ -239,8 +255,6 @@ export function useConversationSession(options: SessionOptions) {
     options.withoutBooking,
     options.viewerId,
     options.viewerIsClient,
-    options.clientReadSeq,
-    options.agencyReadSeq,
     reloadToken,
     remember,
   ]);

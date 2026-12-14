@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { RegisterRequest, User } from '@/types';
 import * as authApi from '@/api/auth';
+import { disconnectChat } from '@/api/chat';
 import { clearSessionSignal, markSessionPresent } from '@/api/sessionSignal';
 
 type AuthState = {
@@ -62,6 +63,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       // The in-flight checkAuth will not clear isLoading: its generation
       // is already stale. Logout leaves the store as a settled guest.
       clearSessionSignal();
+      await disconnectChat();
       set({ user: null, isAuthenticated: false, isLoading: false });
     }
   },
@@ -70,6 +72,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   markSessionExpired: () => {
     bumpAuthGeneration();
+    void disconnectChat();
     set({ user: null, isAuthenticated: false, isLoading: false });
   },
 
