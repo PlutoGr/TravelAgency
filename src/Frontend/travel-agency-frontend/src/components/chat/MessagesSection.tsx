@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { useWideScreen } from '@/components/common/useWideScreen';
@@ -56,6 +56,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [listVersion, setListVersion] = useState(0);
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
+  const listLoad = useRef(0);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   const staffOnClient = audience === 'client' && role !== undefined && role !== 'client';
   const timeZone = userTimeZone();
@@ -63,6 +66,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   useEffect(() => {
     if (!role || staffOnClient) return;
     let cancelled = false;
+    const load = ++listLoad.current;
     const switchingTab = audience === 'staff' && loadedTab !== null && loadedTab !== tab;
     const quiet = !switchingTab && (audience === 'client' ? details !== null : items.length > 0);
     setError(null);
@@ -82,7 +86,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
           setItems([]);
         } else {
           const page = await listConversations(tab);
-          if (cancelled) return;
+          if (cancelled || load !== listLoad.current) return;
           setItems(page.items);
           setNextCursor(page.nextCursor);
           setLoadedTab(tab);
@@ -157,7 +161,10 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   async function showMore() {
     if (!nextCursor) return;
-    const page = await listConversations(tab, nextCursor);
+    const requestedTab = tab;
+    const load = listLoad.current;
+    const page = await listConversations(requestedTab, nextCursor);
+    if (requestedTab !== tabRef.current || load !== listLoad.current) return;
     setItems((prev) => {
       const known = new Set(prev.map((item) => item.id));
       return [...prev, ...page.items.filter((item) => !known.has(item.id))];
