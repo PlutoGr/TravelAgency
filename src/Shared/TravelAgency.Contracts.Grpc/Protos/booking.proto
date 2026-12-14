@@ -7,6 +7,8 @@ package booking;
 service BookingService {
   rpc ValidateBookingAccess (ValidateBookingAccessRequest) returns (ValidateBookingAccessResponse);
   rpc GetBookingAssignment (GetBookingAssignmentRequest) returns (GetBookingAssignmentResponse);
+  rpc ListManagerClientIds (ListManagerClientIdsRequest) returns (ListManagerClientIdsResponse);
+  rpc GetClientBookings (GetClientBookingsRequest) returns (GetClientBookingsResponse);
 }
 
 message ValidateBookingAccessRequest {
@@ -27,4 +29,28 @@ message GetBookingAssignmentResponse {
   string client_id = 1;
   string assigned_manager_id = 2;
   repeated string previous_manager_ids = 3;
+}
+
+message ListManagerClientIdsRequest {
+  string manager_id = 1;
+}
+
+message ListManagerClientIdsResponse {
+  repeated string client_ids = 1;
+}
+
+message GetClientBookingsRequest {
+  repeated string client_ids = 1;
+}
+
+message ClientBookingItem {
+  string booking_id = 1;
+  string client_id = 2;
+  string status = 3;
+  string assigned_manager_id = 4;
+  string created_at = 5;
+}
+
+message GetClientBookingsResponse {
+  repeated ClientBookingItem bookings = 1;
 }

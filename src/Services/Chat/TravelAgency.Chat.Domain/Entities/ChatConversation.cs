@@ -1,3 +1,4 @@
+using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Exceptions;
 
 namespace TravelAgency.Chat.Domain.Entities;
@@ -60,6 +61,42 @@ public class ChatConversation
             return;
 
         ClientName = NormalizeName(clientName);
+    }
+
+    /// <summary>
+    /// Сдвигает курсор своей стороны только вперёд. Выше последнего номера обрезается до него.
+    /// Время и читатель пишутся только когда курсор реально сдвинулся.
+    /// </summary>
+    public bool AdvanceRead(ConversationReadSide side, long requestedSeq, Guid readerId, DateTime readAtUtc)
+    {
+        if (!Enum.IsDefined(side))
+            throw new ChatDomainException("Неизвестная сторона прочтения.");
+
+        if (readerId == Guid.Empty)
+            throw new ChatDomainException("Читатель не задан.");
+
+        if (readAtUtc.Kind != DateTimeKind.Utc)
+            throw new ChatDomainException("Время прочтения должно быть UTC.");
+
+        var current = side == ConversationReadSide.Agency ? AgencyReadSeq : ClientReadSeq;
+        var target = requestedSeq > LastSeq ? LastSeq : requestedSeq;
+        if (target <= current)
+            return false;
+
+        if (side == ConversationReadSide.Agency)
+        {
+            AgencyReadSeq = target;
+            AgencyReadAt = readAtUtc;
+            AgencyReadBy = readerId;
+        }
+        else
+        {
+            ClientReadSeq = target;
+            ClientReadAt = readAtUtc;
+            ClientReadBy = readerId;
+        }
+
+        return true;
     }
 
     private static string NormalizeName(string clientName)

@@ -25,4 +25,15 @@ public interface IBookingGrpcClient
     /// Пусто, если Booking недоступен, заявки нет или идентификатор клиента пустой.
     /// </summary>
     Task<Guid?> GetBookingClientIdAsync(Guid bookingId, CancellationToken ct = default);
+
+    /// <summary>Клиенты с заявкой этого менеджера. Unavailable, если Booking не ответил.</summary>
+    Task<RemoteList<Guid>> ListManagerClientIdsAsync(Guid managerId, CancellationToken ct = default);
+
+    /// <summary>Заявки нескольких клиентов одним вызовом. Unavailable, если Booking не ответил.</summary>
+    Task<RemoteList<ClientBookingSnapshot>> GetClientBookingsAsync(
+        IReadOnlyCollection<Guid> clientIds,
+        CancellationToken ct = default);
+
+    /// <summary>Клиент заявки с различием «нет заявки» и «Booking недоступен».</summary>
+    Task<BookingClientLink> GetBookingClientAsync(Guid bookingId, CancellationToken ct = default);
 }

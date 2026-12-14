@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TravelAgency.Chat.Application.DTOs;
+using TravelAgency.Chat.Application.Features.Conversations;
 using TravelAgency.Chat.Application.Features.Messages.Queries.GetMessages;
 using TravelAgency.Shared.Contracts.Authorization;
 
@@ -27,4 +28,115 @@ public class ChatController : ControllerBase
         var result = await _mediator.Send(new GetMessagesQuery(bookingId), ct);
         return Ok(result);
     }
+
+    [HttpGet("conversations")]
+    [ProducesResponseType(typeof(ConversationListDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ListConversations(
+        [FromQuery] string? tab,
+        [FromQuery] int? limit,
+        [FromQuery] string? cursor,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new ListConversationsQuery(tab, limit, cursor), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("conversations/me")]
+    [ProducesResponseType(typeof(ConversationDetailsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyConversation(CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetConversationQuery(ConversationLookup.Own, null), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("conversations/{id:guid}")]
+    [ProducesResponseType(typeof(ConversationDetailsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetConversation(Guid id, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetConversationQuery(ConversationLookup.ById, id), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("clients/{clientId:guid}/conversation")]
+    [ProducesResponseType(typeof(ConversationDetailsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetClientConversation(Guid clientId, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetConversationQuery(ConversationLookup.ByClient, clientId), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("conversations/{id:guid}/messages")]
+    [ProducesResponseType(typeof(MessagePageDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetConversationMessages(
+        Guid id,
+        [FromQuery] long? beforeSeq,
+        [FromQuery] long? afterSeq,
+        [FromQuery] long? aroundSeq,
+        [FromQuery] int? limit,
+        [FromQuery] Guid? bookingId,
+        [FromQuery] bool withoutBooking,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(
+            new GetConversationMessagesQuery(id, beforeSeq, afterSeq, aroundSeq, limit, bookingId, withoutBooking),
+            ct);
+        return Ok(result);
+    }
+
+    [HttpPost("conversations/me/messages")]
+    [ProducesResponseType(typeof(ConversationMessageDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SendToMyConversation(
+        [FromBody] SendConversationMessageBody? body,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(ToCommand(ConversationSendTarget.Own, null, null, body), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("conversations/{id:guid}/messages")]
+    [ProducesResponseType(typeof(ConversationMessageDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SendToConversation(
+        Guid id,
+        [FromBody] SendConversationMessageBody? body,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(ToCommand(ConversationSendTarget.ById, id, null, body), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("clients/{clientId:guid}/messages")]
+    [ProducesResponseType(typeof(ConversationMessageDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SendToClient(
+        Guid clientId,
+        [FromBody] SendConversationMessageBody? body,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(ToCommand(ConversationSendTarget.ByClient, null, clientId, body), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("conversations/{id:guid}/read")]
+    [ProducesResponseType(typeof(ReadStateDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> MarkRead(
+        Guid id,
+        [FromBody] MarkConversationReadBody? body,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new MarkConversationReadCommand(id, body?.UpToSeq), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("unread")]
+    public async Task<IActionResult> GetUnread(CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetUnreadQuery(), ct);
+        return Ok(result);
+    }
+
+    private static SendConversationMessageCommand ToCommand(
+        ConversationSendTarget target,
+        Guid? conversationId,
+        Guid? clientId,
+        SendConversationMessageBody? body) =>
+        new(target, conversationId, clientId, body?.ClientMessageId, body?.Text, body?.BookingId);
 }

@@ -8,6 +8,7 @@ using TravelAgency.Chat.Infrastructure.GrpcClients;
 using TravelAgency.Chat.Infrastructure.Persistence;
 using TravelAgency.Chat.Infrastructure.Repositories;
 using TravelAgency.Contracts.Grpc.Booking;
+using TravelAgency.Contracts.Grpc.Identity;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Chat.Infrastructure;
@@ -25,6 +26,7 @@ public static class DependencyInjection
 
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IChatMessageRepository, MessageRepository>();
+        services.AddScoped<IChatConversationRepository, ConversationRepository>();
 
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
@@ -35,6 +37,11 @@ public static class DependencyInjection
             ?? "http://booking-service:8081";
         services.AddGrpcClient<BookingService.BookingServiceClient>(o => o.Address = new Uri(bookingGrpcAddress));
         services.AddScoped<IBookingGrpcClient, BookingGrpcClient>();
+
+        var identityGrpcAddress = configuration["GrpcClients:IdentityServiceUrl"]
+            ?? "http://identity-service:8081";
+        services.AddGrpcClient<IdentityGrpc.IdentityGrpcClient>(o => o.Address = new Uri(identityGrpcAddress));
+        services.AddScoped<IIdentityGrpcClient, IdentityGrpcClient>();
 
         services.AddChatApplication();
         services.AddSharedMediatRBehaviors();

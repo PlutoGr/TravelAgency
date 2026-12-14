@@ -1,0 +1,51 @@
+using MediatR;
+using TravelAgency.Chat.Application.Access;
+using TravelAgency.Chat.Application.DTOs;
+using TravelAgency.Chat.Application.Exceptions;
+using TravelAgency.Chat.Application.Mapping;
+using TravelAgency.Chat.Domain.Interfaces;
+using TravelAgency.Chat.Domain.Models;
+using TravelAgency.Shared.Contracts.Abstractions;
+
+namespace TravelAgency.Chat.Application.Features.Conversations;
+
+public sealed class GetConversationMessagesQueryHandler(
+    ICurrentUserService currentUser,
+    IChatConversationRepository conversations)
+    : IRequestHandler<GetConversationMessagesQuery, MessagePageDto>
+{
+    public async Task<MessagePageDto> Handle(GetConversationMessagesQuery query, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        if (userId == Guid.Empty)
+            throw new ForbiddenException("Неизвестный пользователь.");
+
+        var conversation = await conversations.FindByIdAsync(query.ConversationId, cancellationToken);
+        if (conversation is null)
+        {
+            if (ChatAccessPolicy.CanManageConversations(currentUser.Role))
+                throw new NotFoundException("Чат не найден.");
+
+            throw new ForbiddenException("Нет доступа к этому чату.");
+        }
+
+        if (!ChatAccessPolicy.CanRead(currentUser.Role, userId, conversation.ClientId))
+            throw new ForbiddenException("Нет доступа к этому чату.");
+
+        var page = await conversations.ListMessagesAsync(
+            conversation.Id,
+            new MessageWindow(
+                query.BeforeSeq,
+                query.AfterSeq,
+                query.AroundSeq,
+                PageLimit.Clamp(query.Limit),
+                query.BookingId,
+                query.WithoutBooking),
+            cancellationToken);
+
+        return new MessagePageDto(
+            page.Items.Select(message => message.ToConversationDto()).ToList(),
+            page.HasMoreBefore,
+            page.HasMoreAfter);
+    }
+}

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TravelAgency.Booking.Domain.Interfaces;
+using TravelAgency.Booking.Domain.Models;
 using TravelAgency.Booking.Infrastructure.Persistence;
 
 namespace TravelAgency.Booking.Infrastructure.Repositories;
@@ -37,6 +38,35 @@ public class BookingRepository : IBookingRepository
             .Include(b => b.Proposals)
             .Include(b => b.AssignmentHistory)
             .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListClientIdsByManagerAsync(Guid managerId, CancellationToken ct = default)
+    {
+        return await _context.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.AssignedManagerId == managerId)
+            .Select(booking => booking.ClientId)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<BookingClientView>> ListClientBookingsAsync(
+        IReadOnlyCollection<Guid> clientIds,
+        CancellationToken ct = default)
+    {
+        if (clientIds.Count == 0)
+            return [];
+
+        return await _context.Bookings
+            .AsNoTracking()
+            .Where(booking => clientIds.Contains(booking.ClientId))
+            .Select(booking => new BookingClientView(
+                booking.Id,
+                booking.ClientId,
+                booking.Status,
+                booking.AssignedManagerId,
+                booking.CreatedAt))
             .ToListAsync(ct);
     }
 

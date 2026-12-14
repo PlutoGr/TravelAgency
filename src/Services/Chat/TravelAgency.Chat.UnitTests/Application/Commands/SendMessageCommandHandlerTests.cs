@@ -15,6 +15,8 @@ public class SendMessageCommandHandlerTests
     private readonly IBookingGrpcClient _bookingGrpcClient = Substitute.For<IBookingGrpcClient>();
     private readonly ICurrentUserService _currentUserService = Substitute.For<ICurrentUserService>();
     private readonly IChatMessageRepository _messageRepository = Substitute.For<IChatMessageRepository>();
+    private readonly IChatConversationRepository _conversations = Substitute.For<IChatConversationRepository>();
+    private readonly IIdentityGrpcClient _identity = Substitute.For<IIdentityGrpcClient>();
     private readonly SendMessageCommandHandler _handler;
 
     private static readonly Guid BookingId = Guid.NewGuid();
@@ -28,7 +30,12 @@ public class SendMessageCommandHandlerTests
         _bookingGrpcClient
             .GetBookingClientIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(ClientId);
-        _handler = new SendMessageCommandHandler(_bookingGrpcClient, _currentUserService, _messageRepository);
+        _handler = new SendMessageCommandHandler(
+            _bookingGrpcClient,
+            _currentUserService,
+            _messageRepository,
+            _conversations,
+            _identity);
     }
 
     [Fact]

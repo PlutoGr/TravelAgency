@@ -1,5 +1,6 @@
 using MediatR;
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Application.Access;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
@@ -18,7 +19,9 @@ namespace TravelAgency.Chat.Application.Features.Messages.Commands.SendMessage;
 public sealed class SendMessageCommandHandler(
     IBookingGrpcClient bookingGrpcClient,
     ICurrentUserService currentUser,
-    IChatMessageRepository messageRepository)
+    IChatMessageRepository messageRepository,
+    IChatConversationRepository conversations,
+    IIdentityGrpcClient identity)
     : IRequestHandler<SendMessageCommand, ChatMessageDto>
 {
     public async Task<ChatMessageDto> Handle(SendMessageCommand command, CancellationToken cancellationToken)
@@ -42,7 +45,7 @@ public sealed class SendMessageCommandHandler(
         var role = currentUser.Role;
         var senderName = currentUser.DisplayName;
         var senderRole = MapRoleToSenderRole(role);
-        var clientName = userId == bookingClientId ? senderName : string.Empty;
+        var clientName = await ClientNameAsync(userId, bookingClientId, senderName, cancellationToken);
 
         var created = await messageRepository.AppendAsync(
             new AppendChatMessage(
@@ -56,6 +59,23 @@ public sealed class SendMessageCommandHandler(
                 Attachments: ChatAttachment.FromLegacyMediaIds(command.Attachments)),
             cancellationToken);
         return created.ToDto();
+    }
+
+    private async Task<string> ClientNameAsync(
+        Guid userId,
+        Guid bookingClientId,
+        string senderName,
+        CancellationToken cancellationToken)
+    {
+        if (userId == bookingClientId)
+            return ClientNameSnapshot.FromSender(senderName);
+
+        var existing = await conversations.FindByClientIdAsync(bookingClientId, cancellationToken);
+        if (existing is not null && existing.ClientName.Length > 0)
+            return existing.ClientName;
+
+        var lookup = await identity.GetUserAsync(bookingClientId, cancellationToken);
+        return ClientNameSnapshot.FromIdentity(lookup);
     }
 
     private static SenderRole MapRoleToSenderRole(string role)
