@@ -176,6 +176,8 @@ services:
       - JwtSettings__Audience=TravelAgency
       - GrpcClients__CatalogServiceUrl=http://catalog-service:8081
       - GrpcClients__IdentityServiceUrl=http://identity-service:8081
+      # Событие «создана заявка» уходит в Chat по gRPC. Порт 8081 только внутри сети, как у Media.
+      - GrpcClients__ChatServiceUrl=http://chat-service:8081
       - GrpcSettings__InternalServiceToken=${GRPC_INTERNAL_SERVICE_TOKEN}
     depends_on:
       postgres:
@@ -188,6 +190,7 @@ services:
       context: ..
       dockerfile: src/Services/Chat/TravelAgency.Chat.API/Dockerfile
     platform: linux/amd64
+    # Наружу только REST 8080. gRPC 8081 слушается внутри сети и не публикуется, как у Media.
     ports:
       - "5040:8080"
     environment:

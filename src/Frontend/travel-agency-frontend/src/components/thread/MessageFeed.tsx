@@ -15,6 +15,8 @@ export type FeedMessage = {
   onAuthor?: () => void;
   authorLabel?: string;
   mark?: ReactNode;
+  /** Готовое содержимое вместо пузыря. Лента не знает, что внутри. */
+  content?: ReactNode;
 };
 
 const STATUS_TEXT = {
@@ -48,7 +50,8 @@ type MessageFeedProps = {
 };
 
 function sameAuthor(prev: FeedMessage | undefined, message: FeedMessage): boolean {
-  return Boolean(prev) && prev?.authorId === message.authorId && prev.own === message.own;
+  if (!prev || prev.content || message.content) return false;
+  return prev.authorId === message.authorId && prev.own === message.own;
 }
 
 export default function MessageFeed({
@@ -156,6 +159,9 @@ export default function MessageFeed({
               </div>
             )}
             {message.mark}
+            {message.content ? (
+              <div className="flex justify-center">{message.content}</div>
+            ) : (
             <article className={`flex gap-2 ${message.own ? 'flex-row-reverse' : ''}`}>
               <span className="mt-auto shrink-0">
                 {message.onAuthor ? (
@@ -220,6 +226,7 @@ export default function MessageFeed({
                 )}
               </div>
             </article>
+            )}
           </div>
         );
       })}

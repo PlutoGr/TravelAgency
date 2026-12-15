@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediatR;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
@@ -22,7 +21,7 @@ public sealed class CreateBookingCommandHandler(
 {
     public async Task<BookingDto> Handle(CreateBookingCommand command, CancellationToken cancellationToken)
     {
-        _ = await catalogGrpcClient.GetTourSnapshotAsync(command.Request.TourId, cancellationToken);
+        var snapshot = await catalogGrpcClient.GetTourSnapshotAsync(command.Request.TourId, cancellationToken);
 
         var preferredManagerId = await bookingRepository.GetPreferredManagerIdAsync(
             currentUser.UserId, cancellationToken);
@@ -33,17 +32,13 @@ public sealed class CreateBookingCommandHandler(
             command.Request.TourId,
             command.Request.Comment,
             assignedManagerId);
+        booking.RememberTourSnapshot(snapshot.Title, snapshot.DurationDays);
 
         bookingRepository.Stage(booking);
 
-        var payload = JsonSerializer.Serialize(new
-        {
-            booking.Id,
-            booking.ClientId,
-            booking.TourId,
-            booking.CreatedAt
-        });
-        outboxRepository.Stage(OutboxMessage.Create("BookingCreated", payload));
+        outboxRepository.Stage(OutboxMessage.Create(
+            BookingCreatedPayload.EventType,
+            BookingCreatedPayload.Serialize(booking)));
 
         if (booking.AssignedManagerId is Guid managerId)
         {

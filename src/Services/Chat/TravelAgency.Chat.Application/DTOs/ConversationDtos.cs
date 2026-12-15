@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace TravelAgency.Chat.Application.DTOs;
 
 public sealed record ConversationHeaderDto(string Title, Guid? ManagerId, string? ManagerName);
@@ -34,6 +36,8 @@ public sealed record ConversationDetailsDto(
     Guid? AgencyReadBy,
     int UnreadCount);
 
+public sealed record ConversationEventDto(string Type, JsonElement Data);
+
 public sealed record ConversationMessageDto(
     Guid Id,
     Guid ConversationId,
@@ -45,7 +49,8 @@ public sealed record ConversationMessageDto(
     string SenderRole,
     string Text,
     string Kind,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    ConversationEventDto? Event = null);
 
 public sealed record MessagePageDto(
     IReadOnlyList<ConversationMessageDto> Messages,

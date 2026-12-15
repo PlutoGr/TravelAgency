@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Domain.Entities;
 
@@ -17,5 +18,27 @@ internal static class ConversationMessageMapper
             message.SenderRole.ToString(),
             message.Text,
             message.Kind.ToString(),
-            message.CreatedAt);
+            message.CreatedAt,
+            EventOf(message));
+
+    private static ConversationEventDto? EventOf(ChatMessage message)
+    {
+        if (string.IsNullOrEmpty(message.EventType))
+            return null;
+
+        JsonElement data;
+        try
+        {
+            using var document = JsonDocument.Parse(
+                string.IsNullOrWhiteSpace(message.EventData) ? "null" : message.EventData);
+            data = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            using var document = JsonDocument.Parse("null");
+            data = document.RootElement.Clone();
+        }
+
+        return new ConversationEventDto(message.EventType, data);
+    }
 }

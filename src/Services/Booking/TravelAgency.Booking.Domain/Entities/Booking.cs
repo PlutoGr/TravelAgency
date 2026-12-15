@@ -12,9 +12,13 @@ public class Booking
     private readonly List<BookingAssignmentHistory> _assignmentHistory = [];
     private readonly List<OutboxMessage> _outboxMessages = [];
 
+    public const int MaxTourTitleSnapshotLength = 200;
+
     public Guid Id { get; private set; }
     public Guid ClientId { get; private set; }
     public Guid TourId { get; private set; }
+    public string? TourTitleSnapshot { get; private set; }
+    public int? TourDurationDaysSnapshot { get; private set; }
     public string? Comment { get; private set; }
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -63,6 +67,26 @@ public class Booking
         }
 
         return booking;
+    }
+
+    /// <summary>
+    /// Запоминает название и длительность тура на момент создания. Прежние заявки остаются без снимка.
+    /// </summary>
+    public void RememberTourSnapshot(string title, int durationDays)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new BookingDomainException("Tour title snapshot must not be empty.");
+
+        var stored = title.Trim();
+        if (stored.Length > MaxTourTitleSnapshotLength)
+            throw new BookingDomainException(
+                $"Tour title snapshot must not exceed {MaxTourTitleSnapshotLength} characters.");
+
+        if (durationDays < 0)
+            throw new BookingDomainException("Tour duration snapshot must not be negative.");
+
+        TourTitleSnapshot = stored;
+        TourDurationDaysSnapshot = durationDays;
     }
 
     /// <summary>

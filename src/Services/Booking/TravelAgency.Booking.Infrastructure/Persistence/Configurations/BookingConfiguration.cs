@@ -16,6 +16,8 @@ public class BookingConfiguration : IEntityTypeConfiguration<Domain.Entities.Boo
 
         builder.Property(b => b.ClientId).IsRequired();
         builder.Property(b => b.TourId).IsRequired();
+        builder.Property(b => b.TourTitleSnapshot).HasMaxLength(Domain.Entities.Booking.MaxTourTitleSnapshotLength);
+        builder.Property(b => b.TourDurationDaysSnapshot);
         builder.Property(b => b.Comment).HasMaxLength(1000);
         builder.Property(b => b.Status).IsRequired().HasConversion<int>();
         builder.Property(b => b.CreatedAt).IsRequired();

@@ -81,6 +81,14 @@ describe('лента сообщений', () => {
     expect(screen.getByTestId('chat-message-list').scrollTop).toBe(240);
   });
 
+  it('карточка без границы новых сообщений открывается на последнем', () => {
+    installScroll();
+    render(feed([{ ...message('карточка'), content: <p>Заявка</p> }]));
+    expect(screen.getByTestId('chat-message-list').scrollTop).toBe(500);
+    expect(screen.getByText('Заявка')).toBeInTheDocument();
+    expect(screen.queryByText('Собеседник')).not.toBeInTheDocument();
+  });
+
   it('без границы новых сообщений открывается на последнем', () => {
     installScroll();
     render(feed([message('одно'), message('два')]));

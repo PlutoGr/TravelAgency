@@ -24,6 +24,22 @@ public class OutboxMessageRepository : IOutboxMessageRepository
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<OutboxMessage>> GetPendingByTypesAsync(
+        IReadOnlyCollection<string> eventTypes,
+        int batchSize,
+        CancellationToken ct = default)
+    {
+        if (eventTypes.Count == 0 || batchSize < 1)
+            return [];
+
+        return await _context.OutboxMessages
+            .Where(m => m.Status == OutboxMessageStatus.Pending && eventTypes.Contains(m.EventType))
+            .OrderBy(m => m.CreatedAt)
+            .ThenBy(m => m.Id)
+            .Take(batchSize)
+            .ToListAsync(ct);
+    }
+
     public void Stage(OutboxMessage message)
     {
         _context.OutboxMessages.Add(message);

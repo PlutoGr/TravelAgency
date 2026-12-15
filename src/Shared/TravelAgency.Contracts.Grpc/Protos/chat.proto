@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+option csharp_namespace = "TravelAgency.Contracts.Grpc.Chat";
+
+package chat;
+
+// Internal service-to-service API. Not routed through the Gateway.
+// Callers must send the x-internal-auth metadata header (GrpcAuthInterceptor).
+service ChatInternalService {
+  // Записывает системное сообщение в чат клиента. Повтор с тем же event_key
+  // возвращает уже сохранённое сообщение и created = false.
+  rpc AppendSystemMessage (AppendSystemMessageRequest) returns (AppendSystemMessageResponse);
+}
+
+message AppendSystemMessageRequest {
+  string client_id = 1;
+  string event_key = 2;
+  string event_type = 3;
+  string booking_id = 4;
+  string data_json = 5;
+  // UTC, ISO 8601. Становится временем сообщения.
+  string occurred_at = 6;
+}
+
+message AppendSystemMessageResponse {
+  string message_id = 1;
+  int64 seq = 2;
+  bool created = 3;
+}

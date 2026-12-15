@@ -1,5 +1,6 @@
 using Grpc.Core;
 using TravelAgency.Booking.Application.Abstractions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.DTOs.Requests;
@@ -239,5 +240,75 @@ public class CreateBookingCommandHandlerTests
         _bookingRepoMock.Verify(r => r.Stage(It.IsAny<BookingEntity>()), Times.Never);
         _outboxRepoMock.Verify(r => r.Stage(It.IsAny<OutboxMessage>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Tk1_Create_StoresTourSnapshotAndBookingCreatedPayload()
+    {
+        var takenAt = new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc);
+        _catalogGrpcMock
+            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingTourSnapshotDto(
+                TourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, takenAt));
+
+        BookingEntity? staged = null;
+        OutboxMessage? created = null;
+        _bookingRepoMock
+            .Setup(r => r.Stage(It.IsAny<BookingEntity>()))
+            .Callback<BookingEntity>(booking => staged = booking);
+        _outboxRepoMock
+            .Setup(r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)))
+            .Callback<OutboxMessage>(message => created = message);
+
+        await _handler.Handle(new CreateBookingCommand(new CreateBookingRequest(TourId, null)), CancellationToken.None);
+
+        staged.Should().NotBeNull();
+        staged!.TourTitleSnapshot.Should().Be("Анталья, 7 ночей");
+        staged.TourDurationDaysSnapshot.Should().Be(7);
+
+        created.Should().NotBeNull();
+        created!.Status.Should().Be(OutboxMessageStatus.Pending);
+        var body = BookingCreatedPayload.Read(created.Payload);
+        body.BookingId.Should().Be(staged.Id);
+        body.ClientId.Should().Be(ClientId);
+        body.TourId.Should().Be(TourId);
+        body.TourTitle.Should().Be("Анталья, 7 ночей");
+        body.DurationDays.Should().Be(7);
+        body.CreatedAt.Should().Be(staged.CreatedAt);
+
+        _outboxRepoMock.Verify(
+            r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Tk2_LaterCatalogChange_DoesNotRewriteStoredSnapshot()
+    {
+        var takenAt = new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc);
+        _catalogGrpcMock
+            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingTourSnapshotDto(
+                TourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, takenAt));
+
+        BookingEntity? staged = null;
+        OutboxMessage? created = null;
+        _bookingRepoMock
+            .Setup(r => r.Stage(It.IsAny<BookingEntity>()))
+            .Callback<BookingEntity>(booking => staged = booking);
+        _outboxRepoMock
+            .Setup(r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)))
+            .Callback<OutboxMessage>(message => created = message);
+
+        await _handler.Handle(new CreateBookingCommand(new CreateBookingRequest(TourId, null)), CancellationToken.None);
+
+        _catalogGrpcMock
+            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingTourSnapshotDto(
+                TourId, "Новое название", "Море", 100m, "USD", 10, takenAt));
+
+        staged!.TourTitleSnapshot.Should().Be("Анталья, 7 ночей");
+        staged.TourDurationDaysSnapshot.Should().Be(7);
+        BookingCreatedPayload.Read(created!.Payload).TourTitle.Should().Be("Анталья, 7 ночей");
+        _catalogGrpcMock.Verify(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

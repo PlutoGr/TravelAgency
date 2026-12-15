@@ -19,4 +19,10 @@ public interface IChatMessageRepository
     /// Номер выдаётся в той же транзакции. Повтор с тем же client_message_id того же автора возвращает уже сохранённое сообщение.
     /// </summary>
     Task<ChatMessage> AppendAsync(AppendChatMessage message, CancellationToken ct = default);
+
+    /// <summary>
+    /// Как <see cref="AppendAsync"/>, и сообщает, создана строка или возвращена уже сохранённая.
+    /// Повторный event_key не занимает новый seq.
+    /// </summary>
+    Task<AppendedChatMessage> AppendTrackedAsync(AppendChatMessage message, CancellationToken ct = default);
 }

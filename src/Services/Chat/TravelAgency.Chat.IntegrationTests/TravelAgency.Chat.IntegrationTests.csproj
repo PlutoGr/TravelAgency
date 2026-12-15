@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Booking\TravelAgency.Booking.Infrastructure\TravelAgency.Booking.Infrastructure.csproj" />
     <ProjectReference Include="..\TravelAgency.Chat.API\TravelAgency.Chat.API.csproj" />
     <ProjectReference Include="..\TravelAgency.Chat.Application\TravelAgency.Chat.Application.csproj" />
     <ProjectReference Include="..\TravelAgency.Chat.Infrastructure\TravelAgency.Chat.Infrastructure.csproj" />

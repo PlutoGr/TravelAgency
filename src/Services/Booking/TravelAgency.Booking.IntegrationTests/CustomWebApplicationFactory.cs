@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TravelAgency.Booking.Infrastructure.Outbox;
 using Microsoft.IdentityModel.Tokens;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
@@ -79,6 +81,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<BookingDbContext>());
 
             // Replace gRPC client adapters with mocks so no real gRPC calls are made
+            foreach (var hosted in services.Where(d => d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
+                services.Remove(hosted);
+
             services.RemoveAll<ICatalogGrpcClient>();
             services.AddSingleton<ICatalogGrpcClient>(_ => CatalogGrpcClientMock.Object);
             services.RemoveAll<IIdentityGrpcClient>();
