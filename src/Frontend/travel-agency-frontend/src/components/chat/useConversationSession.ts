@@ -87,6 +87,8 @@ export function useConversationSession(options: SessionOptions) {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const hasMoreBeforeRef = useRef(false);
+  const olderInFlight = useRef(0);
+  const historyToken = useRef(0);
   const locateGen = useRef(0);
   const cursors = useRef({ agency: options.agencyReadSeq, client: options.clientReadSeq });
   const boundaryFor = useRef<string | null>(null);
@@ -367,15 +369,21 @@ export function useConversationSession(options: SessionOptions) {
     const beforeSeq = minSeq(messagesRef.current);
     if (!current.conversationId || beforeSeq == null) return;
     current.onBeforeLoadOlder?.();
+    const token = ++historyToken.current;
+    olderInFlight.current += 1;
     setLoadingOlder(true);
     void getConversationMessages(current.conversationId, queryOf(current, { beforeSeq }))
       .then((page) => {
         remember(upsertAll(page.messages, messagesRef.current));
+        if (token !== historyToken.current) return;
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
       })
       .catch(() => {})
-      .finally(() => setLoadingOlder(false));
+      .finally(() => {
+        olderInFlight.current = Math.max(0, olderInFlight.current - 1);
+        if (olderInFlight.current === 0) setLoadingOlder(false);
+      });
   }, [remember]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
@@ -390,6 +398,8 @@ export function useConversationSession(options: SessionOptions) {
         const beforeSeq = minSeq(messagesRef.current);
         if (beforeSeq == null) break;
         optionsRef.current.onBeforeLoadOlder?.();
+        const token = ++historyToken.current;
+        olderInFlight.current += 1;
         setLoadingOlder(true);
         try {
           const page = await getConversationMessages(
@@ -398,8 +408,10 @@ export function useConversationSession(options: SessionOptions) {
           );
           if (locateGen.current !== gen) return undefined;
           remember(upsertAll(page.messages, messagesRef.current));
-          hasMoreBeforeRef.current = page.hasMoreBefore;
-          setHasMoreBefore(page.hasMoreBefore);
+          if (token === historyToken.current) {
+            hasMoreBeforeRef.current = page.hasMoreBefore;
+            setHasMoreBefore(page.hasMoreBefore);
+          }
           const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
           if (card) return card.id;
           const nextSeq = minSeq(messagesRef.current);
@@ -408,7 +420,8 @@ export function useConversationSession(options: SessionOptions) {
           if (locateGen.current !== gen) return undefined;
           return null;
         } finally {
-          if (locateGen.current === gen) setLoadingOlder(false);
+          olderInFlight.current = Math.max(0, olderInFlight.current - 1);
+          if (olderInFlight.current === 0) setLoadingOlder(false);
         }
       }
     }

@@ -74,11 +74,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState(false);
   const bookingJump = params.get('booking');
-  const [phoneOpen, setPhoneOpen] = useState(bookingJump != null);
-  const [trackedBooking, setTrackedBooking] = useState(bookingJump);
-  if (bookingJump !== trackedBooking) {
-    setTrackedBooking(bookingJump);
-    if (bookingJump) setPhoneOpen(true);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [openedForBooking, setOpenedForBooking] = useState<string | null>(null);
+  if (bookingJump && details && openedForBooking !== bookingJump) {
+    setOpenedForBooking(bookingJump);
+    setPhoneOpen(true);
   }
   const [listVersion, setListVersion] = useState(0);
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
@@ -176,6 +176,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       const urlTab = staffTab(next, role);
       if (next.get('chat') || urlTab !== tab) return prev;
       next.set('chat', id);
+      next.delete('booking');
       return next;
     }, { replace: true });
   }, [audience, items, loadedTab, loading, role, selectedId, setParams, tab, wide]);
@@ -196,6 +197,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('chat', id);
+      next.delete('booking');
       return next;
     });
     setPhoneOpen(true);
@@ -213,6 +215,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       const next = new URLSearchParams(prev);
       next.set('tab', nextTab);
       next.delete('chat');
+      next.delete('booking');
       return next;
     });
     setPhoneOpen(false);
@@ -380,6 +383,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                   setParams((prev) => {
                     const next = new URLSearchParams(prev);
                     next.delete('chat');
+                    next.delete('booking');
                     return next;
                   });
                   setPhoneOpen(false);

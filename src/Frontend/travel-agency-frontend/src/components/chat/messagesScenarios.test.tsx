@@ -2103,4 +2103,107 @@ describe('переход к заявке', () => {
     expect(screen.queryByRole('article')).not.toHaveAttribute('data-highlighted');
     expect(document.querySelector('[data-highlighted="true"]')).toBeNull();
   });
+
+  it('ошибка загрузки на телефоне с параметром заявки остаётся в списке', async () => {
+    setWide(false);
+    vi.mocked(getMyConversation).mockRejectedValue(new Error('сеть'));
+    render(
+      <MemoryRouter initialEntries={['/dashboard/messages?booking=booking-1']}>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Не удалось загрузить сообщения')).toBeInTheDocument();
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
+  it('другой чат не наследует параметр заявки', async () => {
+    signIn('manager');
+    vi.mocked(listConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-1',
+          clientId: 'client-1',
+          clientName: 'Первый Клиент',
+          lastMessageText: 'Первый',
+          lastMessageAt: '2026-04-03T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+        {
+          id: 'conv-2',
+          clientId: 'client-2',
+          clientName: 'Второй Клиент',
+          lastMessageText: 'Второй',
+          lastMessageAt: '2026-04-02T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(getConversation).mockImplementation(async (id) =>
+      details({ id, clientName: id === 'conv-1' ? 'Первый Клиент' : 'Второй Клиент' }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?chat=conv-1&booking=booking-1']}>
+        <BookingParam />
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: /Второй Клиент/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Второй Клиент/ }));
+    await waitFor(() => expect(screen.getByTestId('booking-param')).toHaveTextContent(''));
+  });
+
+  it('поздняя страница «Раньше» не возвращает флаг истории и не оставляет загрузку', async () => {
+    const pending: Array<(page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void> = [];
+    const readyId = 'booking-ready';
+    const farId = 'booking-far';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq == null) {
+        return {
+          messages: [threadMessage({ id: 'tail', seq: 20, text: 'Хвост ленты' })],
+          hasMoreBefore: true,
+          hasMoreAfter: false,
+        };
+      }
+      return new Promise((resolve) => pending.push(resolve));
+    });
+    renderPane({
+      details: details({
+        bookings: [
+          { id: farId, status: 'New', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' },
+          { id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' },
+        ],
+      }),
+    });
+    expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 апреля 2026/ }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /1 марта 2026/ }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => {
+      pending[1]({
+        messages: [createdCard(readyId, 5)],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
+    );
+    await act(async () => {
+      pending[0]({
+        messages: [threadMessage({ id: 'stale', seq: 15, text: 'Устаревшая страница' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Загрузка…' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Раньше' })).not.toBeInTheDocument();
+  });
 });
