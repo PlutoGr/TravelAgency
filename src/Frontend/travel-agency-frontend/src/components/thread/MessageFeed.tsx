@@ -202,13 +202,14 @@ export default function MessageFeed({
             )}
             {message.mark}
             {message.content ? (
-              <div data-highlighted={highlighted ? 'true' : undefined} className={`flex justify-center ${highlightClass}`}>
-                {message.content}
+              <div className="flex justify-center">
+                <div data-highlighted={highlighted ? 'true' : undefined} className={`w-full max-w-sm ${highlightClass}`}>
+                  {message.content}
+                </div>
               </div>
             ) : (
             <article
-              data-highlighted={highlighted ? 'true' : undefined}
-              className={`flex gap-2 ${highlightClass} ${message.own ? 'flex-row-reverse' : ''}`}
+              className={`flex gap-2 ${message.own ? 'flex-row-reverse' : ''}`}
             >
               <span className="mt-auto shrink-0">
                 {message.onAuthor ? (
@@ -243,7 +244,8 @@ export default function MessageFeed({
                   )
                 )}
                 <div
-                  className={`rounded-2xl px-3 py-2 ${
+                  data-highlighted={highlighted ? 'true' : undefined}
+                  className={`rounded-2xl px-3 py-2 ${highlightClass} ${
                     message.own
                       ? `bg-primary text-white ${glued ? '' : 'rounded-br-md'}`
                       : `bg-sand text-dark ${glued ? '' : 'rounded-bl-md'}`

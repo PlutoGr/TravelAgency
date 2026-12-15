@@ -327,7 +327,7 @@ describe('сценарии переписки', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-01T12:00:00Z' }],
       }),
     });
     expect(await screen.findByRole('button', { name: 'Перейти к заявке' })).toBeInTheDocument();
@@ -661,7 +661,7 @@ describe('сценарии переписки', () => {
             id: 'booking-1',
             status: 'in_progress',
             assignedManagerId: 'manager-1',
-            createdAt: '2026-04-01T00:00:00Z',
+            createdAt: '2026-04-01T12:00:00Z',
           },
         ],
       }),
@@ -1490,7 +1490,7 @@ describe('сценарии переписки', () => {
     });
     const fullDialog = renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
       }),
     });
     expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
@@ -1506,7 +1506,7 @@ describe('сценарии переписки', () => {
 
     vi.mocked(getMyConversation).mockResolvedValue(
       details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
       }),
     );
     const { unmount } = render(
@@ -1697,8 +1697,8 @@ describe('переход к заявке', () => {
     const withBookings = renderPane({
       details: details({
         bookings: [
-          { id: 'old', status: 'New', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' },
-          { id: 'new', status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' },
+          { id: 'old', status: 'New', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' },
+          { id: 'new', status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T12:00:00Z' },
         ],
       }),
     });
@@ -1725,7 +1725,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'Confirmed', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'Confirmed', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('После карточки')).toBeInTheDocument();
@@ -1783,7 +1783,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-02-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-02-01T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Хвост')).toBeInTheDocument();
@@ -1835,7 +1835,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'Closed', assignedManagerId: null, createdAt: '2026-01-15T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'Closed', assignedManagerId: null, createdAt: '2026-01-15T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Позже по заявке')).toBeInTheDocument();
@@ -1861,7 +1861,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: 'missing', status: 'Cancelled', assignedManagerId: null, createdAt: '2026-01-20T00:00:00Z' }],
+        bookings: [{ id: 'missing', status: 'Cancelled', assignedManagerId: null, createdAt: '2026-01-20T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Обычное сообщение')).toBeInTheDocument();
@@ -1905,7 +1905,7 @@ describe('переход к заявке', () => {
     renderPane({
       details: details({
         clientReadSeq: 0,
-        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Новые сообщения')).toBeInTheDocument();
@@ -1938,12 +1938,12 @@ describe('переход к заявке', () => {
     const bookingId = 'booking-link';
     vi.mocked(getMyConversation).mockResolvedValue(
       details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
       }),
     );
     vi.mocked(getClientConversation).mockResolvedValue(
       details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
       }),
     );
     vi.mocked(getConversationMessages).mockResolvedValue({
@@ -2019,7 +2019,7 @@ describe('переход к заявке', () => {
     const bookingId = 'booking-phone';
     vi.mocked(getMyConversation).mockResolvedValue(
       details({
-        bookings: [{ id: bookingId, status: 'ProposalSent', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'ProposalSent', assignedManagerId: null, createdAt: '2026-04-02T09:00:00Z' }],
       }),
     );
     vi.mocked(getConversationMessages).mockResolvedValue({
@@ -2064,7 +2064,7 @@ describe('переход к заявке', () => {
     );
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
       }),
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Перейти к заявке' }));
@@ -2096,7 +2096,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Позже заявки')).toBeInTheDocument();
@@ -2177,7 +2177,7 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+        bookings: [{ id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
