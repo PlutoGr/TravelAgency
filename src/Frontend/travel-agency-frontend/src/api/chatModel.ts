@@ -2,6 +2,20 @@ export type SenderRole = 'client' | 'manager' | 'admin' | 'system';
 
 export type Delivery = 'sending' | 'sent' | 'read' | 'failed';
 
+export type AttachmentKind = 'image' | 'file';
+
+/** Пустой ответ Media и неизвестное значение читаются как «Проверяется». */
+export type ScanStatus = 'pending' | 'clean' | 'blocked';
+
+export type ThreadAttachment = {
+  mediaId: string;
+  fileName: string;
+  sizeBytes: number;
+  contentType: string;
+  kind: AttachmentKind;
+  scanStatus: ScanStatus;
+};
+
 export type MessageEvent = {
   type: string;
   data: unknown;
@@ -19,6 +33,7 @@ export type ThreadMessage = {
   text: string;
   kind: string;
   createdAt: string;
+  attachments: ThreadAttachment[];
   delivery: Delivery;
   event?: MessageEvent | null;
 };
@@ -91,6 +106,42 @@ function idOf(value: unknown): string | null {
   return null;
 }
 
+export function mapScanStatus(value: unknown): ScanStatus {
+  const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (status === 'clean' || status === 'blocked' || status === 'pending') return status;
+  return 'pending';
+}
+
+export function mapAttachmentKind(value: unknown): AttachmentKind {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'image' ? 'image' : 'file';
+}
+
+export function mapAttachment(value: unknown): ThreadAttachment | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const mediaId = idOf(record.mediaId);
+  if (!mediaId) return null;
+  const size = record.sizeBytes;
+  return {
+    mediaId,
+    fileName: textOf(record.fileName),
+    sizeBytes: typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : 0,
+    contentType: textOf(record.contentType),
+    kind: mapAttachmentKind(record.kind),
+    scanStatus: mapScanStatus(record.scanStatus),
+  };
+}
+
+export function mapAttachments(value: unknown): ThreadAttachment[] {
+  if (!Array.isArray(value)) return [];
+  const items: ThreadAttachment[] = [];
+  for (const entry of value) {
+    const mapped = mapAttachment(entry);
+    if (mapped) items.push(mapped);
+  }
+  return items;
+}
+
 export function mapDtoToMessage(dto: Record<string, unknown> & {
   conversationId?: unknown;
   seq?: unknown;
@@ -102,6 +153,7 @@ export function mapDtoToMessage(dto: Record<string, unknown> & {
   text?: unknown;
   kind?: unknown;
   createdAt?: unknown;
+  attachments?: unknown;
   event?: unknown;
 }): ThreadMessage {
   return {
@@ -116,9 +168,41 @@ export function mapDtoToMessage(dto: Record<string, unknown> & {
     text: textOf(dto.text),
     kind: textOf(dto.kind) || 'Human',
     createdAt: textOf(dto.createdAt),
+    attachments: mapAttachments(dto.attachments),
     delivery: 'sent',
     event: mapEvent(dto.event),
   };
+}
+
+export function withScanStatuses(
+  list: ThreadMessage[],
+  updates: { id: string; scanStatus: ScanStatus }[],
+): ThreadMessage[] {
+  if (updates.length === 0 || list.length === 0) return list;
+  const nextStatus = new Map<string, ScanStatus>();
+  for (const update of updates) {
+    if (update.id) nextStatus.set(update.id, mapScanStatus(update.scanStatus));
+  }
+  if (nextStatus.size === 0) return list;
+  let changed = false;
+  const next = list.map((message) => {
+    if (message.attachments.length === 0) return message;
+    let touched = false;
+    const attachments = message.attachments.map((item) => {
+      const status = nextStatus.get(item.mediaId);
+      if (!status || status === item.scanStatus) return item;
+      touched = true;
+      return {
+        ...item,
+        scanStatus: status,
+        fileName: status === 'blocked' ? '' : item.fileName,
+      };
+    });
+    if (!touched) return message;
+    changed = true;
+    return { ...message, attachments };
+  });
+  return changed ? next : list;
 }
 
 function mapEvent(value: unknown): MessageEvent | null {

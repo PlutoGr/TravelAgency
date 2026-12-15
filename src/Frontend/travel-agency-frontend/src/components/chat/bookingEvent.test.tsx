@@ -69,6 +69,7 @@ function cardMessage(patch: Partial<ThreadMessage> = {}): ThreadMessage {
       },
     },
     ...patch,
+    attachments: patch.attachments ?? [],
   };
 }
 
@@ -84,6 +85,7 @@ function human(id: string, seq: number): ThreadMessage {
     senderRole: 'manager',
     text: id,
     kind: 'Human',
+    attachments: [],
     createdAt: '2026-03-02T08:00:00.000Z',
     delivery: 'sent',
   };

@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { coverMediaFileId, manageMediaFileUrl, mediaImageUrl, mediaSrcSet, resolveTourMedia } from './media';
+import {
+  CHAT_ATTACHMENT_MAX_BYTES,
+  coverMediaFileId,
+  formatByteSize,
+  guessAttachmentKind,
+  localAttachmentProblem,
+  manageMediaFileUrl,
+  mediaFeedPreviewUrl,
+  mediaImageUrl,
+  mediaOriginalUrl,
+  mediaSrcSet,
+  resolveTourMedia,
+  showsRasterPreview,
+} from './media';
 
 const FILE = '11111111-1111-1111-1111-111111111111';
 
@@ -30,6 +43,25 @@ describe('media urls', () => {
     const src = manageMediaFileUrl(FILE, 'w200');
     expect(src).toBe(`/api/v1/media/manage/files/${FILE}/w200`);
     expect(src).not.toContain('/media/files/');
+  });
+
+  it('builds chat attachment urls from the file id only', () => {
+    expect(mediaOriginalUrl(FILE)).toBe(`/api/v1/media/${FILE}`);
+    expect(mediaFeedPreviewUrl(FILE)).toBe(`/api/v1/media/${FILE}/preview`);
+    expect(mediaOriginalUrl(FILE)).not.toContain('minio');
+  });
+
+  it('rejects an empty file and a file over 25 MiB before upload', () => {
+    expect(localAttachmentProblem({ size: 0 })).toBe('Пустой файл.');
+    expect(localAttachmentProblem({ size: CHAT_ATTACHMENT_MAX_BYTES })).toBeNull();
+    expect(localAttachmentProblem({ size: CHAT_ATTACHMENT_MAX_BYTES + 1 })).toBe('Файл больше 25 МБ.');
+    expect(formatByteSize(CHAT_ATTACHMENT_MAX_BYTES)).toBe('25 МБ');
+    expect(formatByteSize(1536)).toBe('1,5 КБ');
+    expect(guessAttachmentKind('image/png')).toBe('image');
+    expect(guessAttachmentKind('image/svg+xml')).toBe('file');
+    expect(showsRasterPreview({ kind: 'image', contentType: 'image/svg+xml', scanStatus: 'clean' })).toBe(false);
+    expect(showsRasterPreview({ kind: 'image', contentType: 'image/jpeg', scanStatus: 'pending' })).toBe(false);
+    expect(showsRasterPreview({ kind: 'image', contentType: 'image/jpeg', scanStatus: 'clean' })).toBe(true);
   });
 
   it('reads the cover id and ignores a missing photo list', () => {

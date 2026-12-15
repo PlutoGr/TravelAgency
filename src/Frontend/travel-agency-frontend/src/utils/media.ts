@@ -31,6 +31,58 @@ export function mediaImageUrl(mediaFileId: string, size: MediaSize): string {
   return `/api/v1/media/files/${mediaFileId}/${size}`;
 }
 
+/** Оригинал вложения. Отдаётся как файл, адрес только по id. */
+export function mediaOriginalUrl(mediaId: string): string {
+  return `/api/v1/media/${mediaId}`;
+}
+
+/** Миниатюра ленты для проверенной картинки. Иначе сервер отвечает 404. */
+export function mediaFeedPreviewUrl(mediaId: string): string {
+  return `/api/v1/media/${mediaId}/preview`;
+}
+
+/** 25 МиБ включительно — предел вложения чата. */
+export const CHAT_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+
+/** Сколько файлов уходит одним сообщением. В API верхняя граница 100. */
+export const CHAT_ATTACHMENTS_PER_MESSAGE = 10;
+
+const RASTER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+export function localAttachmentProblem(file: { size: number }): string | null {
+  if (file.size <= 0) return 'Пустой файл.';
+  if (file.size > CHAT_ATTACHMENT_MAX_BYTES) return 'Файл больше 25 МБ.';
+  return null;
+}
+
+export function guessAttachmentKind(contentType: string): 'image' | 'file' {
+  const type = contentType.toLowerCase().split(';')[0]?.trim() ?? '';
+  return RASTER_TYPES.has(type) ? 'image' : 'file';
+}
+
+/** Картинкой в ленте бывает только проверенный растр. SVG и HTML — всегда строка файла. */
+export function showsRasterPreview(file: {
+  kind: string;
+  contentType: string;
+  scanStatus: string;
+}): boolean {
+  if (file.kind !== 'image' || file.scanStatus !== 'clean') return false;
+  const type = file.contentType.toLowerCase().split(';')[0]?.trim() ?? '';
+  if (type.includes('svg') || type.includes('html') || type.includes('xml')) return false;
+  if (type === '') return true;
+  return RASTER_TYPES.has(type);
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 Б';
+  if (bytes < 1024) return `${Math.round(bytes)} Б`;
+  const mega = bytes >= 1024 * 1024;
+  const value = bytes / (mega ? 1024 * 1024 : 1024);
+  const rounded = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+  return `${text} ${mega ? 'МБ' : 'КБ'}`;
+}
+
 /** Превью черновика. Публичный /media/files/{id} до публикации отвечает 404. */
 export function manageMediaFileUrl(mediaFileId: string, size: MediaSize): string {
   return `/api/v1/media/manage/files/${mediaFileId}/${size}`;

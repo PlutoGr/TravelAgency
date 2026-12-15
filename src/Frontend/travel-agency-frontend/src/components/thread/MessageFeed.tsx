@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
+import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
+
+export type { ThreadFileView };
 
 export type FeedMessage = {
   id: string;
@@ -15,6 +18,7 @@ export type FeedMessage = {
   onAuthor?: () => void;
   authorLabel?: string;
   mark?: ReactNode;
+  files?: ThreadFileView[];
   /** Готовое содержимое вместо пузыря. Лента не знает, что внутри. */
   content?: ReactNode;
 };
@@ -40,7 +44,19 @@ export type FeedHighlight = { id: string; token: number };
 
 export type MessageFeedHandle = {
   captureOlderAnchor: () => void;
+  visiblePendingIds: () => string[];
 };
+
+function intersects(outer: DOMRect, inner: DOMRect): boolean {
+  return (
+    inner.width > 0 &&
+    inner.height > 0 &&
+    inner.bottom > outer.top &&
+    inner.top < outer.bottom &&
+    inner.right > outer.left &&
+    inner.left < outer.right
+  );
+}
 
 type MessageFeedProps = {
   messages: FeedMessage[];
@@ -82,6 +98,7 @@ export default function MessageFeed({
   captureRef,
 }: MessageFeedProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const seenIds = useRef<string[]>([]);
   const olderHeight = useRef<number | null>(null);
@@ -94,6 +111,18 @@ export default function MessageFeed({
       captureOlderAnchor() {
         const element = scrollerRef.current;
         if (element) olderHeight.current = element.scrollHeight;
+      },
+      visiblePendingIds() {
+        const element = scrollerRef.current;
+        if (!element) return [];
+        const box = element.getBoundingClientRect();
+        const ids: string[] = [];
+        element.querySelectorAll<HTMLElement>('[data-pending-media]').forEach((node) => {
+          const id = node.dataset.pendingMedia;
+          if (!id || !intersects(box, node.getBoundingClientRect())) return;
+          if (!ids.includes(id)) ids.push(id);
+        });
+        return ids;
       },
     };
   }, [captureRef]);
@@ -149,15 +178,38 @@ export default function MessageFeed({
     reveal();
   }, [highlight, loadingOlder, messages]);
 
+  useEffect(() => {
+    const element = scrollerRef.current;
+    const content = contentRef.current;
+    if (!element || !content || typeof ResizeObserver === 'undefined') return;
+    const stick = () => {
+      if (!pinned.current) return;
+      const gap = element.scrollHeight - element.scrollTop - element.clientHeight;
+      if (gap <= 1) return;
+      element.scrollTop = element.scrollHeight;
+      pinned.current = nearBottom(element);
+    };
+    stick();
+    const frame = window.requestAnimationFrame(stick);
+    const observer = new ResizeObserver(stick);
+    observer.observe(content);
+    observer.observe(element);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
+
   return (
     <div
       ref={scrollerRef}
       data-testid="chat-message-list"
-      className="relative min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5"
+      className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-5"
       onScroll={(event) => {
         pinned.current = nearBottom(event.currentTarget);
       }}
     >
+      <div ref={contentRef} className="space-y-2">
       {hasMoreBefore && onLoadOlder && (
         <div className="flex justify-center">
           <button
@@ -225,7 +277,7 @@ export default function MessageFeed({
                   <Avatar name={message.authorName} src={message.avatarSrc} size="sm" />
                 )}
               </span>
-              <div className={`max-w-[85%] md:max-w-[72%] ${message.own ? 'flex flex-col items-end' : ''}`}>
+              <div className={`min-w-0 max-w-[85%] md:max-w-[72%] ${message.own ? 'flex flex-col items-end' : ''}`}>
                 {showAuthor && (
                   message.onAuthor && !message.own ? (
                     <button
@@ -245,13 +297,23 @@ export default function MessageFeed({
                 )}
                 <div
                   data-highlighted={highlighted ? 'true' : undefined}
-                  className={`rounded-2xl px-3 py-2 ${highlightClass} ${
+                  className={`min-w-0 max-w-full rounded-2xl px-3 py-2 ${highlightClass} ${
                     message.own
                       ? `bg-primary text-white ${glued ? '' : 'rounded-br-md'}`
                       : `bg-sand text-dark ${glued ? '' : 'rounded-bl-md'}`
                   }`}
                 >
-                  <MessageText text={message.text} own={message.own} />
+                  {message.text !== '' && <MessageText text={message.text} own={message.own} />}
+                  {message.files && message.files.length > 0 && (
+                    <MessageAttachments
+                      files={message.files}
+                      own={message.own}
+                      onLayout={() => {
+                        const element = scrollerRef.current;
+                        if (element && pinned.current) element.scrollTop = element.scrollHeight;
+                      }}
+                    />
+                  )}
                 </div>
                 {message.own && message.status && (
                   <p
@@ -284,6 +346,7 @@ export default function MessageFeed({
           {typingName} печатает…
         </p>
       )}
+      </div>
     </div>
   );
 }

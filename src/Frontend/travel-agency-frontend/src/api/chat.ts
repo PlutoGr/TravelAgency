@@ -31,10 +31,11 @@ export type {
   SenderRole,
 } from '@/api/chatModel';
 
-type SendBody = {
+export type SendBody = {
   clientMessageId: string;
   text: string;
   bookingId?: string | null;
+  attachmentIds?: string[];
 };
 
 export type ChatListener = {
@@ -376,11 +377,18 @@ export async function getConversationMessages(id: string, query: MessageQuery = 
   };
 }
 
-function sendPayload(body: SendBody): { clientMessageId: string; text: string; bookingId?: string } {
+function sendPayload(body: SendBody): {
+  clientMessageId: string;
+  text: string;
+  bookingId?: string;
+  attachmentIds?: string[];
+} {
+  const attachmentIds = body.attachmentIds?.filter((id) => id !== '');
   return {
     clientMessageId: body.clientMessageId,
     text: body.text,
     ...(body.bookingId ? { bookingId: body.bookingId } : {}),
+    ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
   };
 }
 

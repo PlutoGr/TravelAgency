@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
+import { getMediaFileStatuses } from '@/api/chatAttachment';
 import { getClientCard } from '@/api/clientCards';
 import { getManagerCard } from '@/api/managerCard';
 import {
@@ -17,6 +18,7 @@ import ClientShortCard from '@/components/booking/ClientShortCard';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import Composer from '@/components/thread/Composer';
 import MessageFeed, { type FeedHighlight, type FeedMessage, type MessageFeedHandle } from '@/components/thread/MessageFeed';
+import ThreadDropSurface from '@/components/thread/ThreadDropSurface';
 import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import { bookingEventContent } from './bookingEvent';
 import BookingJumpMenu from './BookingJumpMenu';
@@ -54,6 +56,23 @@ type PaneProps = {
 };
 
 const JUMP_MISSED = 'Начало этой заявки в переписке не найдено';
+const SCAN_POLL_MS = 3000;
+
+function useFinePointer(): boolean {
+  const [fine, setFine] = useState(() => {
+    if (typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  });
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const apply = () => setFine(query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
+  return fine;
+}
 
 function publicName(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
@@ -145,7 +164,41 @@ export default function ConversationPane({
   const [notice, setNotice] = useState<string | null>(null);
   const [queuedJump, setQueuedJump] = useState<string | null>(null);
   const request = useRef(0);
-  const { ready, loading, error, locateBooking } = session;
+  const { ready, loading, error, locateBooking, patchScan } = session;
+  const finePointer = useFinePointer();
+  const hasPending = session.messages.some((message) =>
+    (message.attachments ?? []).some((item) => item.scanStatus === 'pending'),
+  );
+
+  useEffect(() => {
+    if (!hasPending) return;
+    let stopped = false;
+    let inflight = false;
+    const tick = () => {
+      if (stopped || inflight || document.hidden) return;
+      const ids = feedRef.current?.visiblePendingIds() ?? [];
+      if (ids.length === 0) return;
+      inflight = true;
+      void getMediaFileStatuses(ids)
+        .then((updates) => {
+          if (!stopped) patchScan(updates);
+        })
+        .catch(() => {})
+        .finally(() => {
+          inflight = false;
+        });
+    };
+    const timer = window.setInterval(tick, SCAN_POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [hasPending, patchScan]);
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
   const status = presenceLine(session.presence, clock, timeZone);
   const managerName = publicName(details?.header.managerName);
@@ -181,6 +234,14 @@ export default function ConversationPane({
         onAuthor: open ? () => setCard({ kind: open, id: message.senderId }) : undefined,
         authorLabel: open === 'manager' ? `Карточка менеджера, ${authorName}` : open === 'client' ? `Карточка клиента, ${authorName}` : undefined,
         mark: showMark && booking ? <BookingMark booking={booking} viewerIsClient={viewerIsClient} timeZone={timeZone} /> : undefined,
+        files: (message.attachments ?? []).map((item) => ({
+          id: item.mediaId,
+          name: item.fileName,
+          sizeBytes: item.sizeBytes,
+          contentType: item.contentType,
+          kind: item.kind,
+          scanStatus: item.scanStatus,
+        })),
         content: bookingEventContent(message, viewerIsClient, timeZone),
       };
     });
@@ -239,7 +300,7 @@ export default function ConversationPane({
   }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, queuedJump, ready]);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <ThreadDropSurface enabled={finePointer} onFiles={session.addFiles}>
       <header className="relative flex shrink-0 items-center gap-2 border-b border-sand px-3 py-3 md:px-4">
         {showBack && onBack && (
           <button
@@ -321,6 +382,19 @@ export default function ConversationPane({
         onChange={session.changeDraft}
         onSubmit={session.sendDraft}
         autoFocus={!showBack}
+        notice={session.fileNotice}
+        attachments={session.files.map((item) => ({
+          key: item.key,
+          name: item.name,
+          sizeBytes: item.sizeBytes,
+          phase: item.phase,
+          progress: item.progress,
+          error: item.error,
+          canRetry: item.canRetry,
+        }))}
+        onPickFiles={session.addFiles}
+        onRemoveAttachment={session.removeFile}
+        onRetryAttachment={session.retryFile}
       />
       {card?.kind === 'manager' && (
         <ManagerShortCard userId={card.id} onClose={() => setCard(null)} loadCard={getManagerCard} />
@@ -328,7 +402,7 @@ export default function ConversationPane({
       {card?.kind === 'client' && (
         <ClientShortCard clientId={card.id} onClose={() => setCard(null)} loadCard={getClientCard} />
       )}
-    </div>
+    </ThreadDropSurface>
   );
 }
 
