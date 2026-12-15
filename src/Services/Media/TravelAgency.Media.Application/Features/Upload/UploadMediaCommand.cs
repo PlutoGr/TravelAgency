@@ -7,7 +7,8 @@ public sealed record UploadMediaCommand(
     string FileName,
     string ContentType,
     long SizeBytes,
-    string? Purpose = null
+    string? Purpose = null,
+    Guid? ChatClientId = null
 ) : IRequest<UploadMediaResponse>;
 
 public sealed record UploadMediaResponse(

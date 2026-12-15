@@ -116,7 +116,9 @@ public class UploadImageDimensionTests
             new ImageProcessingService(),
             _repository,
             _currentUser,
-            Options.Create(settings));
+            Options.Create(settings),
+            TimeProvider.System,
+            Substitute.For<IUserAccountLookup>());
     }
 
     private static async Task<MemoryStream> CreatePngAsync(int width, int height)

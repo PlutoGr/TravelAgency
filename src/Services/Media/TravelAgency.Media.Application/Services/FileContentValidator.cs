@@ -57,4 +57,30 @@ public static class FileContentValidator
         }
         return true;
     }
+
+    /// <summary>
+    /// JPEG, PNG, WebP или GIF по первым байтам. Иначе null. Позиция потока возвращается.
+    /// </summary>
+    public static async Task<string?> DetectSafeImageContentTypeAsync(Stream stream, CancellationToken ct = default)
+    {
+        if (!stream.CanSeek)
+            return null;
+
+        var buffer = new byte[MaxBytesToRead];
+        var read = await stream.ReadAsync(buffer.AsMemory(0, MaxBytesToRead), ct);
+        stream.Position = 0;
+        if (read == 0)
+            return null;
+
+        if (MatchesSignature(buffer, read, JpegSignature))
+            return "image/jpeg";
+        if (MatchesSignature(buffer, read, PngSignature))
+            return "image/png";
+        if (MatchesSignature(buffer, read, Gif87aSignature) || MatchesSignature(buffer, read, Gif89aSignature))
+            return "image/gif";
+        if (MatchesSignature(buffer, read, WebpRiff) && read >= 12 && MatchesSignature(buffer, read, WebpWebp, 8))
+            return "image/webp";
+
+        return null;
+    }
 }

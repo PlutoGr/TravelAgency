@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Sqlite;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using TravelAgency.Media.Domain.Entities;
 
 namespace TravelAgency.Media.Infrastructure.Persistence;
@@ -28,6 +28,21 @@ public sealed class MediaDbContext : DbContext
                 tb.Property(t => t.SizeCode).HasMaxLength(16);
                 tb.ToTable("MediaFileThumbnails");
             });
+
+            // SQLite не сравнивает DateTimeOffset. В тестах время хранится как число тактов.
+            var offset = new ValueConverter<DateTimeOffset, long>(
+                value => value.UtcTicks,
+                ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+            var optionalOffset = new ValueConverter<DateTimeOffset?, long?>(
+                value => value == null ? null : value.Value.UtcTicks,
+                ticks => ticks == null ? null : new DateTimeOffset(ticks.Value, TimeSpan.Zero));
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(type => type.GetProperties()))
+            {
+                if (property.ClrType == typeof(DateTimeOffset))
+                    property.SetValueConverter(offset);
+                else if (property.ClrType == typeof(DateTimeOffset?))
+                    property.SetValueConverter(optionalOffset);
+            }
         }
     }
 }

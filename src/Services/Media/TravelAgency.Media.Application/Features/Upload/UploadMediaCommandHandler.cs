@@ -19,11 +19,16 @@ public sealed class UploadMediaCommandHandler(
     IImageProcessingService imageProcessor,
     IMediaFileRepository repository,
     ICurrentUserService currentUser,
-    IOptions<UploadSettings> uploadOptions
+    IOptions<UploadSettings> uploadOptions,
+    TimeProvider time,
+    IUserAccountLookup accounts
 ) : IRequestHandler<UploadMediaCommand, UploadMediaResponse>
 {
     public async Task<UploadMediaResponse> Handle(UploadMediaCommand request, CancellationToken ct)
     {
+        if (MediaPurposes.IsChatAttachment(request.Purpose))
+            return await UploadChatAttachmentAsync(request, ct);
+
         var isTourImage = MediaPurposes.IsTourImage(request.Purpose);
         var isAvatar = MediaPurposes.IsAvatar(request.Purpose);
         var isTripPhoto = MediaPurposes.IsTripPhoto(request.Purpose);
@@ -78,6 +83,133 @@ public sealed class UploadMediaCommandHandler(
         await repository.SaveChangesAsync(ct);
 
         return ToResponse(mediaFile, isTourImage ? false : null);
+    }
+
+    private async Task<UploadMediaResponse> UploadChatAttachmentAsync(UploadMediaCommand request, CancellationToken ct)
+    {
+        EnsureAuthenticated();
+        var chatClientId = await ResolveChatClientAsync(request.ChatClientId, ct);
+        var now = time.GetUtcNow();
+        var limit = uploadOptions.Value.ChatAttachmentUploadsPerHour;
+        if (limit >= 0)
+        {
+            var uploaded = await repository.CountUploadsSinceAsync(
+                currentUser.UserId.ToString(),
+                MediaPurposes.ChatAttachment,
+                now.AddHours(-1),
+                ct);
+            if (uploaded >= limit)
+                throw new UploadRateLimitException("Chat attachment upload limit exceeded.");
+        }
+
+        var fileId = Guid.NewGuid();
+        var sanitizedFileName = FileNameSanitizer.Sanitize(request.FileName);
+        var storageKey = $"quarantine/{currentUser.UserId:N}/{fileId}/{sanitizedFileName}";
+        var (contentType, width, height) = await ClassifyChatFileAsync(request, ct);
+
+        if (request.FileContent.CanSeek)
+            request.FileContent.Position = 0;
+
+        await storage.UploadAsync(request.FileContent, storageKey, contentType, ct);
+
+        var mediaFile = MediaFile.Create(
+            request.FileName,
+            contentType,
+            request.SizeBytes,
+            storageKey,
+            currentUser.UserId.ToString(),
+            MediaPurposes.ChatAttachment,
+            width,
+            height,
+            fileId,
+            now,
+            chatClientId,
+            ScanStatuses.Pending);
+
+        await repository.AddAsync(mediaFile, ct);
+        await repository.SaveChangesAsync(ct);
+        return ToResponse(mediaFile, false);
+    }
+
+    private async Task<Guid> ResolveChatClientAsync(Guid? requestedClientId, CancellationToken ct)
+    {
+        var role = currentUser.Role;
+        var isClient = string.Equals(role, AppRoles.Client, StringComparison.Ordinal);
+        var isStaff = string.Equals(role, AppRoles.Manager, StringComparison.Ordinal)
+            || string.Equals(role, AppRoles.Admin, StringComparison.Ordinal);
+
+        if (isClient)
+        {
+            if (requestedClientId is null || requestedClientId == Guid.Empty || requestedClientId == currentUser.UserId)
+                return currentUser.UserId;
+
+            throw new MediaAccessDeniedException("A client can upload a chat attachment only for themselves.");
+        }
+
+        if (!isStaff)
+            throw new MediaAccessDeniedException("Chat attachment upload is not allowed.");
+
+        if (requestedClientId is null || requestedClientId == Guid.Empty)
+        {
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["clientId"] = ["Chat client is required."]
+            });
+        }
+
+        UserAccount? account;
+        try
+        {
+            account = await accounts.FindAsync(requestedClientId.Value, ct);
+        }
+        catch (UserDirectoryUnavailableException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            throw new UserDirectoryUnavailableException("Identity is unavailable.");
+        }
+
+        if (account is null || !string.Equals(account.Role, AppRoles.Client, StringComparison.Ordinal))
+        {
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["clientId"] = ["Chat client was not found."]
+            });
+        }
+
+        return account.Id;
+    }
+
+    private async Task<(string ContentType, int? Width, int? Height)> ClassifyChatFileAsync(
+        UploadMediaCommand request,
+        CancellationToken ct)
+    {
+        var declared = string.IsNullOrWhiteSpace(request.ContentType)
+            ? AttachmentContentDisposition.OctetStream
+            : request.ContentType;
+
+        var sniffed = await FileContentValidator.DetectSafeImageContentTypeAsync(request.FileContent, ct);
+        if (sniffed is null)
+            return (declared, null, null);
+
+        try
+        {
+            var dimensions = await imageProcessor.GetDimensionsAsync(request.FileContent, ct);
+            if (dimensions.Width <= 0 || dimensions.Height <= 0)
+                return (declared, null, null);
+
+            return (sniffed, dimensions.Width, dimensions.Height);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return (declared, null, null);
+        }
     }
 
     private async Task<UploadMediaResponse> UploadAvatarAsync(

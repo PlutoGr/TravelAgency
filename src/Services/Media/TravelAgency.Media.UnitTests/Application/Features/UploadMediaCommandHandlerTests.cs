@@ -39,7 +39,9 @@ public class UploadMediaCommandHandlerTests
             _imageProcessor,
             _repository,
             _currentUser,
-            Options.Create(_uploadSettings));
+            Options.Create(_uploadSettings),
+            TimeProvider.System,
+            Substitute.For<IUserAccountLookup>());
     }
 
     [Fact]

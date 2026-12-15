@@ -20,23 +20,37 @@ public sealed class UploadMediaCommandValidator : AbstractValidator<UploadMediaC
             .WithMessage("File stream must be seekable for validation.");
 
         RuleFor(x => x.ContentType)
-            .NotEmpty()
+            .NotEmpty();
+
+        RuleFor(x => x.ContentType)
             .Must(ct => s.AllowedMimeTypes.Contains(ct))
-            .WithMessage($"Content type must be one of: {string.Join(", ", s.AllowedMimeTypes)}.");
+            .WithMessage($"Content type must be one of: {string.Join(", ", s.AllowedMimeTypes)}.")
+            .When(x => !MediaPurposes.IsChatAttachment(x.Purpose));
 
         RuleFor(x => x.SizeBytes)
             .GreaterThan(0).WithMessage("File must not be empty.")
             .LessThanOrEqualTo(s.MaxFileSizeBytes)
             .WithMessage($"File size must not exceed {s.MaxFileSizeBytes / (1024 * 1024)} MB.")
-            .When(x => !MediaPurposes.IsAvatar(x.Purpose) && !MediaPurposes.IsTripPhoto(x.Purpose));
+            .When(x => !MediaPurposes.IsAvatar(x.Purpose)
+                && !MediaPurposes.IsTripPhoto(x.Purpose)
+                && !MediaPurposes.IsChatAttachment(x.Purpose));
 
         RuleFor(x => x.Purpose)
             .Must(purpose =>
                 string.IsNullOrWhiteSpace(purpose)
                 || MediaPurposes.IsTourImage(purpose)
                 || MediaPurposes.IsAvatar(purpose)
-                || MediaPurposes.IsTripPhoto(purpose))
-            .WithMessage("Purpose must be 'tour-image', 'avatar' or 'trip-photo' when provided.");
+                || MediaPurposes.IsTripPhoto(purpose)
+                || MediaPurposes.IsChatAttachment(purpose))
+            .WithMessage("Purpose must be 'tour-image', 'avatar', 'trip-photo' or 'chat-attachment' when provided.");
+
+        When(x => MediaPurposes.IsChatAttachment(x.Purpose), () =>
+        {
+            RuleFor(x => x.SizeBytes)
+                .GreaterThan(0).WithMessage("File must not be empty.")
+                .LessThanOrEqualTo(MediaPurposes.ChatAttachmentMaxFileSizeBytes)
+                .WithMessage("File size must not exceed 25 MB.");
+        });
 
         When(x => MediaPurposes.IsTourImage(x.Purpose), () =>
         {
@@ -71,6 +85,7 @@ public sealed class UploadMediaCommandValidator : AbstractValidator<UploadMediaC
 
         RuleFor(x => x)
             .MustAsync(ValidateContentMatchesDeclaredType)
+            .When(x => !MediaPurposes.IsChatAttachment(x.Purpose))
             .WithMessage("File content does not match declared content type.");
     }
 

@@ -84,6 +84,39 @@ public sealed class MediaGrpcKestrelTests : IClassFixture<MediaGrpcKestrelFixtur
     }
 
     [Fact]
+    public async Task Tk23_GetMediaFiles_ReturnsScanStatusAndChatClient_WithoutChangingOldFields()
+    {
+        var ownerId = Guid.NewGuid();
+        var chatClientId = Guid.NewGuid();
+        var file = await _fixture.SeedChatAttachmentAsync(ownerId, chatClientId);
+        var tour = await _fixture.SeedTourImageAsync(ownerId.ToString());
+        var (client, _) = CreateClient();
+
+        var response = await client.GetMediaFilesAsync(
+            new GetMediaFilesRequest { Ids = { file.Id.ToString(), tour.Id.ToString() } },
+            AuthHeaders());
+
+        response.Files.Should().HaveCount(2);
+        var attachment = response.Files.Single(item => item.Id == file.Id.ToString());
+        attachment.Purpose.Should().Be(MediaPurposes.ChatAttachment);
+        attachment.ScanStatus.Should().Be(ScanStatuses.Pending);
+        attachment.ChatClientId.Should().Be(chatClientId.ToString());
+        attachment.OwnerId.Should().Be(ownerId.ToString());
+        attachment.ContentType.Should().Be("application/pdf");
+        attachment.OriginalFileName.Should().Be("отчёт.pdf");
+        attachment.SizeBytes.Should().Be(4096);
+        attachment.IsPublic.Should().BeFalse();
+
+        var image = response.Files.Single(item => item.Id == tour.Id.ToString());
+        image.Purpose.Should().Be(MediaPurposes.TourImage);
+        image.ScanStatus.Should().BeEmpty();
+        image.ChatClientId.Should().BeEmpty();
+        image.Width.Should().Be(2400);
+        image.Height.Should().Be(1350);
+        image.AvailableSizes.Should().Equal(TourImageSizes.W200, TourImageSizes.W800, TourImageSizes.W1600);
+    }
+
+    [Fact]
     public async Task Grpc_OnRestPort_IsRefused()
     {
         new Uri(_fixture.Address).Host.Should().Be(new Uri(_fixture.GrpcAddress).Host);

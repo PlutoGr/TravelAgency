@@ -459,6 +459,21 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
+    public async Task Media_FileStatus_AuthenticatedGet_DoesNotUsePublicCatchAll()
+    {
+        var guest = CreateClient(withAuth: false);
+        var client = CreateClient(withAuth: true);
+
+        var anonymous = await guest.GetAsync("/api/v1/media/files/status?ids=11111111-1111-1111-1111-111111111111");
+        var response = await client.GetAsync("/api/v1/media/files/status?ids=11111111-1111-1111-1111-111111111111");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("media-files-status-route", (await ReadEchoAsync(response)).RouteId);
+        Assert.Equal("/media/files/status", await GetEchoedPathAsync(response));
+    }
+
+    [Fact]
     public async Task Media_PublicFile_Post_DoesNotUseAnonymousRoute()
     {
         var client = CreateClientForRole(AppRoles.Manager);

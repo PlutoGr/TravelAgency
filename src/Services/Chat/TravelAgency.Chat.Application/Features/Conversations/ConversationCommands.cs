@@ -80,7 +80,8 @@ public sealed record SendConversationMessageCommand(
     Guid? ClientId,
     string? ClientMessageId,
     string? Text,
-    Guid? BookingId) : IRequest<ConversationMessageDto>;
+    Guid? BookingId,
+    IReadOnlyList<Guid>? AttachmentIds = null) : IRequest<ConversationMessageDto>;
 
 public sealed class SendConversationMessageCommandValidator : AbstractValidator<SendConversationMessageCommand>
 {
@@ -101,6 +102,10 @@ public sealed class SendConversationMessageCommandValidator : AbstractValidator<
         RuleFor(command => command.BookingId)
             .NotEqual(Guid.Empty)
             .When(command => command.BookingId is not null);
+
+        RuleFor(command => command.AttachmentIds)
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+            .WithMessage("Идентификатор вложения пустой.");
     }
 }
 

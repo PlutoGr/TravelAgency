@@ -60,4 +60,56 @@ public sealed class MediaFileRepository : IMediaFileRepository
 
     public async Task SaveChangesAsync(CancellationToken ct = default) =>
         await _db.SaveChangesAsync(ct);
+
+    public Task<int> CountUploadsSinceAsync(
+        string ownerId,
+        string purpose,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default) =>
+        _db.MediaFiles.CountAsync(
+            file => file.OwnerId == ownerId
+                && file.Purpose == purpose
+                && file.UploadedAt > uploadedAfter,
+            ct);
+
+    public async Task<IReadOnlyList<Guid>> ListDueScanIdsAsync(
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        int limit,
+        CancellationToken ct = default)
+    {
+        var threshold = now - retryDelay;
+        return await _db.MediaFiles
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active
+                && (file.LastScanAttemptAt ?? DateTimeOffset.MinValue) <= threshold)
+            .OrderBy(file => file.UploadedAt)
+            .ThenBy(file => file.Id)
+            .Take(limit)
+            .Select(file => file.Id)
+            .ToListAsync(ct);
+    }
+
+    public async Task<bool> TryClaimScanAsync(
+        Guid id,
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        CancellationToken ct = default)
+    {
+        var threshold = now - retryDelay;
+        var claimed = await _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active
+                && (file.LastScanAttemptAt ?? DateTimeOffset.MinValue) <= threshold)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(file => file.ScanAttemptCount, file => file.ScanAttemptCount + 1)
+                    .SetProperty(file => file.LastScanAttemptAt, now),
+                ct);
+
+        return claimed == 1;
+    }
 }

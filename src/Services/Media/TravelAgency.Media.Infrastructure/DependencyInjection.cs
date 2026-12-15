@@ -16,6 +16,9 @@ using TravelAgency.Media.Infrastructure.Repositories;
 using TravelAgency.Media.Infrastructure.Seeding;
 using TravelAgency.Media.Infrastructure.Services;
 using TravelAgency.Media.Infrastructure.Storage;
+using TravelAgency.Media.Infrastructure.Scanning;
+using TravelAgency.Media.Infrastructure.GrpcClients;
+using TravelAgency.Contracts.Grpc.Identity;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Media.Infrastructure;
@@ -30,7 +33,10 @@ public static class DependencyInjection
         services.AddSharedMediatRBehaviors();
 
         services.Configure<StorageSettings>(configuration.GetSection("Storage"));
+        services.Configure<ClamAvSettings>(configuration.GetSection("ClamAv"));
+        services.Configure<QuarantineScanSettings>(configuration.GetSection("QuarantineScan"));
         services.AddUploadSettings(configuration);
+        services.AddSingleton(TimeProvider.System);
 
         var connectionString = configuration.GetConnectionString("MediaDb");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -64,12 +70,21 @@ public static class DependencyInjection
 
         services.AddScoped<IStorageService, S3StorageService>();
         services.AddScoped<IImageProcessingService, ImageProcessingService>();
+        services.AddSingleton<IAntivirusScanner, ClamAvScanner>();
+        services.AddScoped<IQuarantineScanner, QuarantineScanner>();
         services.AddSingleton<S3HealthCheck>();
         services.AddHostedService<BucketInitializer>();
         services.AddHostedService<MediaDataSeeder>();
+        services.AddHostedService<QuarantineScanWorker>();
 
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
+        services.AddGrpcAuthCallOptionsFactory();
+
+        var identityGrpcAddress = configuration["GrpcClients:IdentityServiceUrl"]
+            ?? "http://identity-service:8081";
+        services.AddGrpcClient<IdentityGrpc.IdentityGrpcClient>(options => options.Address = new Uri(identityGrpcAddress));
+        services.AddScoped<IUserAccountLookup, IdentityUserAccountLookup>();
 
         return services;
     }

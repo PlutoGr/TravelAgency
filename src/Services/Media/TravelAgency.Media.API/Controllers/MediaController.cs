@@ -1,7 +1,9 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using TravelAgency.Media.Application.Features.Delete;
+using TravelAgency.Media.Application.Features.Files;
 using TravelAgency.Media.Application.Features.Get;
 using TravelAgency.Media.Application.Features.Presign;
 using TravelAgency.Media.Application.Features.Upload;
@@ -29,7 +31,11 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(UploadMediaResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Upload(IFormFile file, [FromQuery] string? purpose, CancellationToken ct)
+    public async Task<IActionResult> Upload(
+        IFormFile file,
+        [FromQuery] string? purpose,
+        [FromQuery] Guid? clientId,
+        CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
         var command = new UploadMediaCommand(
@@ -37,7 +43,8 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
             file.FileName,
             file.ContentType,
             file.Length,
-            purpose);
+            purpose,
+            clientId);
 
         var result = await mediator.Send(command, ct);
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
@@ -63,11 +70,42 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
             : new[] { currentUser.Role };
 
         var result = await mediator.Send(new GetMediaQuery(id, currentUser.UserId, roles), ct);
+        Response.OnCompleted(async () => await result.Content.DisposeAsync());
+
+        if (result.ContentDisposition is not null)
+        {
+            Response.Headers.ContentDisposition = result.ContentDisposition;
+            Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
+            Response.Headers[HeaderNames.ContentSecurityPolicy] = "sandbox";
+            Response.Headers.CacheControl = MediaCacheControl.PrivateNoStore;
+            return File(result.Content, result.ContentType);
+        }
+
         if (!result.IsPublicTourImage)
             Response.Headers.CacheControl = MediaCacheControl.PrivateNoStore;
 
-        Response.OnCompleted(async () => await result.Content.DisposeAsync());
         return File(result.Content, result.ContentType, result.FileName);
+    }
+
+    /// <summary>
+    /// Миниатюра вложения чата для ленты. Только пересобранная копия проверенной картинки.
+    /// </summary>
+    [HttpGet("{id:guid}/preview")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Preview(Guid id, CancellationToken ct)
+    {
+        var roles = string.IsNullOrEmpty(currentUser.Role)
+            ? Array.Empty<string>()
+            : new[] { currentUser.Role };
+
+        var result = await mediator.Send(new GetChatAttachmentPreviewQuery(id, currentUser.UserId, roles), ct);
+        Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
+        Response.Headers[HeaderNames.ContentSecurityPolicy] = "sandbox";
+        Response.Headers.CacheControl = MediaCacheControl.PrivateNoStore;
+        Response.OnCompleted(async () => await result.Content.DisposeAsync());
+        return File(result.Content, result.ContentType);
     }
 
     /// <summary>

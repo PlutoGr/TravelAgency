@@ -64,7 +64,8 @@ public sealed class MediaGrpcKestrelFixture : IAsyncLifetime
             ["Storage:SecretKey"] = "test",
             ["Storage:BucketName"] = "test-media",
             ["Storage:ForcePathStyle"] = "true",
-            ["ASPNETCORE_RUN_MIGRATIONS"] = "false"
+            ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
+            ["QuarantineScan:Enabled"] = "false"
         });
 
         Program.ConfigureServices(builder.Services, builder.Configuration);
@@ -112,6 +113,24 @@ public sealed class MediaGrpcKestrelFixture : IAsyncLifetime
         file.AddThumbnail("owner/cover.jpg-preview-w200", 200, 113, TourImageSizes.W200);
         file.AddThumbnail("owner/cover.jpg-preview-w800", 800, 450, TourImageSizes.W800);
         file.AddThumbnail("owner/cover.jpg-preview-w1600", 1600, 900, TourImageSizes.W1600);
+        await repo.AddAsync(file);
+        await repo.SaveChangesAsync();
+        return file;
+    }
+
+    public async Task<MediaFile> SeedChatAttachmentAsync(Guid ownerId, Guid chatClientId)
+    {
+        await using var scope = _app!.Services.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
+        var file = MediaFile.Create(
+            "отчёт.pdf",
+            "application/pdf",
+            4096,
+            "quarantine/owner/отчёт.pdf",
+            ownerId.ToString(),
+            MediaPurposes.ChatAttachment,
+            chatClientId: chatClientId,
+            scanStatus: ScanStatuses.Pending);
         await repo.AddAsync(file);
         await repo.SaveChangesAsync();
         return file;

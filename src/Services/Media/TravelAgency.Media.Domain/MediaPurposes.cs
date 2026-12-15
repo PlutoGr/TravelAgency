@@ -12,8 +12,20 @@ public static class MediaPurposes
     public const string Avatar = "avatar";
     public const string TripPhoto = "trip-photo";
 
+    /// <summary>Вложение чата. Любой тип, до выдачи лежит в карантине.</summary>
+    public const string ChatAttachment = "chat-attachment";
+
+    /// <summary>Ровно 25 МиБ. Больше этого загрузка вложения не принимает.</summary>
+    public const long ChatAttachmentMaxFileSizeBytes = 25L * 1024 * 1024;
+
+    /// <summary>Код пересобранной миниатюры ленты.</summary>
+    public const string ChatPreviewSize = "feed";
+
     public static bool IsTourImage(string? purpose) =>
         string.Equals(purpose, TourImage, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsChatAttachment(string? purpose) =>
+        string.Equals(purpose, ChatAttachment, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsAvatar(string? purpose) =>
         string.Equals(purpose, Avatar, StringComparison.OrdinalIgnoreCase);

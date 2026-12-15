@@ -15,6 +15,7 @@ using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Domain.Interfaces;
 using TravelAgency.Media.Infrastructure.Persistence;
 using TravelAgency.Media.Infrastructure.Repositories;
+using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Media.IntegrationTests;
 
@@ -24,6 +25,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public IStorageService StorageService { get; } = Substitute.For<IStorageService>();
     public IImageProcessingService ImageProcessingService { get; } = Substitute.For<IImageProcessingService>();
+    public IAntivirusScanner Antivirus { get; } = Substitute.For<IAntivirusScanner>();
+    public IUserAccountLookup Accounts { get; } = Substitute.For<IUserAccountLookup>();
+    public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero));
 
     public CustomWebApplicationFactory()
     {
@@ -68,6 +72,14 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         ImageProcessingService
             .ResizeAsync(Arg.Any<Stream>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult<Stream>(new MemoryStream("resized"u8.ToArray())));
+
+        Antivirus
+            .ScanAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(new AntivirusScanResult(AntivirusVerdict.Clean, null));
+
+        Accounts
+            .FindAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => new UserAccount(call.Arg<Guid>(), AppRoles.Client));
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -99,6 +111,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Storage:BucketName"] = "test",
                 ["Storage:PresignTtlMinutes"] = "60",
                 ["Upload:MaxFileSizeBytes"] = "10485760",
+                ["Upload:ChatAttachmentUploadsPerHour"] = "30",
+                ["QuarantineScan:Enabled"] = "false",
+                ["QuarantineScan:RetryDelay"] = "00:01:00",
                 ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
             });
         });
@@ -134,6 +149,15 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddScoped<MediaDbContext>(_ => new MediaDbContext(sqliteOptions));
             services.AddScoped<DbContextOptions<MediaDbContext>>(_ => sqliteOptions);
             services.AddScoped<IMediaFileRepository, MediaFileRepository>();
+
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
+
+            services.RemoveAll<IAntivirusScanner>();
+            services.AddSingleton(Antivirus);
+
+            services.RemoveAll<IUserAccountLookup>();
+            services.AddSingleton(Accounts);
 
             // Override JWT validation so test-issued tokens are accepted
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -194,4 +218,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         await base.DisposeAsync();
         await _connection.DisposeAsync();
     }
+}
+
+public sealed class MutableClock(DateTimeOffset utcNow) : TimeProvider
+{
+    public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+    public override DateTimeOffset GetUtcNow() => UtcNow;
 }

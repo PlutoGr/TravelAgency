@@ -20,4 +20,29 @@ public interface IMediaFileRepository
 
     Task AddAsync(MediaFile file, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Число файлов назначения, загруженных этим владельцем строго позже <paramref name="uploadedAfter"/>.
+    /// </summary>
+    Task<int> CountUploadsSinceAsync(
+        string ownerId,
+        string purpose,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default);
+
+    /// <summary>Идентификаторы вложений, которым пора на проверку. Порядок — по времени загрузки.</summary>
+    Task<IReadOnlyList<Guid>> ListDueScanIdsAsync(
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Забирает файл в проверку один раз. Второй параллельный вызов получает false.
+    /// </summary>
+    Task<bool> TryClaimScanAsync(
+        Guid id,
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        CancellationToken ct = default);
 }
