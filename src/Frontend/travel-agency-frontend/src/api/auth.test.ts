@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from './auth';
+import { resetAuthCookieSerialForTests, SignInCookieError } from './auth';
 
 const { mockApiClient } = vi.hoisted(() => ({
   mockApiClient: {
@@ -23,6 +24,7 @@ vi.mock('./client', () => ({
 describe('auth API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAuthCookieSerialForTests();
     mockApiClient.defaults.headers.common = {};
   });
 
@@ -65,6 +67,51 @@ describe('auth API', () => {
       await expect(
         auth.login({ email: 'bad@b.com', password: 'wrong' }),
       ).rejects.toThrow('Invalid credentials');
+    });
+
+    it('сообщает, что кука уже записана, если профиль после входа не прочитался', async () => {
+      const cause = Object.assign(new Error('недоступен'), { response: { status: 503 } });
+      mockApiClient.post.mockResolvedValue({ data: { success: true } });
+      mockApiClient.get.mockRejectedValue(cause);
+
+      const error = await auth.login({ email: 'a@b.com', password: 'secret' }).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+      expect(error).toBeInstanceOf(SignInCookieError);
+      expect(error).toMatchObject({ cookieReplaced: true, current: true, cause });
+    });
+
+    it('не отдаёт профиль попытке, чью куку уже сменил более новый вход', async () => {
+      const firstDto = {
+        id: 'u1',
+        email: 'old@b.com',
+        firstName: 'Old',
+        lastName: 'User',
+        phone: null,
+        role: 'client',
+        createdAt: '2025-01-01T00:00:00Z',
+      };
+      const secondDto = { ...firstDto, id: 'u2', email: 'new@b.com', firstName: 'New' };
+      let releaseFirst: (value: unknown) => void = () => {};
+      mockApiClient.post.mockResolvedValue({ data: { success: true } });
+      mockApiClient.get
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ data: secondDto });
+
+      const first = auth.login({ email: 'old@b.com', password: 'secret' });
+      const second = auth.login({ email: 'new@b.com', password: 'secret' });
+      await vi.waitFor(() => expect(mockApiClient.get).toHaveBeenCalledTimes(2));
+      releaseFirst({ data: firstDto });
+
+      await expect(first).rejects.toBeInstanceOf(SignInCookieError);
+      await expect(second).resolves.toMatchObject({ user: { id: 'u2', email: 'new@b.com' } });
     });
   });
 

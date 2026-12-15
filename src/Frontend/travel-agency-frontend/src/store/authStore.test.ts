@@ -145,7 +145,7 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(false);
     });
 
-    it('не открывает раннюю сессию, пока более новый вход ещё идёт', async () => {
+    it('открывает уже завершённый вход, пока более новый ещё не сменил сессию', async () => {
       const newer = { ...sampleUser, id: 'u2', email: 'new@b.com' };
       let releaseFirst: (value: unknown) => void = () => {};
       let releaseSecond: (value: unknown) => void = () => {};
@@ -168,14 +168,16 @@ describe('authStore', () => {
       releaseFirst({ user: sampleUser });
       await first;
 
-      expect(useAuthStore.getState().isAuthenticated).toBe(false);
-      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      expect(useAuthStore.getState().isLoading).toBe(false);
 
       releaseSecond({ user: newer });
       await second;
 
       expect(useAuthStore.getState().user).toEqual(newer);
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      expect(useAuthStore.getState().isLoading).toBe(false);
     });
 
     it('после неудачной попытки берёт более новый успех, а не самый ранний', async () => {
@@ -218,12 +220,41 @@ describe('authStore', () => {
       await expect(fourth).rejects.toThrow('Invalid');
       releaseFirst({ user: sampleUser });
       await first;
-      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
 
       releaseThird({ user: middle });
       await third;
 
       expect(useAuthStore.getState().user).toEqual(middle);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    });
+
+    it('не оставляет прежний аккаунт, если новый вход сменил куку и профиль не прочитался', async () => {
+      mockLogin.mockResolvedValueOnce({ user: sampleUser });
+      await useAuthStore.getState().login('old@b.com', 'secret');
+
+      const cause = Object.assign(new Error('не прочитан'), { response: { status: 503 } });
+      mockLogin.mockRejectedValueOnce(
+        Object.assign(new Error('обёртка'), { cookieReplaced: true, current: true, cause }),
+      );
+      mockGetMe.mockRejectedValueOnce(cause);
+
+      await expect(useAuthStore.getState().login('new@b.com', 'secret')).rejects.toThrow('не прочитан');
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it('после смены куки повторно читает профиль и открывает его', async () => {
+      const cause = Object.assign(new Error('сбой'), { response: { status: 503 } });
+      mockLogin.mockRejectedValueOnce(
+        Object.assign(new Error('обёртка'), { cookieReplaced: true, current: true, cause }),
+      );
+      mockGetMe.mockResolvedValueOnce({ ...sampleUser, id: 'cookie-user' });
+
+      await useAuthStore.getState().login('a@b.com', 'secret');
+
+      expect(useAuthStore.getState().user?.id).toBe('cookie-user');
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
@@ -240,7 +271,7 @@ describe('authStore', () => {
       const pending = useAuthStore.getState().login('a@b.com', 'secret');
       await useAuthStore.getState().logout();
       releaseLogin({ user: sampleUser });
-      await pending;
+      await expect(pending).rejects.toThrow('Сессия сменена');
 
       expect(useAuthStore.getState().user).toBeNull();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);

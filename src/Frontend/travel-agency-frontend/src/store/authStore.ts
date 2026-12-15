@@ -26,9 +26,18 @@ let signedOutGeneration = 0;
 // Поколение входа, который уже записан в хранилище.
 let publishedGeneration = 0;
 
-type SignInOutcome = { ok: true; user: User } | { ok: false };
+type SignInOutcome =
+  | { ok: true; user: User }
+  | { ok: false; cookieReplaced: boolean; stale: boolean };
 
 const signInOutcomes = new Map<number, SignInOutcome>();
+
+function readCookieError(error: unknown): { current: boolean; cause: unknown } | null {
+  if (typeof error !== 'object' || error === null || !('cookieReplaced' in error)) return null;
+  const record = error as { cookieReplaced?: unknown; current?: unknown; cause?: unknown };
+  if (record.cookieReplaced !== true) return null;
+  return { current: record.current === true, cause: record.cause ?? error };
+}
 
 function bumpAuthGeneration(): number {
   authGeneration += 1;
@@ -47,14 +56,62 @@ function noteSignedOut(): number {
 function settleSignIns(set: (partial: Partial<AuthState>) => void): void {
   for (let generation = authGeneration; generation > signedOutGeneration; generation -= 1) {
     const outcome = signInOutcomes.get(generation);
-    if (!outcome) return;
+    // Более новый вход ещё не дошёл до POST: кука прежняя, можно открыть уже готовый успех.
+    if (!outcome) continue;
+    if (!outcome.ok && outcome.cookieReplaced) {
+      // Кука уже чужая. Прежний аккаунт в интерфейсе не оставляем.
+      if (publishedGeneration > signedOutGeneration && publishedGeneration < generation) {
+        publishedGeneration = generation;
+        set({ user: null, isAuthenticated: false, isLoading: false });
+      }
+      return;
+    }
+    // Куку забрал более новый вход, его итог ещё впереди.
+    if (!outcome.ok && outcome.stale) return;
     if (!outcome.ok) continue;
     if (generation <= publishedGeneration) return;
     publishedGeneration = generation;
     // Карта черновиков чистится сразу. Удаление файлов не держит вход.
     void discardComposerDrafts();
-    set({ user: outcome.user, isAuthenticated: true });
+    set({ user: outcome.user, isAuthenticated: true, isLoading: false });
     return;
+  }
+}
+
+async function completeSignIn(
+  generation: number,
+  run: () => Promise<{ user: User }>,
+  set: (partial: Partial<AuthState>) => void,
+): Promise<void> {
+  try {
+    const { user } = await run();
+    signInOutcomes.set(generation, { ok: true, user });
+  } catch (error) {
+    const cookie = readCookieError(error);
+    if (cookie?.current && generation > signedOutGeneration) {
+      try {
+        const user = await authApi.getMe();
+        if (generation > signedOutGeneration && user?.id) {
+          signInOutcomes.set(generation, { ok: true, user });
+          return;
+        }
+      } catch {
+        // Повторное чтение профиля не удалось: кука уже не прежний аккаунт.
+      }
+      signInOutcomes.set(generation, { ok: false, cookieReplaced: true, stale: false });
+    } else if (cookie) {
+      signInOutcomes.set(generation, { ok: false, cookieReplaced: false, stale: true });
+    } else {
+      signInOutcomes.set(generation, { ok: false, cookieReplaced: false, stale: false });
+    }
+    throw cookie?.cause ?? error;
+  } finally {
+    settleSignIns(set);
+    if (generation === authGeneration) set({ isLoading: false });
+  }
+  const outcome = signInOutcomes.get(generation);
+  if (outcome?.ok && !useAuthStore.getState().isAuthenticated) {
+    throw new Error('Сессия сменена');
   }
 }
 
@@ -76,31 +133,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
-    try {
-      const { user } = await authApi.login({ email, password });
-      signInOutcomes.set(generation, { ok: true, user });
-    } catch (error) {
-      signInOutcomes.set(generation, { ok: false });
-      throw error;
-    } finally {
-      settleSignIns(set);
-      if (generation === authGeneration) set({ isLoading: false });
-    }
+    await completeSignIn(generation, () => authApi.login({ email, password }), set);
   },
 
   register: async (data) => {
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
-    try {
-      const { user } = await authApi.register(data);
-      signInOutcomes.set(generation, { ok: true, user });
-    } catch (error) {
-      signInOutcomes.set(generation, { ok: false });
-      throw error;
-    } finally {
-      settleSignIns(set);
-      if (generation === authGeneration) set({ isLoading: false });
-    }
+    await completeSignIn(generation, () => authApi.register(data), set);
   },
 
   logout: async () => {
