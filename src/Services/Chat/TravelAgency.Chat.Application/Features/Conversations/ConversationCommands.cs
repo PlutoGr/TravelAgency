@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.DTOs;
 
 namespace TravelAgency.Chat.Application.Features.Conversations;
@@ -18,7 +19,7 @@ public enum ConversationLookup
     ByClient
 }
 
-public sealed record ListConversationsQuery(string? Tab, int? Limit, string? Cursor)
+public sealed record ListConversationsQuery(string? Tab, int? Limit, string? Cursor, string? Query = null)
     : IRequest<ConversationListDto>;
 
 public sealed class ListConversationsQueryValidator : AbstractValidator<ListConversationsQuery>
@@ -28,6 +29,10 @@ public sealed class ListConversationsQueryValidator : AbstractValidator<ListConv
         RuleFor(query => query.Tab)
             .Must(tab => tab is "mine" or "all")
             .WithMessage("Параметр tab должен быть mine или all.");
+
+        RuleFor(query => query.Query)
+            .Must(ChatSearchPattern.IsAcceptableListQuery)
+            .WithMessage("Параметр q не длиннее 100 символов.");
     }
 }
 
@@ -124,6 +129,30 @@ public sealed class MarkConversationReadCommandValidator : AbstractValidator<Mar
             .NotNull()
             .GreaterThan(0)
             .WithMessage("upToSeq должен быть положительным.");
+    }
+}
+
+public sealed record SearchConversationMessagesQuery(
+    Guid ConversationId,
+    string? Query,
+    Guid? BookingId,
+    bool WithoutBooking) : IRequest<ConversationSearchDto>;
+
+public sealed class SearchConversationMessagesQueryValidator : AbstractValidator<SearchConversationMessagesQuery>
+{
+    public SearchConversationMessagesQueryValidator()
+    {
+        RuleFor(query => query)
+            .Must(query => ChatSearchPattern.IsAcceptableConversationQuery(query.Query))
+            .WithMessage("Параметр q обязателен и не длиннее 100 символов.");
+
+        RuleFor(query => query)
+            .Must(query => !(query.BookingId is not null && query.WithoutBooking))
+            .WithMessage("bookingId и withoutBooking взаимно исключают друг друга.");
+
+        RuleFor(query => query.BookingId)
+            .NotEqual(Guid.Empty)
+            .When(query => query.BookingId is not null);
     }
 }
 

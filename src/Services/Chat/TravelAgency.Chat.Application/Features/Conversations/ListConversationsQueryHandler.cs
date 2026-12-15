@@ -29,12 +29,14 @@ public sealed class ListConversationsQueryHandler(
             clientIds = await support.RequireManagerClientsAsync(userId, cancellationToken);
 
         var limit = PageLimit.Clamp(query.Limit);
+        var pattern = ChatSearchPattern.Prepare(query.Query).Parameter;
         var page = await conversations.ListAsync(
             clientIds,
             limit,
             hasCursor ? cursorAt : null,
             hasCursor ? cursorId : null,
-            cancellationToken);
+            cancellationToken,
+            pattern);
 
         var pageNames = await support.DescribePageAsync(
             page.Items,

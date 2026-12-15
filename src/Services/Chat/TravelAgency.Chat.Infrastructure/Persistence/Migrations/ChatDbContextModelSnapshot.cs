@@ -20,6 +20,7 @@ namespace TravelAgency.Chat.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("TravelAgency.Chat.Domain.Entities.ChatConversation", b =>
@@ -81,6 +82,12 @@ namespace TravelAgency.Chat.Infrastructure.Persistence.Migrations
                     b.HasIndex("ClientId")
                         .IsUnique()
                         .HasDatabaseName("ux_chat_conversations_client_id");
+
+                    b.HasIndex("ClientName")
+                        .HasDatabaseName("ix_chat_conversations_client_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("ClientName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("ClientName"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("chat_conversations", (string)null);
                 });
@@ -144,6 +151,12 @@ namespace TravelAgency.Chat.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("kind");
 
+                    b.Property<string>("SearchDocument")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_document")
+                        .HasComputedColumnSql("chat_message_search_document(text, attachments)", true);
+
                     b.Property<string>("SenderId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -178,6 +191,19 @@ namespace TravelAgency.Chat.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_chat_messages_event_key")
                         .HasFilter("event_key IS NOT NULL");
+
+                    b.HasIndex("SearchDocument")
+                        .HasDatabaseName("ix_chat_messages_search_document_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchDocument"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SearchDocument"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("Text")
+                        .HasDatabaseName("ix_chat_messages_human_text_trgm")
+                        .HasFilter("kind = 0");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Text"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Text"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("ConversationId", "Seq")
                         .IsUnique()
