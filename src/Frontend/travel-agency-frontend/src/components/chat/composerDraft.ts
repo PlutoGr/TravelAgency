@@ -35,6 +35,7 @@ const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
 const buckets = new Map<string, Bucket>();
 const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
+const inflight = new Set<Promise<void>>();
 const moved = new Map<string, string>();
 let epoch = 0;
 let sequence = 0;
@@ -147,8 +148,6 @@ export function removeComposerFile(key: string, fileKey: string): void {
   if (!bucket) return;
   const row = bucket.files.find((item) => item.key === fileKey);
   if (!row) return;
-  stops.get(fileKey)?.abort();
-  stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
   notify(name);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
@@ -199,24 +198,28 @@ export function adoptComposerDraft(from: string, to: string): void {
   notify(targetKey);
 }
 
-/** Выход и конец сессии: отменить загрузки, стереть черновики, удалить ещё не отправленные файлы. */
-export function discardComposerDrafts(): void {
+/**
+ * Выход и конец сессии: стереть черновики и удалить ещё не отправленные файлы.
+ * Загрузку не обрываем: отмена прячет id, и файл остаётся на сервере.
+ * Промис завершается, когда удаления уже ушли — выход должен дождаться его до сброса сессии.
+ */
+export function discardComposerDrafts(): Promise<void> {
   epoch += 1;
-  for (const controller of stops.values()) controller.abort();
-  stops.clear();
   const ids: string[] = [];
   const keys = [...buckets.keys()];
   for (const bucket of buckets.values()) {
     for (const file of bucket.files) {
       if (file.mediaId) ids.push(file.mediaId);
     }
-    bucket.text = '';
-    bucket.files = [];
   }
   buckets.clear();
   moved.clear();
   for (const key of keys) notify(key);
-  for (const id of ids) void deleteChatAttachment(id);
+  const pending = [...inflight];
+  return Promise.all([
+    ...ids.map((id) => deleteChatAttachment(id)),
+    ...pending,
+  ]).then(() => undefined);
 }
 
 export function resetComposerDraftsForTests(): void {
@@ -269,15 +272,31 @@ function updateFile(key: string, fileKey: string, patch: Partial<ComposerFile>):
   if (touched) notify(found.name);
 }
 
-async function runUpload(
+function runUpload(
   key: string,
   fileKey: string,
   file: File,
   target: { clientId: string | null },
   started: number,
-): Promise<void> {
+): void {
   const controller = new AbortController();
   stops.set(fileKey, controller);
+  const job = finishUpload(key, fileKey, file, target, started, controller);
+  inflight.add(job);
+  void job.finally(() => {
+    inflight.delete(job);
+    if (stops.get(fileKey) === controller) stops.delete(fileKey);
+  });
+}
+
+async function finishUpload(
+  key: string,
+  fileKey: string,
+  file: File,
+  target: { clientId: string | null },
+  started: number,
+  controller: AbortController,
+): Promise<void> {
   try {
     const uploaded = await uploadChatAttachment(file, {
       clientId: target.clientId,
@@ -290,9 +309,8 @@ async function runUpload(
         updateFile(key, fileKey, { progress });
       },
     });
-    const still = locate(key, fileKey) !== null;
-    if (started !== epoch || controller.signal.aborted || !still) {
-      void deleteChatAttachment(uploaded.id);
+    if (started !== epoch || controller.signal.aborted || !locate(key, fileKey)) {
+      await deleteChatAttachment(uploaded.id);
       return;
     }
     updateFile(key, fileKey, {
@@ -305,6 +323,7 @@ async function runUpload(
       contentType: uploaded.contentType || file.type,
       sizeBytes: uploaded.sizeBytes > 0 ? uploaded.sizeBytes : file.size,
     });
+    if (started !== epoch || !locate(key, fileKey)) await deleteChatAttachment(uploaded.id);
   } catch (error) {
     if (started !== epoch || controller.signal.aborted) return;
     if (error instanceof ChatUploadError && error.canceled) return;
@@ -312,7 +331,5 @@ async function runUpload(
     const message = error instanceof Error ? error.message : 'Не удалось загрузить файл. Попробуйте ещё раз.';
     if (!locate(key, fileKey)) return;
     updateFile(key, fileKey, { phase: 'error', error: message, canRetry: retry, progress: 0 });
-  } finally {
-    if (stops.get(fileKey) === controller) stops.delete(fileKey);
   }
 }

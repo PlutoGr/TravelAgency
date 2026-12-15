@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readComposerDraft, writeComposerText } from '@/components/chat/composerDraft';
+import {
+  enqueueComposerFiles,
+  readComposerDraft,
+  resetComposerDraftsForTests,
+  writeComposerText,
+} from '@/components/chat/composerDraft';
 import { useAuthStore } from './authStore';
 import {
   clearSessionSignal,
@@ -8,11 +13,13 @@ import {
 } from '@/api/sessionSignal';
 import type { User } from '@/types';
 
-const { mockLogin, mockRegister, mockLogout, mockGetMe } = vi.hoisted(() => ({
+const { mockLogin, mockRegister, mockLogout, mockGetMe, mockUpload, mockDelete } = vi.hoisted(() => ({
   mockLogin: vi.fn(),
   mockRegister: vi.fn(),
   mockLogout: vi.fn(),
   mockGetMe: vi.fn(),
+  mockUpload: vi.fn(),
+  mockDelete: vi.fn(),
 }));
 
 vi.mock('@/api/auth', () => ({
@@ -21,6 +28,15 @@ vi.mock('@/api/auth', () => ({
   logout: (...args: unknown[]) => mockLogout(...args),
   getMe: (...args: unknown[]) => mockGetMe(...args),
   updateProfile: vi.fn(),
+}));
+
+vi.mock('@/api/chatAttachment', () => ({
+  uploadChatAttachment: (...args: unknown[]) => mockUpload(...args),
+  deleteChatAttachment: (...args: unknown[]) => mockDelete(...args),
+  ChatUploadError: class ChatUploadError extends Error {
+    retry = true;
+    canceled = false;
+  },
 }));
 
 const sampleUser: User = {
@@ -45,11 +61,13 @@ describe('authStore', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearSessionSignal();
+    resetComposerDraftsForTests();
     resetStore();
   });
 
   afterEach(() => {
     clearSessionSignal();
+    resetComposerDraftsForTests();
     resetStore();
   });
 
@@ -130,6 +148,65 @@ describe('authStore', () => {
       expect(hasSessionSignal()).toBe(false);
       expect(useAuthStore.getState().user).toBeNull();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+    });
+
+    it('удаляет готовый файл до выхода из сессии', async () => {
+      mockUpload.mockResolvedValue({
+        id: 'media-ready',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      const order: string[] = [];
+      mockDelete.mockImplementation(async () => {
+        order.push('delete');
+      });
+      mockLogout.mockImplementation(async () => {
+        order.push('logout');
+      });
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.phase).toBe('ready'));
+
+      await useAuthStore.getState().logout();
+
+      expect(order).toEqual(['delete', 'logout']);
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+    });
+
+    it('дожидается id ещё идущей загрузки и удаляет файл до выхода', async () => {
+      let finish: (value: unknown) => void = () => {};
+      mockUpload.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const order: string[] = [];
+      mockDelete.mockImplementation(async (id: string) => {
+        order.push(`delete:${id}`);
+      });
+      mockLogout.mockImplementation(async () => {
+        order.push('logout');
+      });
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
+
+      const pending = useAuthStore.getState().logout();
+      expect(mockLogout).not.toHaveBeenCalled();
+      finish({
+        id: 'media-late',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      await pending;
+
+      expect(order).toEqual(['delete:media-late', 'logout']);
       expect(readComposerDraft('conv-1').text).toBe('');
     });
 

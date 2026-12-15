@@ -59,12 +59,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: async () => {
     bumpAuthGeneration();
     try {
+      await discardComposerDrafts();
       await authApi.logout();
     } finally {
       // The in-flight checkAuth will not clear isLoading: its generation
       // is already stale. Logout leaves the store as a settled guest.
       clearSessionSignal();
-      discardComposerDrafts();
+      await discardComposerDrafts();
       await disconnectChat();
       set({ user: null, isAuthenticated: false, isLoading: false });
     }
@@ -74,7 +75,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   markSessionExpired: () => {
     bumpAuthGeneration();
-    discardComposerDrafts();
+    void discardComposerDrafts();
     void disconnectChat();
     set({ user: null, isAuthenticated: false, isLoading: false });
   },
