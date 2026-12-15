@@ -16,7 +16,6 @@ public sealed class ChatSearchMigrationTests : IAsyncLifetime
     private static readonly DateTime CreatedAt = new(2026, 4, 1, 8, 0, 0, DateTimeKind.Utc);
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithImage("postgres:17-alpine")
         .WithDatabase("travel_chat_search")
         .WithUsername("postgres")
         .WithPassword("postgres")
