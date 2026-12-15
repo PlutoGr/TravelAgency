@@ -24,6 +24,7 @@ import {
   type SenderRole,
   type ThreadMessage,
 } from '@/api/chatModel';
+import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
 
 const SEND_TIMEOUT_MS = 15_000;
 const TYPING_HIDE_MS = 5_000;
@@ -48,6 +49,7 @@ type SessionOptions = {
   withoutBooking?: boolean;
   send: SessionSend;
   onConversationBorn?: (message: ThreadMessage) => void;
+  onBeforeLoadOlder?: () => void;
 };
 
 function visibleIn(options: SessionOptions, message: ThreadMessage): boolean {
@@ -81,8 +83,11 @@ export function useConversationSession(options: SessionOptions) {
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
   const [reloadToken, setReloadToken] = useState(0);
+  const [ready, setReady] = useState(false);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  const hasMoreBeforeRef = useRef(false);
+  const locateGen = useRef(0);
   const cursors = useRef({ agency: options.agencyReadSeq, client: options.clientReadSeq });
   const boundaryFor = useRef<string | null>(null);
   const timers = useRef<number[]>([]);
@@ -206,10 +211,13 @@ export function useConversationSession(options: SessionOptions) {
     if (!id || !options.exists) {
       setLoading(false);
       setError(null);
+      setReady(true);
+      hasMoreBeforeRef.current = false;
       if (!options.exists) setMessages([]);
       return;
     }
     let cancelled = false;
+    setReady(false);
     setLoading(messagesRef.current.length === 0);
     setError(null);
     void getConversationMessages(id, queryOf(options))
@@ -231,7 +239,9 @@ export function useConversationSession(options: SessionOptions) {
             !arrived.has(item.clientMessageId),
         );
         const stamped = remember(upsertAll(page.messages, keep));
+        hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
+        setReady(true);
         if (boundaryFor.current !== id) {
           boundaryFor.current = id;
           const readSeq = options.viewerIsClient ? options.clientReadSeq : options.agencyReadSeq;
@@ -249,7 +259,10 @@ export function useConversationSession(options: SessionOptions) {
         }
       })
       .catch(() => {
-        if (!cancelled) setError('Не удалось загрузить переписку');
+        if (!cancelled) {
+          setError('Не удалось загрузить переписку');
+          setReady(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -353,19 +366,59 @@ export function useConversationSession(options: SessionOptions) {
     const current = optionsRef.current;
     const beforeSeq = minSeq(messagesRef.current);
     if (!current.conversationId || beforeSeq == null) return;
+    current.onBeforeLoadOlder?.();
     setLoadingOlder(true);
     void getConversationMessages(current.conversationId, queryOf(current, { beforeSeq }))
       .then((page) => {
         remember(upsertAll(page.messages, messagesRef.current));
+        hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
       })
       .catch(() => {})
       .finally(() => setLoadingOlder(false));
   }, [remember]);
 
+  const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
+    const gen = ++locateGen.current;
+    const readyCard = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
+    if (readyCard) return readyCard.id;
+
+    const conversationId = optionsRef.current.conversationId;
+    if (conversationId) {
+      while (locateGen.current === gen) {
+        if (!hasMoreBeforeRef.current) break;
+        const beforeSeq = minSeq(messagesRef.current);
+        if (beforeSeq == null) break;
+        optionsRef.current.onBeforeLoadOlder?.();
+        setLoadingOlder(true);
+        try {
+          const page = await getConversationMessages(
+            conversationId,
+            queryOf(optionsRef.current, { beforeSeq }),
+          );
+          if (locateGen.current !== gen) return undefined;
+          remember(upsertAll(page.messages, messagesRef.current));
+          hasMoreBeforeRef.current = page.hasMoreBefore;
+          setHasMoreBefore(page.hasMoreBefore);
+          const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
+          if (card) return card.id;
+          const nextSeq = minSeq(messagesRef.current);
+          if (nextSeq == null || nextSeq >= beforeSeq) break;
+        } catch {
+          break;
+        } finally {
+          if (locateGen.current === gen) setLoadingOlder(false);
+        }
+      }
+    }
+    if (locateGen.current !== gen) return undefined;
+    return earliestBookingMessage(messagesRef.current, bookingId)?.id ?? null;
+  }, [remember]);
+
   return {
     messages,
     loading,
+    ready,
     loadingOlder,
     error,
     hasMoreBefore,
@@ -375,6 +428,7 @@ export function useConversationSession(options: SessionOptions) {
     sendDraft,
     retry,
     loadOlder,
+    locateBooking,
     typingName,
     presence,
     reload: () => setReloadToken((value) => value + 1),

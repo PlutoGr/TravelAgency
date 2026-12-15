@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
 import MessageText from './MessageText';
@@ -36,6 +36,12 @@ function samePrefix(prev: string[], next: string[]): boolean {
   return prev.every((id, index) => next[index] === id);
 }
 
+export type FeedHighlight = { id: string; token: number };
+
+export type MessageFeedHandle = {
+  captureOlderAnchor: () => void;
+};
+
 type MessageFeedProps = {
   messages: FeedMessage[];
   now?: Date;
@@ -47,7 +53,14 @@ type MessageFeedProps = {
   onLoadOlder?: () => void;
   onRetry?: (id: string) => void;
   typingName?: string | null;
+  highlight?: FeedHighlight | null;
+  captureRef?: MutableRefObject<MessageFeedHandle | null>;
 };
+
+function cssEscape(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
+  return value.replace(/["\\]/g, '\\$&');
+}
 
 function sameAuthor(prev: FeedMessage | undefined, message: FeedMessage): boolean {
   if (!prev || prev.content || message.content) return false;
@@ -65,16 +78,39 @@ export default function MessageFeed({
   onLoadOlder,
   onRetry,
   typingName = null,
+  highlight = null,
+  captureRef,
 }: MessageFeedProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const seenIds = useRef<string[]>([]);
   const olderHeight = useRef<number | null>(null);
+  const revealedToken = useRef<number | null>(null);
   let lastDay = '';
+
+  useLayoutEffect(() => {
+    if (!captureRef) return;
+    captureRef.current = {
+      captureOlderAnchor() {
+        const element = scrollerRef.current;
+        if (element) olderHeight.current = element.scrollHeight;
+      },
+    };
+  }, [captureRef]);
 
   useLayoutEffect(() => {
     const element = scrollerRef.current;
     if (!element) return;
+    const reveal = () => {
+      if (!highlight || revealedToken.current === highlight.token) return;
+      const node = element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(highlight.id)}"]`);
+      if (!node) return;
+      if (typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+      revealedToken.current = highlight.token;
+      pinned.current = nearBottom(element);
+    };
     const nextIds = messages.map((message) => message.id);
     const prevIds = seenIds.current;
     const nextSet = new Set(nextIds);
@@ -90,6 +126,7 @@ export default function MessageFeed({
       olderHeight.current = null;
       pinned.current = nearBottom(element);
       seenIds.current = nextIds;
+      reveal();
       return;
     }
     const confirmed = dropped.filter((id) => id.startsWith('local:')).length;
@@ -109,7 +146,8 @@ export default function MessageFeed({
       pinned.current = nearBottom(element);
     }
     seenIds.current = nextIds;
-  }, [loadingOlder, messages]);
+    reveal();
+  }, [highlight, loadingOlder, messages]);
 
   return (
     <div
@@ -144,8 +182,12 @@ export default function MessageFeed({
         const glued = !showDay && sameAuthor(prev, message);
         const showAuthor = !glued;
         const showNew = message.id === newFromId;
+        const highlighted = highlight?.id === message.id;
+        const highlightClass = highlighted
+          ? 'rounded-[16px] outline outline-2 outline-offset-2 outline-primary'
+          : '';
         return (
-          <div key={message.id} className="space-y-2">
+          <div key={message.id} data-message-id={message.id} className="space-y-2">
             {showDay && (
               <div className="flex justify-center pt-1">
                 <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium text-warm-gray">{day}</span>
@@ -160,9 +202,14 @@ export default function MessageFeed({
             )}
             {message.mark}
             {message.content ? (
-              <div className="flex justify-center">{message.content}</div>
+              <div data-highlighted={highlighted ? 'true' : undefined} className={`flex justify-center ${highlightClass}`}>
+                {message.content}
+              </div>
             ) : (
-            <article className={`flex gap-2 ${message.own ? 'flex-row-reverse' : ''}`}>
+            <article
+              data-highlighted={highlighted ? 'true' : undefined}
+              className={`flex gap-2 ${highlightClass} ${message.own ? 'flex-row-reverse' : ''}`}
+            >
               <span className="mt-auto shrink-0">
                 {message.onAuthor ? (
                   <button

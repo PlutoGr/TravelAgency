@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { useWideScreen } from '@/components/common/useWideScreen';
@@ -19,7 +19,6 @@ import { useUnreadStore } from './unreadStore';
 import ConversationPane, { type Viewer } from './ConversationPane';
 
 type Audience = 'client' | 'staff';
-type Filter = { kind: 'all' } | { kind: 'booking'; bookingId: string } | { kind: 'none' };
 type StaffTab = 'mine' | 'all';
 
 function viewerOf(user: { id: string; firstName: string; lastName: string; avatar?: string; role: string }): Viewer {
@@ -74,8 +73,13 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState(false);
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  const [filter, setFilter] = useState<Filter>({ kind: 'all' });
+  const bookingJump = params.get('booking');
+  const [phoneOpen, setPhoneOpen] = useState(bookingJump != null);
+  const [trackedBooking, setTrackedBooking] = useState(bookingJump);
+  if (bookingJump !== trackedBooking) {
+    setTrackedBooking(bookingJump);
+    if (bookingJump) setPhoneOpen(true);
+  }
   const [listVersion, setListVersion] = useState(0);
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
   const listLoad = useRef(0);
@@ -101,7 +105,6 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     const quiet = !switchingTab && (audience === 'client' ? details !== null : items.length > 0);
     setError(null);
     if (switchingTab) {
-      setFilter({ kind: 'all' });
       setItems([]);
       putCursor(null);
       setLoadedTab(null);
@@ -180,8 +183,16 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
 
+  const consumeBookingJump = useCallback(() => {
+    setParams((prev) => {
+      if (!prev.get('booking')) return prev;
+      const next = new URLSearchParams(prev);
+      next.delete('booking');
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+
   function selectChat(id: string) {
-    setFilter({ kind: 'all' });
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('chat', id);
@@ -192,7 +203,6 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   function changeTab(nextTab: StaffTab) {
     if (nextTab === tab) return;
-    setFilter({ kind: 'all' });
     setItems([]);
     putCursor(null);
     setLoadedTab(null);
@@ -347,8 +357,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 key={details.id ?? 'new'}
                 details={details}
                 viewer={viewer}
-                filter={filter}
-                onFilter={setFilter}
+                filter={{ kind: 'all' }}
+                jumpBookingId={bookingJump}
+                onJumpSettled={consumeBookingJump}
                 showBack={!wide}
                 onBack={() => setPhoneOpen(false)}
                 emptyTitle="Турагентство"
@@ -362,8 +373,8 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 conversationId={selectedId}
                 hint={selected}
                 viewer={viewer}
-                filter={filter}
-                onFilter={setFilter}
+                jumpBookingId={bookingJump}
+                onJumpSettled={consumeBookingJump}
                 showBack={!wide}
                 onBack={() => {
                   setParams((prev) => {
@@ -388,16 +399,16 @@ function StaffDialog({
   conversationId,
   hint,
   viewer,
-  filter,
-  onFilter,
+  jumpBookingId,
+  onJumpSettled,
   showBack,
   onBack,
 }: {
   conversationId: string;
   hint: ConversationListItem | null;
   viewer: Viewer;
-  filter: Filter;
-  onFilter: (filter: Filter) => void;
+  jumpBookingId: string | null;
+  onJumpSettled: () => void;
   showBack: boolean;
   onBack: () => void;
 }) {
@@ -445,8 +456,9 @@ function StaffDialog({
         },
       }}
       viewer={viewer}
-      filter={filter}
-      onFilter={onFilter}
+      filter={{ kind: 'all' }}
+      jumpBookingId={jumpBookingId}
+      onJumpSettled={onJumpSettled}
       showBack={showBack}
       onBack={onBack}
       emptyTitle="Пока нет сообщений"
