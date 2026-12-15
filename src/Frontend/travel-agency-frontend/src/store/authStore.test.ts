@@ -100,6 +100,57 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(false);
     });
 
+    it('поздний вход не стирает черновик и пользователя уже начатой сессии', async () => {
+      const newer = { ...sampleUser, id: 'u2', email: 'new@b.com' };
+      let releaseFirst: (value: unknown) => void = () => {};
+      mockLogin
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ user: newer });
+
+      const first = useAuthStore.getState().login('old@b.com', 'secret');
+      await useAuthStore.getState().login('new@b.com', 'secret');
+      writeComposerText('conv-1', 'свой');
+      releaseFirst({ user: sampleUser });
+      await first;
+
+      expect(readComposerDraft('conv-1').text).toBe('свой');
+      expect(useAuthStore.getState().user).toEqual(newer);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it('не ждёт удаление файлов предыдущего черновика', async () => {
+      let releaseDelete: () => void = () => {};
+      mockUpload.mockResolvedValue({
+        id: 'media-1',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      mockDelete.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseDelete = resolve;
+          }),
+      );
+      mockLogin.mockResolvedValue({ user: sampleUser });
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-1'));
+
+      await useAuthStore.getState().login('a@b.com', 'secret');
+
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+      expect(mockDelete).toHaveBeenCalledWith('media-1');
+      releaseDelete();
+    });
+
     it('clears isLoading when login fails', async () => {
       mockLogin.mockRejectedValue(new Error('Invalid'));
 

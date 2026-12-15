@@ -36,25 +36,30 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.login({ email, password });
-      await discardComposerDrafts();
+      if (generation !== authGeneration) return;
+      // Карта черновиков чистится сразу. Удаление файлов не держит вход.
+      void discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
+      if (generation !== authGeneration) return;
       set({ isLoading: false });
     }
   },
 
   register: async (data) => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.register(data);
-      await discardComposerDrafts();
+      if (generation !== authGeneration) return;
+      void discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
+      if (generation !== authGeneration) return;
       set({ isLoading: false });
     }
   },
