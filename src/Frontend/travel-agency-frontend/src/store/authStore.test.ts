@@ -5,7 +5,7 @@ import {
   resetComposerDraftsForTests,
   writeComposerText,
 } from '@/store/composerDraft';
-import { resetAuthAttemptsForTests, useAuthStore } from './authStore';
+import { useAuthStore } from './authStore';
 import {
   clearSessionSignal,
   hasSessionSignal,
@@ -62,7 +62,6 @@ describe('authStore', () => {
     vi.clearAllMocks();
     clearSessionSignal();
     resetComposerDraftsForTests();
-    resetAuthAttemptsForTests();
     resetStore();
   });
 
@@ -101,183 +100,7 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(false);
     });
 
-    it('поздний вход не стирает черновик и пользователя уже начатой сессии', async () => {
-      const newer = { ...sampleUser, id: 'u2', email: 'new@b.com' };
-      let releaseFirst: (value: unknown) => void = () => {};
-      mockLogin
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              releaseFirst = resolve;
-            }),
-        )
-        .mockResolvedValueOnce({ user: newer });
-
-      const first = useAuthStore.getState().login('old@b.com', 'secret');
-      await useAuthStore.getState().login('new@b.com', 'secret');
-      writeComposerText('conv-1', 'свой');
-      releaseFirst({ user: sampleUser });
-      await first;
-
-      expect(readComposerDraft('conv-1').text).toBe('свой');
-      expect(useAuthStore.getState().user).toEqual(newer);
-      expect(useAuthStore.getState().isLoading).toBe(false);
-    });
-
-    it('оставляет успешный ранний вход, если более поздний не удался', async () => {
-      let releaseFirst: (value: unknown) => void = () => {};
-      mockLogin
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              releaseFirst = resolve;
-            }),
-        )
-        .mockRejectedValueOnce(new Error('Invalid'));
-
-      const first = useAuthStore.getState().login('a@b.com', 'secret');
-      await expect(useAuthStore.getState().login('bad@b.com', 'wrong')).rejects.toThrow('Invalid');
-      releaseFirst({ user: sampleUser });
-      await first;
-
-      expect(useAuthStore.getState().user).toEqual(sampleUser);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-      expect(useAuthStore.getState().isLoading).toBe(false);
-    });
-
-    it('открывает уже завершённый вход, пока более новый ещё не сменил сессию', async () => {
-      const newer = { ...sampleUser, id: 'u2', email: 'new@b.com' };
-      let releaseFirst: (value: unknown) => void = () => {};
-      let releaseSecond: (value: unknown) => void = () => {};
-      mockLogin
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              releaseFirst = resolve;
-            }),
-        )
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              releaseSecond = resolve;
-            }),
-        );
-
-      const first = useAuthStore.getState().login('old@b.com', 'secret');
-      const second = useAuthStore.getState().login('new@b.com', 'secret');
-      releaseFirst({ user: sampleUser });
-      await first;
-
-      expect(useAuthStore.getState().user).toEqual(sampleUser);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-      expect(useAuthStore.getState().isLoading).toBe(false);
-
-      releaseSecond({ user: newer });
-      await second;
-
-      expect(useAuthStore.getState().user).toEqual(newer);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-      expect(useAuthStore.getState().isLoading).toBe(false);
-    });
-
-    it('после неудачной попытки берёт более новый успех, а не самый ранний', async () => {
-      const middle = { ...sampleUser, id: 'u2', email: 'mid@b.com' };
-      let releaseFirst: (value: unknown) => void = () => {};
-      let rejectSecond: (error: Error) => void = () => {};
-      let releaseThird: (value: unknown) => void = () => {};
-      let rejectFourth: (error: Error) => void = () => {};
-      const attempts = [
-        () =>
-          new Promise((resolve) => {
-            releaseFirst = resolve;
-          }),
-        () =>
-          new Promise((_resolve, reject) => {
-            rejectSecond = reject;
-          }),
-        () =>
-          new Promise((resolve) => {
-            releaseThird = resolve;
-          }),
-        () =>
-          new Promise((_resolve, reject) => {
-            rejectFourth = reject;
-          }),
-      ];
-      mockLogin.mockImplementation(() => {
-        const next = attempts.shift();
-        if (!next) return new Promise(() => undefined);
-        return next();
-      });
-
-      const first = useAuthStore.getState().login('old@b.com', 'secret');
-      const second = useAuthStore.getState().login('bad@b.com', 'wrong');
-      const third = useAuthStore.getState().login('mid@b.com', 'secret');
-      const fourth = useAuthStore.getState().login('later@b.com', 'wrong');
-      rejectSecond(new Error('Invalid'));
-      rejectFourth(new Error('Invalid'));
-      await expect(second).rejects.toThrow('Invalid');
-      await expect(fourth).rejects.toThrow('Invalid');
-      releaseFirst({ user: sampleUser });
-      await first;
-      expect(useAuthStore.getState().user).toEqual(sampleUser);
-
-      releaseThird({ user: middle });
-      await third;
-
-      expect(useAuthStore.getState().user).toEqual(middle);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-    });
-
-    it('не оставляет прежний аккаунт, если новый вход сменил куку и профиль не прочитался', async () => {
-      mockLogin.mockResolvedValueOnce({ user: sampleUser });
-      await useAuthStore.getState().login('old@b.com', 'secret');
-
-      const cause = Object.assign(new Error('не прочитан'), { response: { status: 503 } });
-      mockLogin.mockRejectedValueOnce(
-        Object.assign(new Error('обёртка'), { cookieReplaced: true, current: true, cause }),
-      );
-      mockGetMe.mockRejectedValueOnce(cause);
-
-      await expect(useAuthStore.getState().login('new@b.com', 'secret')).rejects.toThrow('не прочитан');
-      expect(useAuthStore.getState().user).toBeNull();
-      expect(useAuthStore.getState().isAuthenticated).toBe(false);
-      expect(useAuthStore.getState().isLoading).toBe(false);
-    });
-
-    it('после смены куки повторно читает профиль и открывает его', async () => {
-      const cause = Object.assign(new Error('сбой'), { response: { status: 503 } });
-      mockLogin.mockRejectedValueOnce(
-        Object.assign(new Error('обёртка'), { cookieReplaced: true, current: true, cause }),
-      );
-      mockGetMe.mockResolvedValueOnce({ ...sampleUser, id: 'cookie-user' });
-
-      await useAuthStore.getState().login('a@b.com', 'secret');
-
-      expect(useAuthStore.getState().user?.id).toBe('cookie-user');
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-    });
-
-    it('не возвращает сессию, если выход случился раньше ответа входа', async () => {
-      let releaseLogin: (value: unknown) => void = () => {};
-      mockLogin.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            releaseLogin = resolve;
-          }),
-      );
-      mockLogout.mockResolvedValue(undefined);
-
-      const pending = useAuthStore.getState().login('a@b.com', 'secret');
-      await useAuthStore.getState().logout();
-      releaseLogin({ user: sampleUser });
-      await expect(pending).rejects.toThrow('Сессия сменена');
-
-      expect(useAuthStore.getState().user).toBeNull();
-      expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    });
-
-    it('не ждёт удаление файлов предыдущего черновика', async () => {
+    it('стирает черновик прежнего пользователя и не ждёт удаление файлов', async () => {
       let releaseDelete: () => void = () => {};
       mockUpload.mockResolvedValue({
         id: 'media-1',
@@ -292,6 +115,7 @@ describe('authStore', () => {
           }),
       );
       mockLogin.mockResolvedValue({ user: sampleUser });
+      writeComposerText('conv-1', 'чужой');
       enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
         clientId: null,
       });
@@ -301,6 +125,8 @@ describe('authStore', () => {
 
       expect(useAuthStore.getState().user).toEqual(sampleUser);
       expect(useAuthStore.getState().isLoading).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+      expect(readComposerDraft('conv-1').files).toEqual([]);
       expect(mockDelete).toHaveBeenCalledWith('media-1');
       releaseDelete();
     });
@@ -356,7 +182,7 @@ describe('authStore', () => {
       expect(readComposerDraft('conv-1').text).toBe('');
     });
 
-    it('удаляет готовый файл до выхода из сессии', async () => {
+    it('запускает удаление готового файла и не ждёт его', async () => {
       mockUpload.mockResolvedValue({
         id: 'media-ready',
         fileName: 'a.txt',
@@ -364,8 +190,9 @@ describe('authStore', () => {
         sizeBytes: 4,
       });
       const order: string[] = [];
-      mockDelete.mockImplementation(async () => {
+      mockDelete.mockImplementation(() => {
         order.push('delete');
+        return new Promise<void>(() => undefined);
       });
       mockLogout.mockImplementation(async () => {
         order.push('logout');
@@ -379,6 +206,7 @@ describe('authStore', () => {
 
       expect(order).toEqual(['delete', 'logout']);
       expect(readComposerDraft('conv-1').files).toEqual([]);
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
     });
 
     it('не ждёт идущую загрузку и обрывает её', async () => {
@@ -415,52 +243,6 @@ describe('authStore', () => {
         sizeBytes: 4,
       });
       await vi.waitFor(() => expect(order).toEqual(['logout', 'delete:media-late']));
-    });
-
-    it('не затирает вход, начатый пока выход ещё идёт', async () => {
-      let releaseLogout: () => void = () => {};
-      mockLogout.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releaseLogout = resolve;
-          }),
-      );
-      mockLogin.mockResolvedValue({ user: sampleUser });
-      useAuthStore.setState({ user: sampleUser, isAuthenticated: true });
-
-      const pending = useAuthStore.getState().logout();
-      await vi.waitFor(() => expect(mockLogout).toHaveBeenCalled());
-      await useAuthStore.getState().login('a@b.com', 'secret');
-      releaseLogout();
-      await pending;
-
-      expect(useAuthStore.getState().user).toEqual(sampleUser);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
-    });
-
-    it('вход стирает черновик, набранный пока выход ещё идёт, и оставляет текст после входа', async () => {
-      let releaseLogout: () => void = () => {};
-      mockLogout.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releaseLogout = resolve;
-          }),
-      );
-      mockLogin.mockResolvedValue({ user: sampleUser });
-      useAuthStore.setState({ user: sampleUser, isAuthenticated: true });
-
-      const pending = useAuthStore.getState().logout();
-      await vi.waitFor(() => expect(mockLogout).toHaveBeenCalled());
-      writeComposerText('conv-1', 'чужой');
-      await useAuthStore.getState().login('a@b.com', 'secret');
-      expect(readComposerDraft('conv-1').text).toBe('');
-      writeComposerText('conv-1', 'свой');
-      releaseLogout();
-      await pending;
-
-      expect(readComposerDraft('conv-1').text).toBe('свой');
-      expect(useAuthStore.getState().user).toEqual(sampleUser);
-      expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
     it('clears state even when authApi.logout throws', async () => {

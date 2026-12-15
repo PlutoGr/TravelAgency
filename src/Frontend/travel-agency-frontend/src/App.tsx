@@ -168,7 +168,7 @@ export function AppRoutes() {
 
 export default function App() {
   const checkAuth = useAuthStore((s) => s.checkAuth);
-  const sessionUserId = useAuthStore((s) => (s.isAuthenticated ? (s.user?.id ?? '') : ''));
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   useEffect(() => {
     setAuthSessionHandler(() => {
@@ -182,13 +182,13 @@ export default function App() {
   }, [checkAuth]);
 
   useEffect(() => {
-    if (!sessionUserId) return;
+    if (!isAuthenticated) return;
     let cancelled = false;
     void afterSessionEstablished(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [sessionUserId]);
+  }, [isAuthenticated]);
 
   return (
     <QueryClientProvider client={queryClient}>

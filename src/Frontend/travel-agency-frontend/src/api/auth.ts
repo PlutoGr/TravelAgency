@@ -20,29 +20,6 @@ type UserProfileDto = {
 
 export type UserRole = 'client' | 'manager' | 'admin';
 
-/**
- * POST входа уже записал куку, а профиль по ней не принят.
- * `current`: эта попытка всё ещё владеет кукой. Иначе куку успел сменить более новый вход.
- */
-export class SignInCookieError extends Error {
-  readonly cookieReplaced = true as const;
-  readonly current: boolean;
-  override readonly cause: unknown;
-
-  constructor(cause: unknown, current: boolean) {
-    super('Профиль после входа не прочитан');
-    this.name = 'SignInCookieError';
-    this.cause = cause;
-    this.current = current;
-  }
-}
-
-let cookieSerial = 0;
-
-export function resetAuthCookieSerialForTests(): void {
-  cookieSerial = 0;
-}
-
 /** Maps backend UserProfileDto to User. */
 export function mapUserProfileDtoToUser(dto: UserProfileDto): User {
   return {
@@ -57,30 +34,20 @@ export function mapUserProfileDtoToUser(dto: UserProfileDto): User {
   };
 }
 
-async function userAfterSessionCookie(): Promise<User> {
-  const serial = ++cookieSerial;
-  try {
-    const user = await getMe();
-    if (serial !== cookieSerial) throw new SignInCookieError(new Error('сессия сменена'), false);
-    return user;
-  } catch (error) {
-    if (error instanceof SignInCookieError) throw error;
-    throw new SignInCookieError(error, serial === cookieSerial);
-  }
-}
-
 export async function login(
   data: LoginRequest,
 ): Promise<{ user: User }> {
   await apiClient.post('/auth/login', data);
-  return { user: await userAfterSessionCookie() };
+  const user = await getMe();
+  return { user };
 }
 
 export async function register(
   data: RegisterRequest,
 ): Promise<{ user: User }> {
   await apiClient.post('/auth/register', data);
-  return { user: await userAfterSessionCookie() };
+  const user = await getMe();
+  return { user };
 }
 
 export async function logout(): Promise<void> {

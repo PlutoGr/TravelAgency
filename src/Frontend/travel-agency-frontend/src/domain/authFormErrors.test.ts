@@ -20,18 +20,6 @@ describe('authFormError', () => {
     ).toEqual({ place: 'form', text });
   });
 
-  it('читает статус из причины, если вход уже записал куку', () => {
-    expect(
-      authFormError(
-        {
-          cookieReplaced: true,
-          cause: { response: { status: 502 } },
-        },
-        'login',
-      ),
-    ).toEqual({ place: 'toast', text: AUTH_FORM_TEXT.loginUnavailable });
-  });
-
   it('maps login 401 to the credentials text and drops the English detail', () => {
     expect(
       authFormError(

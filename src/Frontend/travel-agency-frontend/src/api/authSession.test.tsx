@@ -10,7 +10,7 @@ import {
   hasSessionSignal,
   markSessionPresent,
 } from './sessionSignal';
-import * as authIntent from '@/store/authIntent';
+import { afterSessionEstablished } from '@/store/authIntent';
 import { useAuthStore } from '@/store/authStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { useUIStore } from '@/store/uiStore';
@@ -446,36 +446,6 @@ describe('auth session refresh', () => {
     expect(refreshCalls).toBe(0);
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
-
-  it('повторяет настройку сессии при смене аккаунта', async () => {
-    apiClient.defaults.adapter = async (config) => {
-      throw httpError(config, 401);
-    };
-    const spy = vi.spyOn(authIntent, 'afterSessionEstablished').mockResolvedValue(undefined);
-    const person = {
-      id: 'a',
-      email: 'a@b.com',
-      firstName: 'Ann',
-      lastName: 'Lee',
-      phone: '',
-      role: 'client' as const,
-      createdAt: '2025-01-01T00:00:00Z',
-    };
-
-    render(<SessionIntentBridge />);
-    await vi.waitFor(() => expect(useAuthStore.getState().isLoading).toBe(false));
-
-    useAuthStore.setState({ user: person, isAuthenticated: true, isLoading: false });
-    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-
-    useAuthStore.setState({
-      user: { ...person, id: 'b', email: 'b@b.com' },
-      isAuthenticated: true,
-      isLoading: false,
-    });
-    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
-    spy.mockRestore();
-  });
 });
 
 function LocationProbe() {
@@ -506,19 +476,19 @@ function protectedTree(path: string, background = false) {
 }
 
 function SessionIntentBridge() {
-  const sessionUserId = useAuthStore((s) => (s.isAuthenticated ? (s.user?.id ?? '') : ''));
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const checkAuth = useAuthStore((s) => s.checkAuth);
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
   useEffect(() => {
-    if (!sessionUserId) return;
+    if (!isAuthenticated) return;
     let cancelled = false;
-    void authIntent.afterSessionEstablished(() => cancelled);
+    void afterSessionEstablished(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [sessionUserId]);
+  }, [isAuthenticated]);
   return null;
 }
 

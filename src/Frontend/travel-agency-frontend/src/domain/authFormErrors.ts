@@ -54,24 +54,9 @@ function readDetail(error: unknown): string | undefined {
  * Текст формы по статусу HTTP и, для 400, по `code` из ProblemDetails.
  * `detail` и список `errors` сюда не попадают: неизвестный код даёт запасную фразу формы.
  */
-function formErrorSource(error: unknown): unknown {
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'cookieReplaced' in error &&
-    (error as { cookieReplaced?: unknown }).cookieReplaced === true &&
-    'cause' in error &&
-    (error as { cause?: unknown }).cause != null
-  ) {
-    return (error as { cause: unknown }).cause;
-  }
-  return error;
-}
-
 export function authFormError(error: unknown, form: AuthFormKind): AuthFormError {
-  const source = formErrorSource(error);
-  const status = readStatus(source);
-  const code = readCode(source);
+  const status = readStatus(error);
+  const code = readCode(error);
 
   if (status === 502 && form === 'login') {
     return { place: 'toast', text: AUTH_FORM_TEXT.loginUnavailable };
@@ -83,7 +68,7 @@ export function authFormError(error: unknown, form: AuthFormKind): AuthFormError
     return { place: 'form', text: AUTH_FORM_TEXT.loginRateLimited };
   }
   if (status === 401 && code === 'AccountBlocked' && form === 'login') {
-    const detail = readDetail(source);
+    const detail = readDetail(error);
     if (detail?.startsWith('Доступ к аккаунту ограничен. Свяжитесь с поддержкой')) {
       return { place: 'form', text: detail };
     }

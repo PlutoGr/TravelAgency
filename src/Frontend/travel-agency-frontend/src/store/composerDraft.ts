@@ -200,9 +200,9 @@ export function adoptComposerDraft(from: string, to: string): void {
 }
 
 /**
- * Выход и конец сессии: оборвать загрузки, стереть черновики и удалить уже известные файлы.
+ * Выход, конец сессии и вход другого пользователя: оборвать загрузки и стереть черновики.
+ * Удаление уже известных файлов только запускается. Вызывающий его не ждёт.
  * Ответ, который всё же вернётся после обрыва, удаляет файл сам: эпоха уже сменилась.
- * Промис ждёт только эти удаления, не сами загрузки.
  */
 export function discardComposerDrafts(): Promise<void> {
   epoch += 1;
@@ -218,7 +218,8 @@ export function discardComposerDrafts(): Promise<void> {
   buckets.clear();
   moved.clear();
   for (const key of keys) notify(key);
-  return Promise.all(ids.map((id) => deleteChatAttachment(id))).then(() => undefined);
+  for (const id of ids) void deleteChatAttachment(id);
+  return Promise.resolve();
 }
 
 export function resetComposerDraftsForTests(): void {
