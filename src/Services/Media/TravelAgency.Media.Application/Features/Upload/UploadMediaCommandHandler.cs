@@ -132,7 +132,14 @@ public sealed class UploadMediaCommandHandler(
             throw;
         }
 
-        await repository.ReleaseScanAsync(mediaFile.Id, CancellationToken.None);
+        try
+        {
+            await repository.ReleaseScanAsync(mediaFile.Id, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Строка и байты уже сохранены. Проверка начнётся после паузы удержания.
+        }
 
         return ToResponse(mediaFile, false);
     }
