@@ -21,13 +21,34 @@ type AuthState = {
 // start and writes its result only while the value is unchanged, so a
 // page-load auth/me that answers after login cannot clear the session.
 let authGeneration = 0;
+// Поколение последнего выхода. Успешный вход после него сессию не возвращает.
+let signedOutGeneration = 0;
 
 function bumpAuthGeneration(): number {
   authGeneration += 1;
   return authGeneration;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+function noteSignedOut(): number {
+  signedOutGeneration = bumpAuthGeneration();
+  return authGeneration;
+}
+
+function acceptSignIn(
+  generation: number,
+  signedOutAtStart: number,
+  user: User,
+  set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
+): void {
+  if (signedOutGeneration !== signedOutAtStart) return;
+  if (generation !== authGeneration && get().isAuthenticated) return;
+  // Карта черновиков чистится сразу. Удаление файлов не держит вход.
+  void discardComposerDrafts();
+  set({ user, isAuthenticated: true });
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   // True until the first auth/me check finishes. A direct load or F5 of
@@ -36,14 +57,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
+    const signedOutAtStart = signedOutGeneration;
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.login({ email, password });
-      if (generation !== authGeneration) return;
-      // Карта черновиков чистится сразу. Удаление файлов не держит вход.
-      void discardComposerDrafts();
-      set({ user, isAuthenticated: true });
+      acceptSignIn(generation, signedOutAtStart, user, set, get);
     } finally {
       if (generation !== authGeneration) return;
       set({ isLoading: false });
@@ -51,13 +70,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   register: async (data) => {
+    const signedOutAtStart = signedOutGeneration;
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.register(data);
-      if (generation !== authGeneration) return;
-      void discardComposerDrafts();
-      set({ user, isAuthenticated: true });
+      acceptSignIn(generation, signedOutAtStart, user, set, get);
     } finally {
       if (generation !== authGeneration) return;
       set({ isLoading: false });
@@ -65,7 +83,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
-    const generation = bumpAuthGeneration();
+    const generation = noteSignedOut();
     try {
       await discardComposerDrafts();
       if (generation !== authGeneration) return;
@@ -87,7 +105,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user }),
 
   markSessionExpired: () => {
-    bumpAuthGeneration();
+    noteSignedOut();
     void discardComposerDrafts();
     void disconnectChat();
     set({ user: null, isAuthenticated: false, isLoading: false });

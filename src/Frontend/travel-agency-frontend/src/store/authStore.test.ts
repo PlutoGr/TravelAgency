@@ -123,6 +123,46 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(false);
     });
 
+    it('оставляет успешный ранний вход, если более поздний не удался', async () => {
+      let releaseFirst: (value: unknown) => void = () => {};
+      mockLogin
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseFirst = resolve;
+            }),
+        )
+        .mockRejectedValueOnce(new Error('Invalid'));
+
+      const first = useAuthStore.getState().login('a@b.com', 'secret');
+      await expect(useAuthStore.getState().login('bad@b.com', 'wrong')).rejects.toThrow('Invalid');
+      releaseFirst({ user: sampleUser });
+      await first;
+
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it('не возвращает сессию, если выход случился раньше ответа входа', async () => {
+      let releaseLogin: (value: unknown) => void = () => {};
+      mockLogin.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            releaseLogin = resolve;
+          }),
+      );
+      mockLogout.mockResolvedValue(undefined);
+
+      const pending = useAuthStore.getState().login('a@b.com', 'secret');
+      await useAuthStore.getState().logout();
+      releaseLogin({ user: sampleUser });
+      await pending;
+
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+
     it('не ждёт удаление файлов предыдущего черновика', async () => {
       let releaseDelete: () => void = () => {};
       mockUpload.mockResolvedValue({
