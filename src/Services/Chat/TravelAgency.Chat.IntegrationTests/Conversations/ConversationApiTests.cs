@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -24,10 +23,6 @@ namespace TravelAgency.Chat.IntegrationTests.Conversations;
 public class ConversationApiTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly string[] LegacyResponseFields =
-    [
-        "id", "bookingId", "senderId", "senderName", "senderRole", "text", "attachments", "createdAt"
-    ];
 
     private readonly ChatApiFixture _fixture;
 
@@ -481,33 +476,6 @@ public class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tk24_LegacyHubSend_FillsClientNameFromIdentity()
-    {
-        var clientId = Guid.NewGuid();
-        var managerId = Guid.NewGuid();
-        var bookingId = Guid.NewGuid();
-        StubIdentity(clientId, "Иван Клиент", AppRoles.Client);
-        StubIdentity(managerId, "Менеджер", AppRoles.Manager);
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(x => x.GetBookingClientIdAsync(bookingId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(clientId);
-        SetUser(managerId, AppRoles.Manager, "Менеджер");
-
-        try
-        {
-            await using var connection = Hub(JwtTokenHelper.GenerateToken(managerId, AppRoles.Manager));
-            await connection.StartAsync();
-            await connection.InvokeAsync("SendMessage", bookingId, "первым", (IReadOnlyList<string>?)null);
-        }
-        finally
-        {
-            RestoreUser();
-        }
-
-        (await LoadConversation(clientId)).ClientName.Should().Be("Иван Клиент");
-    }
-
-    [Fact]
     public async Task Tk25_BookingMustBelongToTheChatClient()
     {
         var client1 = Guid.NewGuid();
@@ -670,44 +638,6 @@ public class ConversationApiTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await http.GetAsync($"/chat/conversations/{conversationId}/messages?beforeSeq=3&afterSeq=1"))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task Tk28_LegacyMessages_AppearInNewFeed_OldShapeUnchanged()
-    {
-        var clientId = Guid.NewGuid();
-        var booking1 = Guid.NewGuid();
-        var booking2 = Guid.NewGuid();
-        StubBookingOwner(booking1, clientId);
-        StubBookingOwner(booking2, clientId);
-        StubIdentity(clientId, "Клиент", AppRoles.Client);
-        SetUser(clientId, AppRoles.Client, "Клиент");
-        try
-        {
-            await using var connection = Hub(JwtTokenHelper.GenerateToken(clientId, AppRoles.Client));
-            await connection.StartAsync();
-            await connection.InvokeAsync("SendMessage", booking1, "в первую", (IReadOnlyList<string>?)null);
-            await connection.InvokeAsync("SendMessage", booking2, "во вторую", (IReadOnlyList<string>?)null);
-        }
-        finally
-        {
-            RestoreUser();
-        }
-
-        var stored = await LoadConversation(clientId);
-        var feed = await Messages(clientId, AppRoles.Client, stored.Id);
-        feed.Messages.Select(message => message.BookingId).Should().Equal(booking1, booking2);
-
-        SetUser(clientId, AppRoles.Client, "Клиент");
-        using var http = Client(clientId, AppRoles.Client);
-        var legacy = await http.GetAsync($"/chat/booking/{booking1}/messages");
-        legacy.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var document = JsonDocument.Parse(await legacy.Content.ReadAsStringAsync());
-        var items = document.RootElement.EnumerateArray().ToList();
-        items.Should().ContainSingle();
-        items[0].GetProperty("text").GetString().Should().Be("в первую");
-        items[0].GetProperty("bookingId").GetGuid().Should().Be(booking1);
-        items[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(LegacyResponseFields);
     }
 
     [Fact]
@@ -1105,32 +1035,6 @@ public class ConversationApiTests : IAsyncLifetime
         _fixture.Factory.BookingGrpcClientMock
             .Setup(x => x.GetBookingClientAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BookingClientLink(BookingClientStatus.Found, clientId));
-    }
-
-    private void StubBookingOwner(Guid bookingId, Guid clientId)
-    {
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(x => x.GetBookingClientIdAsync(bookingId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(clientId);
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(x => x.CanWriteBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(x => x.ValidateBookingAccessAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-    }
-
-    private HubConnection Hub(string accessToken)
-    {
-        var factory = _fixture.Factory;
-        var baseAddress = factory.Server.BaseAddress ?? new Uri("http://localhost");
-        return new HubConnectionBuilder()
-            .WithUrl(new Uri(baseAddress, "hubs/chat"), options =>
-            {
-                options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
-                options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
-            })
-            .Build();
     }
 
     private static SendConversationMessageBody Body(string clientMessageId, string text, Guid? bookingId = null) =>

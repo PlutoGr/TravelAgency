@@ -350,7 +350,7 @@ public class ClientCardHandlerTests
         var chatFiles = Directory.GetFiles(Path.Combine(root, "src/Services/Chat"), "*.cs", SearchOption.AllDirectories);
         chatFiles.Should().NotContain(file => File.ReadAllText(file).Contains("GetUserPhone", StringComparison.Ordinal));
         var messageDto = File.ReadAllText(Path.Combine(
-            root, "src/Services/Chat/TravelAgency.Chat.Application/DTOs/ChatMessageDto.cs"));
+            root, "src/Services/Chat/TravelAgency.Chat.Application/DTOs/ConversationDtos.cs"));
         messageDto.Should().NotContain("Phone");
         messageDto.Should().NotContain("AvatarUrl");
         messageDto.Should().NotContain("Note");

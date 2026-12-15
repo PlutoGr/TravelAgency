@@ -88,14 +88,6 @@ public class ChatMessage
         return trimmed;
     }
 
-    public IReadOnlyList<string>? LegacyAttachmentIds()
-    {
-        if (Attachments is not { Count: > 0 })
-            return null;
-
-        return Attachments.Select(attachment => attachment.MediaId.ToString("D")).ToList();
-    }
-
     private static ChatMessage CreateAt(
         Guid conversationId,
         long seq,

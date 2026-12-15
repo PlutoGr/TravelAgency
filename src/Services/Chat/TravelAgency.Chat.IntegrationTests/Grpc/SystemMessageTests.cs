@@ -289,7 +289,7 @@ public class SystemMessageTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tk24_HumanMessage_FollowsTheCard_AndLegacyPathStays()
+    public async Task Tk24_HumanMessage_FollowsTheCard()
     {
         var clientId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
@@ -307,15 +307,6 @@ public class SystemMessageTests : IAsyncLifetime
             $"/chat/conversations/{first.ConversationId}/read",
             new MarkConversationReadBody(card.Seq));
         read.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(item => item.GetBookingClientIdAsync(bookingId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(clientId);
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(item => item.ValidateBookingAccessAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var legacy = await http.GetAsync($"/chat/booking/{bookingId}/messages");
-        legacy.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private ChatInternalService.ChatInternalServiceClient RawClient()

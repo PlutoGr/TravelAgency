@@ -1,13 +1,13 @@
 # TravelAgency Chat Service
 
-Микросервис чата в реальном времени для бронирований. REST API для истории сообщений, SignalR для live-сообщений. Целевая платформа: **.NET 10**.
+Микросервис одного чата клиента с агентством. REST для истории, SignalR для живых событий. Целевая платформа: **.NET 10**.
 
 ## Prerequisites
 
 - **.NET 10 SDK** — при нескольких SDK используйте `source scripts/use-dotnet10.sh` из корня репозитория
 - **PostgreSQL** — база `travel_chat` для хранения сообщений
 - **Redis** — для health checks (опционально; пустая строка отключает)
-- **Booking service** — для проверки доступа к бронированию (HTTP)
+- **Booking service** — заявки клиента, клиент заявки и список «Мои» (gRPC)
 
 ## Building this project
 
@@ -68,15 +68,20 @@ dotnet test src/Services/Chat/TravelAgency.Chat.IntegrationTests/
 
 ## API
 
-### REST (через Gateway)
+Один чат клиента с агентством. Все методы под `/chat` требуют вход.
 
-- **GET** `/api/v1/chat/booking/{bookingId}/messages` — список сообщений (JWT обязателен)
+### REST (через Gateway, префикс `/api/v1`)
 
-### SignalR (прямое подключение)
+- **GET** `/chat/conversations/me` — чат клиента
+- **GET** `/chat/conversations/{id}/messages` — лента, отбор `bookingId` или `withoutBooking`
+- **POST** `/chat/conversations/me/messages` и **POST** `/chat/conversations/{id}/messages` — отправка (`clientMessageId`, текст, необязательный `bookingId`)
+- **POST** `/chat/clients/{clientId}/messages` — сотрудник пишет клиенту первым
+
+### SignalR
 
 - **URL:** `http://localhost:5040/hubs/chat` (локально) или `http://chat-service:8080/hubs/chat` (Docker)
-- **Методы:** `JoinBookingGroup(bookingId)`, `SendMessage(bookingId, text, attachments?)`
-- **Событие:** `MessageReceived` — получение новых сообщений
+- **Методы:** `JoinConversation(conversationId)`, `LeaveConversation(conversationId)`, `Typing(conversationId)`
+- **События:** `MessageCreated`, `ReadUpTo`, `Typing`, `Presence`, `ConversationUpdated`
 
 ### Health Checks
 
@@ -86,9 +91,9 @@ dotnet test src/Services/Chat/TravelAgency.Chat.IntegrationTests/
 ## Sample Requests
 
 ```bash
-# Получить сообщения (требуется валидный JWT)
+# Лента чата (требуется валидный JWT)
 curl -H "Authorization: Bearer <token>" \
-  http://localhost:5040/chat/booking/{bookingId}/messages
+  http://localhost:5040/chat/conversations/{conversationId}/messages
 ```
 
-SignalR: используйте `@microsoft/signalr`; передавайте `access_token` в query string для WebSocket auth.
+Браузер открывает хаб через Gateway: cookie сессии, без `access_token` в адресе.

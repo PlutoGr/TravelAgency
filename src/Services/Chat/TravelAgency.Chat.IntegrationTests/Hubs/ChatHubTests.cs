@@ -1,6 +1,6 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.IntegrationTests.Helpers;
 using TravelAgency.Shared.Contracts.Authorization;
 using Xunit;
@@ -8,8 +8,7 @@ using Xunit;
 namespace TravelAgency.Chat.IntegrationTests.Hubs;
 
 /// <summary>
-/// Integration tests for Chat SignalR Hub at /hubs/chat.
-/// Uses Microsoft.AspNetCore.SignalR.Client to connect; IBookingGrpcClient is mocked to return true.
+/// Интеграционные проверки хаба чата на /hubs/chat.
 /// </summary>
 [Collection("Chat API")]
 public class ChatHubTests
@@ -48,37 +47,17 @@ public class ChatHubTests
     }
 
     [Fact]
-    public async Task JoinBookingGroup_WithAccess_JoinsGroup()
+    public async Task BookingHubMethods_AreGone()
     {
         var token = JwtTokenHelper.GenerateToken(role: AppRoles.Client);
         await using var connection = CreateHubConnection(_fixture.Factory, token);
         await connection.StartAsync();
+        var bookingId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
-        var bookingId = Guid.NewGuid();
+        var join = async () => await connection.InvokeAsync("JoinBookingGroup", bookingId);
+        var send = async () => await connection.InvokeAsync("SendMessage", bookingId, "текст", (IReadOnlyList<string>?)null);
 
-        var act = async () => await connection.InvokeAsync("JoinBookingGroup", bookingId);
-
-        await act.Should().NotThrowAsync();
-    }
-
-    [Fact(Skip = "SignalR test environment; Connect_WithValidJWT and JoinBookingGroup cover hub auth")]
-    public async Task SendMessage_WithAccess_BroadcastsToGroup()
-    {
-        var token = JwtTokenHelper.GenerateToken(role: AppRoles.Client);
-        await using var connection = CreateHubConnection(_fixture.Factory, token);
-        await connection.StartAsync();
-
-        var bookingId = Guid.NewGuid();
-        await connection.InvokeAsync("JoinBookingGroup", bookingId);
-
-        var tcs = new TaskCompletionSource<ChatMessageDto>();
-        connection.On<ChatMessageDto>("MessageReceived", msg => tcs.TrySetResult(msg));
-
-        var text = "Hello from integration test";
-        await connection.InvokeAsync("SendMessage", bookingId, text, (IReadOnlyList<string>?)null);
-
-        var receivedMessage = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        receivedMessage.Text.Should().Be(text);
-        receivedMessage.BookingId.Should().Be(bookingId);
+        await join.Should().ThrowAsync<HubException>();
+        await send.Should().ThrowAsync<HubException>();
     }
 }

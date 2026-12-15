@@ -84,32 +84,20 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tk3_RestAndLegacyHubSend_BothPublishMessageCreated_LegacyEventStays()
+    public async Task Tk3_RestSend_PublishesMessageCreated()
     {
         var clientId = Guid.NewGuid();
         var managerId = Guid.NewGuid();
-        var bookingId = Guid.NewGuid();
         var conversationId = await SeedAsync(clientId);
-        StubBookingClient(bookingId, clientId);
         await using var client = await ConnectAsync(clientId, AppRoles.Client);
         await using var manager = await ConnectAsync(managerId, AppRoles.Manager);
-        await client.Connection.InvokeAsync("JoinBookingGroup", bookingId);
-        await manager.Connection.InvokeAsync("JoinBookingGroup", bookingId);
 
         SetUser(managerId, AppRoles.Manager, "Менеджер");
         var rest = await SendToConversationAsync(managerId, AppRoles.Manager, conversationId, "tk3-rest", "Через REST");
         var restEvent = await WaitAsync(client.Messages, item => item.Message.Id == rest.Id);
         (await WaitAsync(manager.Messages, item => item.Message.Id == rest.Id)).Message.Text.Should().Be("Через REST");
         SameMessage(restEvent.Message, rest);
-
-        await manager.Connection.InvokeAsync("SendMessage", bookingId, "Через хаб", (IReadOnlyList<string>?)null);
-        var legacy = await WaitAsync(client.Legacy, item => item.Text == "Через хаб" && item.BookingId == bookingId);
-        legacy.SenderId.Should().Be(managerId.ToString());
-        legacy.SenderRole.Should().Be(nameof(SenderRole.Manager));
-        var created = await WaitAsync(client.Messages, item => item.Message.Text == "Через хаб");
-        created.ConversationId.Should().Be(conversationId);
-        (await WaitAsync(manager.Messages, item => item.Message.Id == created.Message.Id)).Message.Text.Should().Be("Через хаб");
-        (await WaitAsync(manager.Legacy, item => item.Id == legacy.Id)).BookingId.Should().Be(bookingId);
+        restEvent.ConversationId.Should().Be(conversationId);
     }
 
     [Fact]
@@ -798,13 +786,6 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
             .ReturnsAsync(new IdentityUserLookup(IdentityLookupStatus.Found, userId, name, role));
     }
 
-    private void StubBookingClient(Guid bookingId, Guid clientId)
-    {
-        _fixture.Factory.BookingGrpcClientMock
-            .Setup(x => x.GetBookingClientIdAsync(bookingId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(clientId);
-    }
-
     private async Task<ConversationMessageDto> SendOwnAsync(Guid clientId, string clientMessageId, string text)
     {
         StubIdentity(clientId, "Клиент", AppRoles.Client);
@@ -1069,7 +1050,6 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
         public ConcurrentQueue<ReadNote> Reads { get; } = new();
         public ConcurrentQueue<TypingNote> Typing { get; } = new();
         public ConcurrentQueue<PresenceNote> Presence { get; } = new();
-        public ConcurrentQueue<ChatMessageDto> Legacy { get; } = new();
 
         public static LiveConnection Open(ChatApiApplicationFactory factory, Guid userId, string role, long? sessionVersion)
         {
@@ -1088,7 +1068,6 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
             connection.On<Guid, string, long>("ReadUpTo", (id, side, seq) => live.Reads.Enqueue(new ReadNote(id, side, seq)));
             connection.On<Guid, string, string>("Typing", (id, side, name) => live.Typing.Enqueue(new TypingNote(id, side, name)));
             connection.On<string, bool, DateTime?>("Presence", (subject, online, seen) => live.Presence.Enqueue(new PresenceNote(subject, online, seen)));
-            connection.On<ChatMessageDto>("MessageReceived", message => live.Legacy.Enqueue(message));
             return live;
         }
 
