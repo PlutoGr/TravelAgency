@@ -143,6 +143,7 @@ export default function ConversationPane({
   const faces = useFaces(session.messages, viewer);
   const [highlight, setHighlight] = useState<FeedHighlight | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [queuedJump, setQueuedJump] = useState<string | null>(null);
   const request = useRef(0);
   const { ready, loading, error, locateBooking } = session;
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
@@ -215,6 +216,28 @@ export default function ConversationPane({
     };
   }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, ready]);
 
+  useEffect(() => {
+    if (!queuedJump || !ready || loading || error || lockBookingId) return;
+    const bookingId = queuedJump;
+    const requestId = ++request.current;
+    let cancelled = false;
+    void locateBooking(bookingId).then((result) => {
+      if (cancelled || request.current !== requestId || result === undefined) return;
+      if (result) {
+        setNotice(null);
+        setHighlight((current) => ({ id: result, token: (current?.token ?? 0) + 1 }));
+      } else {
+        setHighlight(null);
+        setNotice(JUMP_MISSED);
+      }
+      setQueuedJump((current) => (current === bookingId ? null : current));
+      if (jumpBookingId) onJumpSettled?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, queuedJump, ready]);
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="relative flex shrink-0 items-center gap-2 border-b border-sand px-3 py-3 md:px-4">
@@ -248,18 +271,7 @@ export default function ConversationPane({
             timeZone={timeZone}
             onSelect={(bookingId) => {
               setNotice(null);
-              const requestId = ++request.current;
-              void locateBooking(bookingId).then((result) => {
-                if (request.current !== requestId || result === undefined) return;
-                if (result) {
-                  setNotice(null);
-                  setHighlight((current) => ({ id: result, token: (current?.token ?? 0) + 1 }));
-                } else {
-                  setHighlight(null);
-                  setNotice(JUMP_MISSED);
-                }
-                if (jumpBookingId) onJumpSettled?.();
-              });
+              setQueuedJump(bookingId);
             }}
           />
         )}

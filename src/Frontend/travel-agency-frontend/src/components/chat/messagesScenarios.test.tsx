@@ -2049,4 +2049,58 @@ describe('переход к заявке', () => {
       ),
     ).toBe(true);
   });
+
+  it('выбор во время первой загрузки ждёт ленту и не сообщает, что начало не найдено', async () => {
+    const bookingId = 'booking-wait';
+    let release: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void = () => {};
+    vi.mocked(getConversationMessages).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T00:00:00Z' }],
+      }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 марта 2026/ }));
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+    await act(async () => {
+      release({
+        messages: [createdCard(bookingId, 2), threadMessage({ id: 'after', seq: 3, text: 'Уже в диалоге' })],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    expect(await screen.findByText('Уже в диалоге')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
+    );
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+  });
+
+  it('ошибка догрузки старой страницы не выдаёт загруженное сообщение за начало заявки', async () => {
+    const bookingId = 'booking-gap';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq != null) throw new Error('сеть');
+      return {
+        messages: [threadMessage({ id: 'later', seq: 8, text: 'Позже заявки', bookingId })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Позже заявки')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 апреля 2026/ }));
+    expect(await screen.findByText('Начало этой заявки в переписке не найдено')).toBeInTheDocument();
+    expect(screen.queryByRole('article')).not.toHaveAttribute('data-highlighted');
+    expect(document.querySelector('[data-highlighted="true"]')).toBeNull();
+  });
 });

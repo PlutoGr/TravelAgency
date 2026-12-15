@@ -405,7 +405,8 @@ export function useConversationSession(options: SessionOptions) {
           const nextSeq = minSeq(messagesRef.current);
           if (nextSeq == null || nextSeq >= beforeSeq) break;
         } catch {
-          break;
+          if (locateGen.current !== gen) return undefined;
+          return null;
         } finally {
           if (locateGen.current === gen) setLoadingOlder(false);
         }
