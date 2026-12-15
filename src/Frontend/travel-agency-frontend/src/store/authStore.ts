@@ -23,6 +23,12 @@ type AuthState = {
 let authGeneration = 0;
 // Поколение последнего выхода. Успешный вход после него сессию не возвращает.
 let signedOutGeneration = 0;
+// Поколение входа, который уже записан в хранилище.
+let publishedGeneration = 0;
+
+type SignInOutcome = { ok: true; user: User } | { ok: false };
+
+const signInOutcomes = new Map<number, SignInOutcome>();
 
 function bumpAuthGeneration(): number {
   authGeneration += 1;
@@ -31,24 +37,35 @@ function bumpAuthGeneration(): number {
 
 function noteSignedOut(): number {
   signedOutGeneration = bumpAuthGeneration();
+  publishedGeneration = signedOutGeneration;
+  for (const key of signInOutcomes.keys()) {
+    if (key <= signedOutGeneration) signInOutcomes.delete(key);
+  }
   return authGeneration;
 }
 
-function acceptSignIn(
-  generation: number,
-  signedOutAtStart: number,
-  user: User,
-  set: (partial: Partial<AuthState>) => void,
-  get: () => AuthState,
-): void {
-  if (signedOutGeneration !== signedOutAtStart) return;
-  if (generation !== authGeneration && get().isAuthenticated) return;
-  // Карта черновиков чистится сразу. Удаление файлов не держит вход.
-  void discardComposerDrafts();
-  set({ user, isAuthenticated: true });
+function settleSignIns(set: (partial: Partial<AuthState>) => void): void {
+  for (let generation = authGeneration; generation > signedOutGeneration; generation -= 1) {
+    const outcome = signInOutcomes.get(generation);
+    if (!outcome) return;
+    if (!outcome.ok) continue;
+    if (generation <= publishedGeneration) return;
+    publishedGeneration = generation;
+    // Карта черновиков чистится сразу. Удаление файлов не держит вход.
+    void discardComposerDrafts();
+    set({ user: outcome.user, isAuthenticated: true });
+    return;
+  }
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
+export function resetAuthAttemptsForTests(): void {
+  authGeneration = 0;
+  signedOutGeneration = 0;
+  publishedGeneration = 0;
+  signInOutcomes.clear();
+}
+
+export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
   // True until the first auth/me check finishes. A direct load or F5 of
@@ -57,28 +74,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    const signedOutAtStart = signedOutGeneration;
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.login({ email, password });
-      acceptSignIn(generation, signedOutAtStart, user, set, get);
+      signInOutcomes.set(generation, { ok: true, user });
+    } catch (error) {
+      signInOutcomes.set(generation, { ok: false });
+      throw error;
     } finally {
-      if (generation !== authGeneration) return;
-      set({ isLoading: false });
+      settleSignIns(set);
+      if (generation === authGeneration) set({ isLoading: false });
     }
   },
 
   register: async (data) => {
-    const signedOutAtStart = signedOutGeneration;
     const generation = bumpAuthGeneration();
     set({ isLoading: true });
     try {
       const { user } = await authApi.register(data);
-      acceptSignIn(generation, signedOutAtStart, user, set, get);
+      signInOutcomes.set(generation, { ok: true, user });
+    } catch (error) {
+      signInOutcomes.set(generation, { ok: false });
+      throw error;
     } finally {
-      if (generation !== authGeneration) return;
-      set({ isLoading: false });
+      settleSignIns(set);
+      if (generation === authGeneration) set({ isLoading: false });
     }
   },
 

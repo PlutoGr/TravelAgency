@@ -5,7 +5,7 @@ import {
   resetComposerDraftsForTests,
   writeComposerText,
 } from '@/store/composerDraft';
-import { useAuthStore } from './authStore';
+import { resetAuthAttemptsForTests, useAuthStore } from './authStore';
 import {
   clearSessionSignal,
   hasSessionSignal,
@@ -62,6 +62,7 @@ describe('authStore', () => {
     vi.clearAllMocks();
     clearSessionSignal();
     resetComposerDraftsForTests();
+    resetAuthAttemptsForTests();
     resetStore();
   });
 
@@ -142,6 +143,88 @@ describe('authStore', () => {
       expect(useAuthStore.getState().user).toEqual(sampleUser);
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
       expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it('не открывает раннюю сессию, пока более новый вход ещё идёт', async () => {
+      const newer = { ...sampleUser, id: 'u2', email: 'new@b.com' };
+      let releaseFirst: (value: unknown) => void = () => {};
+      let releaseSecond: (value: unknown) => void = () => {};
+      mockLogin
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseSecond = resolve;
+            }),
+        );
+
+      const first = useAuthStore.getState().login('old@b.com', 'secret');
+      const second = useAuthStore.getState().login('new@b.com', 'secret');
+      releaseFirst({ user: sampleUser });
+      await first;
+
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(useAuthStore.getState().user).toBeNull();
+
+      releaseSecond({ user: newer });
+      await second;
+
+      expect(useAuthStore.getState().user).toEqual(newer);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    });
+
+    it('после неудачной попытки берёт более новый успех, а не самый ранний', async () => {
+      const middle = { ...sampleUser, id: 'u2', email: 'mid@b.com' };
+      let releaseFirst: (value: unknown) => void = () => {};
+      let rejectSecond: (error: Error) => void = () => {};
+      let releaseThird: (value: unknown) => void = () => {};
+      let rejectFourth: (error: Error) => void = () => {};
+      const attempts = [
+        () =>
+          new Promise((resolve) => {
+            releaseFirst = resolve;
+          }),
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectSecond = reject;
+          }),
+        () =>
+          new Promise((resolve) => {
+            releaseThird = resolve;
+          }),
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectFourth = reject;
+          }),
+      ];
+      mockLogin.mockImplementation(() => {
+        const next = attempts.shift();
+        if (!next) return new Promise(() => undefined);
+        return next();
+      });
+
+      const first = useAuthStore.getState().login('old@b.com', 'secret');
+      const second = useAuthStore.getState().login('bad@b.com', 'wrong');
+      const third = useAuthStore.getState().login('mid@b.com', 'secret');
+      const fourth = useAuthStore.getState().login('later@b.com', 'wrong');
+      rejectSecond(new Error('Invalid'));
+      rejectFourth(new Error('Invalid'));
+      await expect(second).rejects.toThrow('Invalid');
+      await expect(fourth).rejects.toThrow('Invalid');
+      releaseFirst({ user: sampleUser });
+      await first;
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+
+      releaseThird({ user: middle });
+      await third;
+
+      expect(useAuthStore.getState().user).toEqual(middle);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
     it('не возвращает сессию, если выход случился раньше ответа входа', async () => {
