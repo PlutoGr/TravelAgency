@@ -2559,6 +2559,31 @@ describe('файлы в переписке', () => {
     );
   });
 
+  it('первое сообщение из карточки заявки переносит неотправленный файл', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    vi.mocked(getClientConversation).mockResolvedValue(details({ id: null, exists: false }));
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    vi.mocked(sendToClient).mockImplementation(async (_clientId, body) => {
+      vi.mocked(getClientConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+      return { ...saved(body, 1), conversationId: 'conv-born' };
+    });
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendToClient).toHaveBeenCalled());
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    expect(screen.getByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+  });
+
   it('живое сообщение с файлом выглядит так же, как сообщение из ленты', async () => {
     const attachment = {
       mediaId: 'live-1',
