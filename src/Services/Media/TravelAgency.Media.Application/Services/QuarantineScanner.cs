@@ -21,30 +21,34 @@ public sealed class QuarantineScanner(
     public async Task ScanPendingAsync(CancellationToken ct)
     {
         var settings = options.Value;
-        var now = time.GetUtcNow();
         var delay = settings.RetryDelay < TimeSpan.Zero ? TimeSpan.Zero : settings.RetryDelay;
         var hold = clamAv.Value.ScanTimeout < TimeSpan.Zero ? TimeSpan.Zero : clamAv.Value.ScanTimeout;
-        var leaseUntil = now + hold - delay;
-        if (leaseUntil < now)
-            leaseUntil = now;
         var batch = settings.BatchSize <= 0 ? 1 : settings.BatchSize;
-        var ids = await repository.ListDueScanIdsAsync(now, delay, batch, ct);
+        var ids = await repository.ListDueScanIdsAsync(time.GetUtcNow(), delay, batch, ct);
 
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            if (!await repository.TryClaimScanAsync(id, now, delay, leaseUntil, ct))
+            var claimedAt = time.GetUtcNow();
+            if (!await repository.TryClaimScanAsync(id, claimedAt, delay, LeaseUntil(claimedAt, hold, delay), ct))
                 continue;
 
             var file = await repository.GetByIdAsync(id, ct);
             if (file is null || !string.Equals(file.ScanStatus, ScanStatuses.Pending, StringComparison.Ordinal))
                 continue;
 
-            await ScanClaimedAsync(file, settings, ct);
+            await ScanClaimedAsync(file, settings, hold, delay, ct);
         }
+
+        await PurgeBlockedAsync(batch, ct);
     }
 
-    private async Task ScanClaimedAsync(MediaFile file, QuarantineScanSettings settings, CancellationToken ct)
+    private async Task ScanClaimedAsync(
+        MediaFile file,
+        QuarantineScanSettings settings,
+        TimeSpan hold,
+        TimeSpan delay,
+        CancellationToken ct)
     {
         MemoryStream? local = null;
         try
@@ -59,7 +63,7 @@ public sealed class QuarantineScanner(
             var result = await antivirus.ScanAsync(local, ct);
             if (result.Verdict == AntivirusVerdict.Infected)
             {
-                await BlockAsync(file, ct);
+                await BlockAsync(file, hold, delay, ct);
                 return;
             }
 
@@ -73,7 +77,7 @@ public sealed class QuarantineScanner(
             }
 
             local.Position = 0;
-            await AcceptAsync(file, local, settings, ct);
+            await AcceptAsync(file, local, settings, hold, delay, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -91,8 +95,11 @@ public sealed class QuarantineScanner(
         }
     }
 
-    private async Task BlockAsync(MediaFile file, CancellationToken ct)
+    private async Task BlockAsync(MediaFile file, TimeSpan hold, TimeSpan delay, CancellationToken ct)
     {
+        if (!await RenewLeaseAsync(file.Id, hold, delay, ct))
+            return;
+
         var quarantineKey = file.StorageKey;
         if (!await repository.TryMarkScanBlockedAsync(file.Id, ct))
             return;
@@ -115,8 +122,13 @@ public sealed class QuarantineScanner(
         MediaFile file,
         MemoryStream local,
         QuarantineScanSettings settings,
+        TimeSpan hold,
+        TimeSpan delay,
         CancellationToken ct)
     {
+        if (!await RenewLeaseAsync(file.Id, hold, delay, ct))
+            return;
+
         var quarantineKey = file.StorageKey;
         var cleanKey = quarantineKey.StartsWith("quarantine/", StringComparison.Ordinal)
             ? quarantineKey["quarantine/".Length..]
@@ -157,16 +169,28 @@ public sealed class QuarantineScanner(
 
         if (!await repository.TryMarkScanCleanAsync(file, cleanKey, ct))
         {
-            await storage.DeleteAsync(cleanKey, ct);
-            if (preview is not null)
-                await storage.DeleteAsync(preview.Value.Key, ct);
+            await DeleteLostCleanCopyAsync(file.Id, cleanKey, preview, ct);
             return;
         }
 
         if (preview is { } ready)
         {
-            file.AddThumbnail(ready.Key, ready.Width, ready.Height, MediaPurposes.ChatPreviewSize);
-            await repository.SaveChangesAsync(ct);
+            try
+            {
+                file.AddThumbnail(ready.Key, ready.Width, ready.Height, MediaPurposes.ChatPreviewSize);
+                await repository.SaveChangesAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Миниатюра файла {MediaId} не записана, проверка повторится", file.Id);
+                if (await repository.RevertCleanToPendingAsync(file.Id, cleanKey, quarantineKey, ct))
+                    await repository.DeferScanAsync(file.Id, time.GetUtcNow(), ct);
+                return;
+            }
         }
 
         try
@@ -181,5 +205,56 @@ public sealed class QuarantineScanner(
         {
             logger.LogWarning(ex, "Карантин файла {MediaId} не удалён после переноса", file.Id);
         }
+    }
+
+    private async Task DeleteLostCleanCopyAsync(
+        Guid id,
+        string cleanKey,
+        (string Key, int Width, int Height)? preview,
+        CancellationToken ct)
+    {
+        var current = await repository.GetByIdAsync(id, ct);
+        if (current is null
+            || string.Equals(current.ScanStatus, ScanStatuses.Clean, StringComparison.Ordinal)
+            || string.Equals(current.ScanStatus, ScanStatuses.Pending, StringComparison.Ordinal))
+            return;
+
+        await storage.DeleteAsync(cleanKey, ct);
+        if (preview is not null)
+            await storage.DeleteAsync(preview.Value.Key, ct);
+    }
+
+    private async Task PurgeBlockedAsync(int limit, CancellationToken ct)
+    {
+        var stuck = await repository.ListBlockedQuarantineAsync(limit, ct);
+        foreach (var (id, storageKey) in stuck)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await storage.DeleteAsync(storageKey, ct);
+                await repository.ForgetBlockedBytesAsync(id, $"purged/{id:N}", ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Карантин заблокированного файла {MediaId} не удалён", id);
+            }
+        }
+    }
+
+    private Task<bool> RenewLeaseAsync(Guid id, TimeSpan hold, TimeSpan delay, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return repository.TryRenewScanLeaseAsync(id, LeaseUntil(now, hold, delay), ct);
+    }
+
+    private static DateTimeOffset LeaseUntil(DateTimeOffset now, TimeSpan hold, TimeSpan delay)
+    {
+        var leaseUntil = now + hold - delay;
+        return leaseUntil < now ? now : leaseUntil;
     }
 }

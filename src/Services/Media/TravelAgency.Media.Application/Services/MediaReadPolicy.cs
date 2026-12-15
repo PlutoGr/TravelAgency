@@ -55,12 +55,16 @@ public static class MediaReadPolicy
         return extension.Length > 0 && DangerousExtensions.Contains(extension);
     }
 
-    /// <summary>Тип ответа на скачивание. Картинка — только проверенное безопасное изображение.</summary>
+    /// <summary>Тип ответа на скачивание. Картинка — только проверенное изображение с пересобранной миниатюрой.</summary>
     public static string DownloadContentType(MediaFile file)
     {
-        if (IsSafeImage(file.ContentType) && !HasDangerousExtension(file.OriginalFileName))
-            return file.ContentType;
+        if (!IsSafeImage(file.ContentType) || HasDangerousExtension(file.OriginalFileName))
+            return AttachmentContentDisposition.OctetStream;
 
-        return AttachmentContentDisposition.OctetStream;
+        if (MediaPurposes.IsChatAttachment(file.Purpose)
+            && !file.Thumbnails.Any(thumbnail => thumbnail.SizeCode == MediaPurposes.ChatPreviewSize))
+            return AttachmentContentDisposition.OctetStream;
+
+        return file.ContentType;
     }
 }

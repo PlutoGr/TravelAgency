@@ -37,6 +37,12 @@ public interface IMediaFileRepository
         int limit,
         CancellationToken ct = default);
 
+    /// <summary>Продлевает захват, пока файл ещё «Проверяется».</summary>
+    Task<bool> TryRenewScanLeaseAsync(Guid id, DateTimeOffset leaseUntil, CancellationToken ct = default);
+
+    /// <summary>После записи байтов файл можно брать на проверку сразу.</summary>
+    Task ReleaseScanAsync(Guid id, CancellationToken ct = default);
+
     /// <summary>
     /// Забирает файл в проверку один раз. Второй параллельный вызов получает false.
     /// <paramref name="leaseUntil"/> держит файл до конца проверки, даже если она длиннее паузы повтора.
@@ -62,6 +68,23 @@ public interface IMediaFileRepository
     /// Ставит «Заблокирован», только пока статус ещё «Проверяется».
     /// </summary>
     Task<bool> TryMarkScanBlockedAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Возвращает «Проверяется», если этот проход сам поставил «Проверен» и миниатюра не сохранилась.
+    /// </summary>
+    Task<bool> RevertCleanToPendingAsync(
+        Guid id,
+        string cleanKey,
+        string quarantineKey,
+        CancellationToken ct = default);
+
+    /// <summary>Заблокированные файлы, чьи байты ещё лежат в карантине.</summary>
+    Task<IReadOnlyList<(Guid Id, string StorageKey)>> ListBlockedQuarantineAsync(
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>Забывает ключ карантина после удаления байтов заблокированного файла.</summary>
+    Task ForgetBlockedBytesAsync(Guid id, string purgedKey, CancellationToken ct = default);
 
     /// <summary>
     /// Считает загрузки и добавляет строку в одной сериализуемой транзакции.

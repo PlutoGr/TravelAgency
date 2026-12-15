@@ -53,8 +53,18 @@ public class AttachmentContentDispositionTests
             8,
             8,
             scanStatus: ScanStatuses.Clean);
+        var declaredOnly = MediaFile.Create(
+            "note.jpg",
+            "image/jpeg",
+            10,
+            "key",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            scanStatus: ScanStatuses.Clean);
+        photo.AddThumbnail("key-preview-feed", 20, 20, MediaPurposes.ChatPreviewSize);
 
         MediaReadPolicy.DownloadContentType(htmlNamedJpeg).Should().Be(AttachmentContentDisposition.OctetStream);
+        MediaReadPolicy.DownloadContentType(declaredOnly).Should().Be(AttachmentContentDisposition.OctetStream);
         MediaReadPolicy.DownloadContentType(photo).Should().Be("image/jpeg");
     }
 }

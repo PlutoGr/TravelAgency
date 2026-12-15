@@ -127,10 +127,14 @@ public sealed class MediaFile
         ScanStatus = ScanStatuses.Blocked;
     }
 
+    /// <summary>Пока байты ещё пишутся в карантин, проверку не начинать.</summary>
+    public void HoldScan(DateTimeOffset until) => LastScanAttemptAt = until;
+
     /// <summary>Содержимое не оказалось картинкой, которую можно отдать как изображение.</summary>
     public void NoteNotAnImage()
     {
-        if (Width is null && Height is null)
+        var declaredImage = ContentType is "image/jpeg" or "image/png" or "image/webp" or "image/gif";
+        if (!declaredImage && Width is null && Height is null)
             return;
 
         ContentType = "application/octet-stream";

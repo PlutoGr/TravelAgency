@@ -109,6 +109,7 @@ public sealed class UploadMediaCommandHandler(
             now,
             chatClientId,
             ScanStatuses.Pending);
+        mediaFile.HoldScan(now);
 
         var reserved = await repository.TryReserveChatUploadAsync(
             mediaFile,
@@ -127,9 +128,11 @@ public sealed class UploadMediaCommandHandler(
         }
         catch
         {
-            await repository.RemoveAsync(mediaFile.Id, ct);
+            await repository.RemoveAsync(mediaFile.Id, CancellationToken.None);
             throw;
         }
+
+        await repository.ReleaseScanAsync(mediaFile.Id, CancellationToken.None);
 
         return ToResponse(mediaFile, false);
     }
