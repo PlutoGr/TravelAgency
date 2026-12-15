@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
@@ -96,16 +95,16 @@ public class ChatConversationModelTests
     }
 
     [Fact]
-    public async Task Tk7_DuplicateEventKey_IsRejectedByUniqueConstraint()
+    public async Task Tk7_DuplicateEventKey_ReturnsExistingAndDoesNotAdvanceSeq()
     {
         var clientId = Guid.NewGuid();
-        await Append(Draft(clientId, "system", "событие", eventKey: "K", senderRole: SenderRole.System));
+        var first = await Append(Draft(clientId, "system", "событие", eventKey: "K", senderRole: SenderRole.System));
 
-        var act = async () => await Append(Draft(clientId, "system", "повтор события", eventKey: "K", senderRole: SenderRole.System));
+        var repeat = await Append(Draft(clientId, "system", "повтор события", eventKey: "K", senderRole: SenderRole.System));
 
-        var error = await act.Should().ThrowAsync<DbUpdateException>();
-        error.Which.InnerException.Should().BeOfType<PostgresException>()
-            .Which.ConstraintName.Should().Be("ux_chat_messages_event_key");
+        repeat.Id.Should().Be(first.Id);
+        repeat.Seq.Should().Be(first.Seq);
+        repeat.Text.Should().Be("событие");
         var conversation = await LoadConversation(clientId);
         conversation.LastSeq.Should().Be(1);
         (await CountMessages(conversation.Id)).Should().Be(1);

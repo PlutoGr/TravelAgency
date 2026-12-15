@@ -357,6 +357,13 @@ public class SystemMessageTests : IAsyncLifetime
     private async Task<ConversationMessageDto> SendOwn(Guid clientId, string text, string clientMessageId, Guid? bookingId = null)
     {
         StubIdentity(clientId, "Клиент", AppRoles.Client);
+        if (bookingId is Guid owned)
+        {
+            _fixture.Factory.BookingGrpcClientMock
+                .Setup(item => item.GetBookingClientAsync(owned, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new BookingClientLink(BookingClientStatus.Found, clientId));
+        }
+
         SetUser(clientId, AppRoles.Client, "Клиент");
         using var http = Client(clientId, AppRoles.Client);
         var response = await http.PostAsJsonAsync(
