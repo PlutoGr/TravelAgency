@@ -1486,7 +1486,7 @@ describe('сценарии переписки', () => {
       if (query?.withoutBooking) return { messages: [], hasMoreBefore: false, hasMoreAfter: false };
       return { messages: [card], hasMoreBefore: false, hasMoreAfter: false };
     });
-    renderPane({
+    const fullDialog = renderPane({
       details: details({
         bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
       }),
@@ -1500,6 +1500,7 @@ describe('сценарии переписки', () => {
       expect(call[1]?.bookingId).toBeUndefined();
       expect(call[1]?.withoutBooking).toBeUndefined();
     }
+    fullDialog.unmount();
 
     vi.mocked(getMyConversation).mockResolvedValue(
       details({
