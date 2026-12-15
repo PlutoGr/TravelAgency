@@ -49,8 +49,7 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     }
 
     /// <summary>
-    /// Mock for IBookingGrpcClient. Default: returns true for any bookingId/userId.
-    /// Configure per-test for GetMessages_WithInvalidBooking_Returns403.
+    /// Подмена IBookingGrpcClient. По умолчанию пустые успешные ответы новых методов.
     /// </summary>
     public Mock<IBookingGrpcClient> BookingGrpcClientMock { get; } = new();
 
@@ -125,15 +124,6 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             services.AddScoped<ChatDbContext>(sp => new ChatDbContext(options));
             services.AddScoped<DbContextOptions<ChatDbContext>>(_ => options);
 
-            BookingGrpcClientMock
-                .Setup(x => x.ValidateBookingAccessAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            BookingGrpcClientMock
-                .Setup(x => x.CanWriteBookingAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            BookingGrpcClientMock
-                .Setup(x => x.GetBookingClientIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(TestUserId);
             ApplyConversationClientDefaults();
 
             services.RemoveAll<TimeProvider>();
@@ -145,8 +135,7 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
 
-            // Mock ICurrentUserService: SignalR Hub in WebApplicationFactory doesn't populate HttpContext.User.
-            // SendMessageCommandHandler requires UserId != Guid.Empty.
+            // SignalR в WebApplicationFactory не заполняет HttpContext.User. Отправка читает пользователя из этой подмены.
             CurrentUserServiceMock
                 .Setup(x => x.UserId)
                 .Returns(TestUserId);

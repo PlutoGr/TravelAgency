@@ -1,10 +1,8 @@
 using System.Security.Claims;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.Access;
-using TravelAgency.Chat.Application.Features.Messages.Commands.SendMessage;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -15,8 +13,6 @@ namespace TravelAgency.Chat.API.Hubs;
 // Любой подтверждённый пользователь: неизвестная роль остаётся только в user:{id}.
 [Authorize]
 public class ChatHub(
-    IMediator mediator,
-    IBookingGrpcClient bookingGrpcClient,
     IChatConversationRepository conversations,
     IChatPresenceRepository presence,
     IIdentityGrpcClient identity,
@@ -97,27 +93,6 @@ public class ChatHub(
         var name = await AuthorNameAsync(userId);
         await Clients.OthersInGroup(ChatRealtimeNames.Conversation(conversationId))
             .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
-    }
-
-    public async Task JoinBookingGroup(Guid bookingId)
-    {
-        await EnsureBookingAccessAsync(bookingId);
-        await Groups.AddToGroupAsync(Context.ConnectionId, ChatRealtimeNames.Booking(bookingId), Context.ConnectionAborted);
-    }
-
-    public async Task SendMessage(Guid bookingId, string text, IReadOnlyList<string>? attachments = null)
-    {
-        await EnsureCanWriteAsync(bookingId);
-        var message = await mediator.Send(new SendMessageCommand(bookingId, text, attachments), Context.ConnectionAborted);
-        try
-        {
-            await Clients.Group(ChatRealtimeNames.Booking(bookingId))
-                .SendAsync(ChatRealtimeNames.MessageReceived, message, Context.ConnectionAborted);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Не удалось разослать {Operation} {SubjectId}", ChatRealtimeNames.MessageReceived, message.Id);
-        }
     }
 
     private async Task PublishPresenceAsync(ChatConnectionChange? change)
@@ -269,21 +244,5 @@ public class ChatHub(
             DateTimeKind.Local => time.ToUniversalTime(),
             _ => DateTime.SpecifyKind(time, DateTimeKind.Utc)
         };
-    }
-
-    private async Task EnsureBookingAccessAsync(Guid bookingId)
-    {
-        var userId = Caller().UserId;
-        var canAccess = await bookingGrpcClient.ValidateBookingAccessAsync(bookingId, userId, Context.ConnectionAborted);
-        if (!canAccess)
-            throw new HubException("You do not have access to this booking.");
-    }
-
-    private async Task EnsureCanWriteAsync(Guid bookingId)
-    {
-        var userId = Caller().UserId;
-        var canWrite = await bookingGrpcClient.CanWriteBookingAsync(bookingId, userId, Context.ConnectionAborted);
-        if (!canWrite)
-            throw new HubException("You do not have permission to write in this booking.");
     }
 }

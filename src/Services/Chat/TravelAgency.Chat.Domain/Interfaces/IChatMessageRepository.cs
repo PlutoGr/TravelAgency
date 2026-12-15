@@ -5,8 +5,6 @@ namespace TravelAgency.Chat.Domain.Interfaces;
 
 public interface IChatMessageRepository
 {
-    Task<IReadOnlyList<ChatMessage>> GetByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
-
     /// <summary>Уже сохранённое сообщение этого автора с тем же client_message_id. Пусто, если чата или сообщения нет.</summary>
     Task<ChatMessage?> FindByClientMessageAsync(
         Guid clientId,

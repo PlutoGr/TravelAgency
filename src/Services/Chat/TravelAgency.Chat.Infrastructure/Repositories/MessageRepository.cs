@@ -18,14 +18,6 @@ public class MessageRepository : IChatMessageRepository
         _clock = clock;
     }
 
-    public async Task<IReadOnlyList<ChatMessage>> GetByBookingIdAsync(Guid bookingId, CancellationToken ct = default)
-    {
-        return await _db.Messages
-            .Where(m => m.BookingId == bookingId)
-            .OrderBy(m => m.Seq)
-            .ToListAsync(ct);
-    }
-
     public async Task<ChatMessage?> FindByClientMessageAsync(
         Guid clientId,
         string senderId,
