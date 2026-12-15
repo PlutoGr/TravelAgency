@@ -2153,14 +2153,15 @@ describe('переход к заявке', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('button', { name: /Второй Клиент/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Первый Клиент/ }));
+    expect(screen.getByTestId('booking-param')).toHaveTextContent('booking-1');
     fireEvent.click(screen.getByRole('button', { name: /Второй Клиент/ }));
     await waitFor(() => expect(screen.getByTestId('booking-param')).toHaveTextContent(''));
   });
 
-  it('поздняя страница «Раньше» не возвращает флаг истории и не оставляет загрузку', async () => {
+  it('«Раньше» и переход делят одну страницу и находят карточку', async () => {
     const pending: Array<(page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void> = [];
     const readyId = 'booking-ready';
-    const farId = 'booking-far';
     vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
       if (query?.beforeSeq == null) {
         return {
@@ -2173,21 +2174,20 @@ describe('переход к заявке', () => {
     });
     renderPane({
       details: details({
-        bookings: [
-          { id: farId, status: 'New', assignedManagerId: null, createdAt: '2026-04-02T00:00:00Z' },
-          { id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' },
-        ],
+        bookings: [{ id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
       }),
     });
     expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
-    fireEvent.click(screen.getByRole('option', { name: /2 апреля 2026/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Раньше' }));
     await waitFor(() => expect(pending).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
     fireEvent.click(screen.getByRole('option', { name: /1 марта 2026/ }));
-    await waitFor(() => expect(pending).toHaveLength(2));
     await act(async () => {
-      pending[1]({
+      await Promise.resolve();
+    });
+    expect(pending).toHaveLength(1);
+    await act(async () => {
+      pending[0]({
         messages: [createdCard(readyId, 5)],
         hasMoreBefore: false,
         hasMoreAfter: false,
@@ -2196,14 +2196,7 @@ describe('переход к заявке', () => {
     await waitFor(() =>
       expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
     );
-    await act(async () => {
-      pending[0]({
-        messages: [threadMessage({ id: 'stale', seq: 15, text: 'Устаревшая страница' })],
-        hasMoreBefore: true,
-        hasMoreAfter: false,
-      });
-    });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Загрузка…' })).not.toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: 'Раньше' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Загрузка…' })).not.toBeInTheDocument();
   });
 });

@@ -364,27 +364,39 @@ export function useConversationSession(options: SessionOptions) {
     void deliver(message.clientMessageId, message.text);
   }, [deliver]);
 
+  const inflightOlder = useRef(new Map<number, Promise<unknown>>());
+
+  const fetchOlder = useCallback((conversationId: string, beforeSeq: number) => {
+    const existing = inflightOlder.current.get(beforeSeq);
+    if (existing) return existing;
+    optionsRef.current.onBeforeLoadOlder?.();
+    const token = ++historyToken.current;
+    olderInFlight.current += 1;
+    setLoadingOlder(true);
+    const promise = getConversationMessages(conversationId, queryOf(optionsRef.current, { beforeSeq }))
+      .then((page) => {
+        remember(upsertAll(page.messages, messagesRef.current));
+        if (token === historyToken.current) {
+          hasMoreBeforeRef.current = page.hasMoreBefore;
+          setHasMoreBefore(page.hasMoreBefore);
+        }
+        return page;
+      })
+      .finally(() => {
+        if (inflightOlder.current.get(beforeSeq) === promise) inflightOlder.current.delete(beforeSeq);
+        olderInFlight.current = Math.max(0, olderInFlight.current - 1);
+        if (olderInFlight.current === 0) setLoadingOlder(false);
+      });
+    inflightOlder.current.set(beforeSeq, promise);
+    return promise;
+  }, [remember]);
+
   const loadOlder = useCallback(() => {
     const current = optionsRef.current;
     const beforeSeq = minSeq(messagesRef.current);
     if (!current.conversationId || beforeSeq == null) return;
-    current.onBeforeLoadOlder?.();
-    const token = ++historyToken.current;
-    olderInFlight.current += 1;
-    setLoadingOlder(true);
-    void getConversationMessages(current.conversationId, queryOf(current, { beforeSeq }))
-      .then((page) => {
-        remember(upsertAll(page.messages, messagesRef.current));
-        if (token !== historyToken.current) return;
-        hasMoreBeforeRef.current = page.hasMoreBefore;
-        setHasMoreBefore(page.hasMoreBefore);
-      })
-      .catch(() => {})
-      .finally(() => {
-        olderInFlight.current = Math.max(0, olderInFlight.current - 1);
-        if (olderInFlight.current === 0) setLoadingOlder(false);
-      });
-  }, [remember]);
+    void fetchOlder(current.conversationId, beforeSeq).catch(() => {});
+  }, [fetchOlder]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;
@@ -397,37 +409,24 @@ export function useConversationSession(options: SessionOptions) {
         if (!hasMoreBeforeRef.current) break;
         const beforeSeq = minSeq(messagesRef.current);
         if (beforeSeq == null) break;
-        optionsRef.current.onBeforeLoadOlder?.();
-        const token = ++historyToken.current;
-        olderInFlight.current += 1;
-        setLoadingOlder(true);
         try {
-          const page = await getConversationMessages(
-            conversationId,
-            queryOf(optionsRef.current, { beforeSeq }),
-          );
+          await fetchOlder(conversationId, beforeSeq);
           if (locateGen.current !== gen) return undefined;
-          remember(upsertAll(page.messages, messagesRef.current));
-          if (token === historyToken.current) {
-            hasMoreBeforeRef.current = page.hasMoreBefore;
-            setHasMoreBefore(page.hasMoreBefore);
-          }
           const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
           if (card) return card.id;
           const nextSeq = minSeq(messagesRef.current);
           if (nextSeq == null || nextSeq >= beforeSeq) break;
         } catch {
           if (locateGen.current !== gen) return undefined;
+          const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
+          if (card) return card.id;
           return null;
-        } finally {
-          olderInFlight.current = Math.max(0, olderInFlight.current - 1);
-          if (olderInFlight.current === 0) setLoadingOlder(false);
         }
       }
     }
     if (locateGen.current !== gen) return undefined;
     return earliestBookingMessage(messagesRef.current, bookingId)?.id ?? null;
-  }, [remember]);
+  }, [fetchOlder]);
 
   return {
     messages,

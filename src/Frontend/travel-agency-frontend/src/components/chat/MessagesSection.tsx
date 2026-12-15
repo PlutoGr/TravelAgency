@@ -197,7 +197,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('chat', id);
-      next.delete('booking');
+      if (prev.get('chat') !== id) next.delete('booking');
       return next;
     });
     setPhoneOpen(true);
