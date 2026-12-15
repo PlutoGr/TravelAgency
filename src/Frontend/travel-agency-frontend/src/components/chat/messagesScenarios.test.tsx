@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
@@ -290,8 +289,10 @@ describe('сценарии переписки', () => {
     expect(screen.queryByText(/в сети/)).not.toBeInTheDocument();
     expect(screen.queryByText(/не в сети/)).not.toBeInTheDocument();
 
-    emit('onPresence', 'agency', true, null);
-    expect(await screen.findByText('в сети')).toBeInTheDocument();
+    await waitFor(() => {
+      emit('onPresence', 'agency', true, null);
+      expect(screen.getByText('в сети')).toBeInTheDocument();
+    });
 
     vi.mocked(sendMyMessage).mockImplementation(async (body) => {
       vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
@@ -302,7 +303,7 @@ describe('сценарии переписки', () => {
     expect(sendMyMessage).toHaveBeenCalled();
   });
 
-  it('5. фильтр по заявке и карточка заявки открывают тот же диалог', async () => {
+  it('5. переход к заявке и карточка заявки открывают тот же диалог', async () => {
     const bookingId = 'booking-1';
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [
@@ -326,13 +327,12 @@ describe('сценарии переписки', () => {
     });
     renderPane({
       details: details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-01T12:00:00Z' }],
       }),
-      onFilter: () => {},
     });
-    expect(await screen.findByRole('button', { name: 'Все сообщения' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Заявка/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Без заявки' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Перейти к заявке' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Заявка/ })).toHaveAttribute('href', '/dashboard/bookings/booking-1');
 
     vi.mocked(getMyConversation).mockResolvedValue(details());
@@ -342,7 +342,10 @@ describe('сценарии переписки', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Весь диалог' })).toHaveAttribute('href', '/dashboard/messages');
+    expect(screen.getByRole('link', { name: 'Весь диалог' })).toHaveAttribute(
+      'href',
+      '/dashboard/messages?booking=booking-1',
+    );
     await waitFor(() =>
       expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ bookingId })),
     );
@@ -357,7 +360,7 @@ describe('сценарии переписки', () => {
     );
     expect(await screen.findByRole('link', { name: 'Весь диалог' })).toHaveAttribute(
       'href',
-      '/manager/messages?chat=conv-1',
+      '/manager/messages?chat=conv-1&booking=booking-1',
     );
     expect(sendToClient).not.toHaveBeenCalled();
   });
@@ -624,7 +627,7 @@ describe('сценарии переписки', () => {
     expect(screen.queryByLabelText('Диалог')).not.toBeInTheDocument();
   });
 
-  it('смена вкладки открывает первую строку нового списка и сбрасывает фильтр', async () => {
+  it('смена вкладки открывает первую строку нового списка', async () => {
     signIn('manager');
     let releaseAll: ((page: { items: { id: string; clientId: string; clientName: string; lastMessageText: string; lastMessageAt: string; unreadCount: number; managerId: string; managerName: string }[]; nextCursor: null }) => void) | null = null;
     vi.mocked(listConversations).mockImplementation(async (tab) => {
@@ -658,7 +661,7 @@ describe('сценарии переписки', () => {
             id: 'booking-1',
             status: 'in_progress',
             assignedManagerId: 'manager-1',
-            createdAt: '2026-04-01T00:00:00Z',
+            createdAt: '2026-04-01T12:00:00Z',
           },
         ],
       }),
@@ -669,9 +672,7 @@ describe('сценарии переписки', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('button', { name: /Заявка/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Заявка/ }));
-    expect(screen.getByRole('button', { name: /Заявка/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: 'Перейти к заявке' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
     await act(async () => {
@@ -698,7 +699,8 @@ describe('сценарии переписки', () => {
     });
     expect(await screen.findAllByText('Общий клиент')).toHaveLength(2);
     await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-all'));
-    expect(screen.getByRole('button', { name: 'Все сообщения' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
   });
 
   it('возврат по истории сразу убирает чаты предыдущей вкладки', async () => {
@@ -1462,7 +1464,7 @@ describe('сценарии переписки', () => {
     expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ afterSeq: 2 }));
   });
 
-  it('ТК-29 фильтр по заявке оставляет карточку, «без заявки» её скрывает', async () => {
+  it('ТК-29 полный диалог не фильтрует карточку, карточка заявки по-прежнему фильтрует', async () => {
     const bookingId = 'booking-card';
     const card: ThreadMessage = {
       id: 'card-filter',
@@ -1486,48 +1488,25 @@ describe('сценарии переписки', () => {
       if (query?.withoutBooking) return { messages: [], hasMoreBefore: false, hasMoreAfter: false };
       return { messages: [card], hasMoreBefore: false, hasMoreAfter: false };
     });
-    function FilterHarness() {
-      const [filter, setFilter] = useState<
-        { kind: 'all' } | { kind: 'booking'; bookingId: string } | { kind: 'none' }
-      >({ kind: 'all' });
-      return (
-        <MemoryRouter>
-          <ConversationPane
-            details={details({
-              bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
-            })}
-            viewer={clientViewer}
-            filter={filter}
-            onFilter={setFilter}
-            emptyTitle="Турагентство"
-            emptyText="Напишите в турагентство — менеджер ответит в этом диалоге."
-            send={(input) => sendMyMessage(input)}
-            now={NOW}
-            timeZone="UTC"
-          />
-        </MemoryRouter>
-      );
-    }
-    const view = render(<FilterHarness />);
+    const fullDialog = renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
+      }),
+    });
     expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
     expect(screen.getByText('2 дня')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Заявка/ }));
-    await waitFor(() =>
-      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ bookingId })),
-    );
-    expect(screen.getByTestId('booking-event-card')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Без заявки' }));
-    await waitFor(() =>
-      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ withoutBooking: true })),
-    );
-    await waitFor(() => expect(screen.queryByTestId('booking-event-card')).not.toBeInTheDocument());
-    view.unmount();
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Перейти к заявке' })).toBeInTheDocument();
+    for (const call of vi.mocked(getConversationMessages).mock.calls) {
+      expect(call[1]?.bookingId).toBeUndefined();
+      expect(call[1]?.withoutBooking).toBeUndefined();
+    }
+    fullDialog.unmount();
 
     vi.mocked(getMyConversation).mockResolvedValue(
       details({
-        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T00:00:00Z' }],
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
       }),
     );
     const { unmount } = render(
@@ -1537,6 +1516,9 @@ describe('сценарии переписки', () => {
     );
     expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
     expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ bookingId })),
+    );
     unmount();
   });
 
@@ -1574,5 +1556,650 @@ describe('сценарии переписки', () => {
     expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
     expect(screen.queryByText('Новые сообщения')).not.toBeInTheDocument();
     expect(screen.queryByText(/Непрочитанных/)).not.toBeInTheDocument();
+  });
+});
+
+function threadMessage(patch: Partial<ThreadMessage> & Pick<ThreadMessage, 'id' | 'seq' | 'text'>): ThreadMessage {
+  return {
+    conversationId: 'conv-1',
+    clientMessageId: null,
+    bookingId: null,
+    senderId: 'manager-1',
+    senderName: 'Тест Менеджер',
+    senderRole: 'manager',
+    kind: 'Human',
+    createdAt: '2026-04-02T10:00:00Z',
+    delivery: 'sent',
+    ...patch,
+  };
+}
+
+function createdCard(bookingId: string, seq: number, id = `card-${bookingId}`): ThreadMessage {
+  return threadMessage({
+    id,
+    seq,
+    text: 'Создана заявка: Анталья',
+    bookingId,
+    senderId: '00000000-0000-0000-0000-000000000001',
+    senderName: 'Турагентство',
+    senderRole: 'system',
+    kind: 'System',
+    createdAt: '2026-03-02T09:00:00.000Z',
+    event: {
+      type: 'BookingCreated',
+      data: { tourTitle: 'Анталья', durationDays: 7, createdAt: '2026-03-02T09:00:00.000Z' },
+    },
+  });
+}
+
+function expectUnfilteredFeed() {
+  const calls = vi.mocked(getConversationMessages).mock.calls;
+  expect(calls.length).toBeGreaterThan(0);
+  for (const call of calls) {
+    expect(call[1]?.bookingId).toBeUndefined();
+    expect(call[1]?.withoutBooking).toBeUndefined();
+  }
+}
+
+function BookingParam() {
+  const [params] = useSearchParams();
+  return <span data-testid="booking-param">{params.get('booking') ?? ''}</span>;
+}
+
+describe('переход к заявке', () => {
+  const scrollIntoView = vi.fn();
+
+  beforeEach(() => {
+    scrollIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  it('1. клиент, менеджер и администратор видят полную ленту без полосы фильтра', async () => {
+    const message = threadMessage({ id: 'hello', seq: 3, text: 'Вся переписка' });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [message],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(getMyConversation).mockResolvedValue(details({ clientReadSeq: 0 }));
+    const client = render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Вся переписка')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
+    expectUnfilteredFeed();
+    await waitFor(() => expect(markConversationRead).toHaveBeenCalledWith('conv-1', 3));
+    client.unmount();
+
+    signIn('manager');
+    vi.mocked(getConversationMessages).mockClear();
+    vi.mocked(listConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-1',
+          clientId: 'client-1',
+          clientName: 'Тест Клиент',
+          lastMessageText: 'Вся переписка',
+          lastMessageAt: '2026-04-03T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(getConversation).mockResolvedValue(details({ clientName: 'Тест Клиент', agencyReadSeq: 0 }));
+    const manager = render(
+      <MemoryRouter>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Вся переписка')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
+    await waitFor(() => expect(getConversationMessages).toHaveBeenCalled());
+    expectUnfilteredFeed();
+    manager.unmount();
+
+    useAuthStore.setState({
+      user: {
+        id: 'admin-1',
+        email: '',
+        firstName: 'Тест',
+        lastName: 'Администратор',
+        phone: '',
+        role: 'admin',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    vi.mocked(getConversationMessages).mockClear();
+    vi.mocked(getUnread).mockResolvedValue({ kind: 'staff', count: 0, mine: 0, all: 0, total: 0 });
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Вся переписка')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Все сообщения' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без заявки' })).not.toBeInTheDocument();
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
+    await waitFor(() => expect(getConversationMessages).toHaveBeenCalled());
+    expectUnfilteredFeed();
+  });
+
+  it('2. список показывает заявки нового сверху, без заявок его нет', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
+    const withBookings = renderPane({
+      details: details({
+        bookings: [
+          { id: 'old', status: 'New', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' },
+          { id: 'new', status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T12:00:00Z' },
+        ],
+      }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Перейти к заявке' }));
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(2);
+    expect(options[0]).toHaveTextContent('2 апреля 2026');
+    expect(options[0]).toHaveTextContent('В работе');
+    expect(options[1]).toHaveTextContent('1 марта 2026');
+    expect(options[1]).toHaveTextContent('Новая');
+    expect(screen.getByRole('listbox', { name: 'Заявки клиента' })).toBeInTheDocument();
+    withBookings.unmount();
+
+    renderPane();
+    expect(screen.queryByRole('button', { name: 'Перейти к заявке' })).not.toBeInTheDocument();
+  });
+
+  it('3. загруженная карточка прокручивается и подсвечивается без фильтра', async () => {
+    const bookingId = 'booking-live';
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [createdCard(bookingId, 4), threadMessage({ id: 'later', seq: 5, text: 'После карточки' })],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'Confirmed', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('После карточки')).toBeInTheDocument();
+    const callsBefore = vi.mocked(getConversationMessages).mock.calls.length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 марта 2026/ }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const card = screen.getByTestId('booking-event-card');
+    expect(card.parentElement).toHaveAttribute('data-highlighted', 'true');
+    expect(scrollIntoView).toHaveBeenCalled();
+    const target = scrollIntoView.mock.instances.find(
+      (node) => node instanceof Element && node.getAttribute('data-message-id') === 'card-booking-live',
+    );
+    expect(target).toBeTruthy();
+    expect(vi.mocked(getConversationMessages).mock.calls.length).toBe(callsBefore);
+    expectUnfilteredFeed();
+
+    act(() => {
+      vi.advanceTimersByTime(2499);
+    });
+    expect(card.parentElement).toHaveAttribute('data-highlighted', 'true');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(card.parentElement).not.toHaveAttribute('data-highlighted');
+    vi.useRealTimers();
+  });
+
+  it('4. карточка выше ленты догружается страницами, позиция не прыгает', async () => {
+    const bookingId = 'booking-old';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq === 10) {
+        return {
+          messages: [threadMessage({ id: 'mid', seq: 6, text: 'Середина' })],
+          hasMoreBefore: true,
+          hasMoreAfter: false,
+        };
+      }
+      if (query?.beforeSeq === 6) {
+        return {
+          messages: [createdCard(bookingId, 2)],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      return {
+        messages: [threadMessage({ id: 'tail', seq: 10, text: 'Хвост' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-02-01T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Хвост')).toBeInTheDocument();
+    const list = screen.getByTestId('chat-message-list');
+    let top = 40;
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 120 });
+    Object.defineProperty(list, 'scrollHeight', {
+      configurable: true,
+      get: () => 200 + list.querySelectorAll('[data-message-id]').length * 100,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /1 февраля 2026/ }));
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    expect(screen.getByText('Середина')).toBeInTheDocument();
+    expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ beforeSeq: 10 }));
+    expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ beforeSeq: 6 }));
+    expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true');
+    expect(top).toBe(240);
+    expect(
+      scrollIntoView.mock.instances.some(
+        (node) => node instanceof Element && node.getAttribute('data-message-id') === 'card-booking-old',
+      ),
+    ).toBe(true);
+  });
+
+  it('5. без карточки переход к самому раннему сообщению заявки', async () => {
+    const bookingId = 'booking-plain';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq != null) {
+        return {
+          messages: [threadMessage({ id: 'first-booking', seq: 2, text: 'Первое по заявке', bookingId })],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      return {
+        messages: [threadMessage({ id: 'later-booking', seq: 8, text: 'Позже по заявке', bookingId })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'Closed', assignedManagerId: null, createdAt: '2026-01-15T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Позже по заявке')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /15 января 2026/ }));
+    expect(await screen.findByText('Первое по заявке')).toBeInTheDocument();
+    const early = screen.getByText('Первое по заявке').closest('[data-highlighted]');
+    const late = screen.getByText('Позже по заявке').closest('[data-highlighted]');
+    expect(early).toHaveAttribute('data-highlighted', 'true');
+    expect(late).toBeNull();
+    expect(
+      scrollIntoView.mock.instances.some(
+        (node) => node instanceof Element && node.getAttribute('data-message-id') === 'first-booking',
+      ),
+    ).toBe(true);
+  });
+
+  it('6. без карточки и сообщений диалог остаётся на месте', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [threadMessage({ id: 'stay', seq: 3, text: 'Обычное сообщение' })],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: 'missing', status: 'Cancelled', assignedManagerId: null, createdAt: '2026-01-20T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Обычное сообщение')).toBeInTheDocument();
+    const list = screen.getByTestId('chat-message-list');
+    let top = 40;
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    scrollIntoView.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /20 января 2026/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Начало этой заявки в переписке не найдено');
+    expect(top).toBe(40);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(screen.getByText('Обычное сообщение')).toBeInTheDocument();
+  });
+
+  it('7. после перехода новые сообщения, догон, «Раньше» и статусы без дублей', async () => {
+    const bookingId = 'booking-tail';
+    const card = createdCard(bookingId, 2);
+    const unread = threadMessage({ id: 'unread', seq: 4, text: 'Непрочитанное' });
+    const fresh = threadMessage({ id: 'fresh-tail', seq: 6, text: 'Свежее после перехода' });
+    const caught = threadMessage({ id: 'caught-tail', seq: 7, text: 'Догон после перехода' });
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq != null) {
+        return {
+          messages: [threadMessage({ id: 'older-tail', seq: 1, text: 'Ещё раньше', createdAt: '2026-03-01T10:00:00Z' })],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      if (query?.afterSeq != null) {
+        return { messages: [fresh, caught], hasMoreBefore: false, hasMoreAfter: false };
+      }
+      return { messages: [card, unread], hasMoreBefore: true, hasMoreAfter: false };
+    });
+    renderPane({
+      details: details({
+        clientReadSeq: 0,
+        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Новые сообщения')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 марта 2026/ }));
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    expect(screen.getByText('Новые сообщения')).toBeInTheDocument();
+
+    act(() => emit('onMessage', 'conv-1', fresh));
+    act(() => emit('onMessage', 'conv-1', fresh));
+    expect(screen.getAllByText('Свежее после перехода')).toHaveLength(1);
+
+    act(() => emit('onReconnected'));
+    expect(await screen.findByText('Догон после перехода')).toBeInTheDocument();
+    expect(screen.getAllByText('Свежее после перехода')).toHaveLength(1);
+    expect(screen.getAllByText('Догон после перехода')).toHaveLength(1);
+    expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ afterSeq: 6 }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Раньше' }));
+    expect(await screen.findByText('Ещё раньше')).toBeInTheDocument();
+    expect(screen.getAllByText('Ещё раньше')).toHaveLength(1);
+
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved({ ...body, bookingId: null }, 8));
+    await typeAndSend('После перехода');
+    expect(await screen.findByText('отправлено')).toBeInTheDocument();
+    expect(screen.getAllByText('После перехода')).toHaveLength(1);
+  });
+
+  it('8. «Весь диалог» открывает полный диалог, прокрученный к заявке', async () => {
+    const bookingId = 'booking-link';
+    vi.mocked(getMyConversation).mockResolvedValue(
+      details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
+      }),
+    );
+    vi.mocked(getClientConversation).mockResolvedValue(
+      details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
+      }),
+    );
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [createdCard(bookingId, 2)],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+
+    const clientCard = render(
+      <MemoryRouter initialEntries={['/dashboard/bookings/booking-link']}>
+        <BookingThread bookingId={bookingId} clientId="client-1" viewer={clientViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Весь диалог' })).toHaveAttribute(
+      'href',
+      '/dashboard/messages?booking=booking-link',
+    );
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ bookingId })),
+    );
+    clientCard.unmount();
+
+    signIn('manager');
+    const managerCard = render(
+      <MemoryRouter initialEntries={['/manager/bookings/booking-link']}>
+        <BookingThread bookingId={bookingId} clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Весь диалог' })).toHaveAttribute(
+      'href',
+      '/manager/messages?chat=conv-1&booking=booking-link',
+    );
+    managerCard.unmount();
+
+    const adminCard = render(
+      <MemoryRouter initialEntries={['/admin/bookings/booking-link']}>
+        <BookingThread
+          bookingId={bookingId}
+          clientId="client-1"
+          viewer={{ id: 'admin-1', name: 'Тест Админ', role: 'admin' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Весь диалог' })).toHaveAttribute(
+      'href',
+      '/admin/messages?chat=conv-1&booking=booking-link',
+    );
+    adminCard.unmount();
+
+    signIn('client');
+    vi.mocked(getConversationMessages).mockClear();
+    scrollIntoView.mockClear();
+    render(
+      <MemoryRouter initialEntries={[`/dashboard/messages?booking=${bookingId}`]}>
+        <BookingParam />
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'));
+    expectUnfilteredFeed();
+    await waitFor(() => expect(screen.getByTestId('booking-param')).toHaveTextContent(''));
+    expect(
+      scrollIntoView.mock.instances.some(
+        (node) => node instanceof Element && node.getAttribute('data-message-id') === 'card-booking-link',
+      ),
+    ).toBe(true);
+  });
+
+  it('9. на телефоне список под шапкой и переход такой же', async () => {
+    setWide(false);
+    const bookingId = 'booking-phone';
+    vi.mocked(getMyConversation).mockResolvedValue(
+      details({
+        bookings: [{ id: bookingId, status: 'ProposalSent', assignedManagerId: null, createdAt: '2026-04-02T09:00:00Z' }],
+      }),
+    );
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [createdCard(bookingId, 2, 'card-phone')],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Тест Менеджер/ }));
+    const jump = await screen.findByRole('button', { name: 'Перейти к заявке' });
+    expect(jump.querySelector('span')).toHaveClass('hidden', 'sm:inline');
+    fireEvent.click(jump);
+    const list = screen.getByRole('listbox', { name: 'Заявки клиента' });
+    expect(list.className).toContain('top-full');
+    const option = screen.getByRole('option', { name: /2 апреля 2026/ });
+    expect(option).toHaveClass('min-h-11', 'flex');
+    expect(option).toHaveTextContent('Предложение отправлено');
+    fireEvent.click(option);
+    expect(await screen.findByTestId('booking-event-card')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
+    );
+    expect(
+      scrollIntoView.mock.instances.some(
+        (node) => node instanceof Element && node.getAttribute('data-message-id') === 'card-phone',
+      ),
+    ).toBe(true);
+  });
+
+  it('выбор во время первой загрузки ждёт ленту и не сообщает, что начало не найдено', async () => {
+    const bookingId = 'booking-wait';
+    let release: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void = () => {};
+    vi.mocked(getConversationMessages).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'New', assignedManagerId: null, createdAt: '2026-03-02T12:00:00Z' }],
+      }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 марта 2026/ }));
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+    await act(async () => {
+      release({
+        messages: [createdCard(bookingId, 2), threadMessage({ id: 'after', seq: 3, text: 'Уже в диалоге' })],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    expect(await screen.findByText('Уже в диалоге')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
+    );
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+  });
+
+  it('ошибка догрузки старой страницы не выдаёт загруженное сообщение за начало заявки', async () => {
+    const bookingId = 'booking-gap';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq != null) throw new Error('сеть');
+      return {
+        messages: [threadMessage({ id: 'later', seq: 8, text: 'Позже заявки', bookingId })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-04-02T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Позже заявки')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /2 апреля 2026/ }));
+    expect(await screen.findByText('Начало этой заявки в переписке не найдено')).toBeInTheDocument();
+    expect(screen.queryByRole('article')).not.toHaveAttribute('data-highlighted');
+    expect(document.querySelector('[data-highlighted="true"]')).toBeNull();
+  });
+
+  it('ошибка загрузки на телефоне с параметром заявки остаётся в списке', async () => {
+    setWide(false);
+    vi.mocked(getMyConversation).mockRejectedValue(new Error('сеть'));
+    render(
+      <MemoryRouter initialEntries={['/dashboard/messages?booking=booking-1']}>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Не удалось загрузить сообщения')).toBeInTheDocument();
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
+  it('другой чат не наследует параметр заявки', async () => {
+    signIn('manager');
+    vi.mocked(listConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-1',
+          clientId: 'client-1',
+          clientName: 'Первый Клиент',
+          lastMessageText: 'Первый',
+          lastMessageAt: '2026-04-03T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+        {
+          id: 'conv-2',
+          clientId: 'client-2',
+          clientName: 'Второй Клиент',
+          lastMessageText: 'Второй',
+          lastMessageAt: '2026-04-02T10:00:00Z',
+          unreadCount: 0,
+          managerId: 'manager-1',
+          managerName: 'Тест Менеджер',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(getConversation).mockImplementation(async (id) =>
+      details({ id, clientName: id === 'conv-1' ? 'Первый Клиент' : 'Второй Клиент' }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/manager/messages?chat=conv-1&booking=booking-1']}>
+        <BookingParam />
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: /Второй Клиент/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Первый Клиент/ }));
+    expect(screen.getByTestId('booking-param')).toHaveTextContent('booking-1');
+    fireEvent.click(screen.getByRole('button', { name: /Второй Клиент/ }));
+    await waitFor(() => expect(screen.getByTestId('booking-param')).toHaveTextContent(''));
+  });
+
+  it('«Раньше» и переход делят одну страницу и находят карточку', async () => {
+    const pending: Array<(page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void> = [];
+    const readyId = 'booking-ready';
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.beforeSeq == null) {
+        return {
+          messages: [threadMessage({ id: 'tail', seq: 20, text: 'Хвост ленты' })],
+          hasMoreBefore: true,
+          hasMoreAfter: false,
+        };
+      }
+      return new Promise((resolve) => pending.push(resolve));
+    });
+    renderPane({
+      details: details({
+        bookings: [{ id: readyId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
+      }),
+    });
+    expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Раньше' }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('option', { name: /1 марта 2026/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(pending).toHaveLength(1);
+    await act(async () => {
+      pending[0]({
+        messages: [createdCard(readyId, 5)],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-event-card').parentElement).toHaveAttribute('data-highlighted', 'true'),
+    );
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Загрузка…' })).not.toBeInTheDocument();
   });
 });

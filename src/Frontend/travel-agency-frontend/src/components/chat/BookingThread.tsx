@@ -55,11 +55,12 @@ export default function BookingThread({ bookingId, clientId, viewer }: BookingTh
     );
   }
 
+  const bookingQuery = `booking=${encodeURIComponent(bookingId)}`;
   const fullDialogHref = clientView
-    ? '/dashboard/messages'
+    ? `/dashboard/messages?${bookingQuery}`
     : pathname.startsWith('/admin')
-      ? `/admin/messages?chat=${details.id ?? ''}`
-      : `/manager/messages?chat=${details.id ?? ''}`;
+      ? `/admin/messages?chat=${details.id ?? ''}&${bookingQuery}`
+      : `/manager/messages?chat=${details.id ?? ''}&${bookingQuery}`;
 
   function born(message: ThreadMessage) {
     setDetails((prev) => (prev ? { ...prev, id: message.conversationId, exists: true } : prev));
@@ -71,7 +72,7 @@ export default function BookingThread({ bookingId, clientId, viewer }: BookingTh
       viewer={viewer}
       filter={{ kind: 'booking', bookingId }}
       lockBookingId={bookingId}
-      fullDialogHref={details.id ? fullDialogHref : clientView ? '/dashboard/messages' : undefined}
+      fullDialogHref={details.id || clientView ? fullDialogHref : undefined}
       emptyTitle="По этой заявке пока пусто"
       emptyText="Сообщение попадёт в общий диалог и будет отмечено этой заявкой."
       onConversationBorn={born}

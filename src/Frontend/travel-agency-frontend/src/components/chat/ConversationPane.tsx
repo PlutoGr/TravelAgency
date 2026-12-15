@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { getClientCard } from '@/api/clientCards';
@@ -16,9 +16,11 @@ import { Avatar } from '@/components/ui';
 import ClientShortCard from '@/components/booking/ClientShortCard';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import Composer from '@/components/thread/Composer';
-import MessageFeed, { type FeedMessage } from '@/components/thread/MessageFeed';
+import MessageFeed, { type FeedHighlight, type FeedMessage, type MessageFeedHandle } from '@/components/thread/MessageFeed';
 import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import { bookingEventContent } from './bookingEvent';
+import BookingJumpMenu from './BookingJumpMenu';
+import { BOOKING_JUMP_HIGHLIGHT_MS } from './bookingJump';
 import { useConversationSession, type SessionSend } from './useConversationSession';
 
 export type Viewer = {
@@ -37,9 +39,10 @@ type PaneProps = {
   details: ConversationDetails | null;
   viewer: Viewer;
   filter: Filter;
-  onFilter?: (filter: Filter) => void;
   lockBookingId?: string;
   fullDialogHref?: string;
+  jumpBookingId?: string | null;
+  onJumpSettled?: () => void;
   showBack?: boolean;
   onBack?: () => void;
   emptyTitle: string;
@@ -49,6 +52,8 @@ type PaneProps = {
   now?: Date;
   timeZone?: string;
 };
+
+const JUMP_MISSED = 'Начало этой заявки в переписке не найдено';
 
 function publicName(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
@@ -103,9 +108,10 @@ export default function ConversationPane({
   details,
   viewer,
   filter,
-  onFilter,
   lockBookingId,
   fullDialogHref,
+  jumpBookingId = null,
+  onJumpSettled,
   showBack = false,
   onBack,
   emptyTitle,
@@ -118,6 +124,7 @@ export default function ConversationPane({
   const viewerIsClient = viewer.role === 'client';
   const timeZone = timeZoneProp ?? userTimeZone();
   const clock = now ?? new Date();
+  const feedRef = useRef<MessageFeedHandle | null>(null);
   const session = useConversationSession({
     conversationId: details?.id ?? null,
     exists: details?.exists === true,
@@ -131,8 +138,14 @@ export default function ConversationPane({
     withoutBooking: filter.kind === 'none',
     send,
     onConversationBorn,
+    onBeforeLoadOlder: () => feedRef.current?.captureOlderAnchor(),
   });
   const faces = useFaces(session.messages, viewer);
+  const [highlight, setHighlight] = useState<FeedHighlight | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [queuedJump, setQueuedJump] = useState<string | null>(null);
+  const request = useRef(0);
+  const { ready, loading, error, locateBooking } = session;
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
   const status = presenceLine(session.presence, clock, timeZone);
   const managerName = publicName(details?.header.managerName);
@@ -173,9 +186,61 @@ export default function ConversationPane({
     });
   }, [details?.bookings, faces, lockBookingId, session.messages, timeZone, viewer.avatar, viewer.id, viewer.name, viewerIsClient]);
 
+  useEffect(() => {
+    if (!highlight) return;
+    const token = highlight.token;
+    const timer = window.setTimeout(() => {
+      setHighlight((current) => (current?.token === token ? null : current));
+    }, BOOKING_JUMP_HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
+
+  useEffect(() => {
+    if (!jumpBookingId || !ready || loading || error || lockBookingId) return;
+    const bookingId = jumpBookingId;
+    const requestId = ++request.current;
+    let cancelled = false;
+    void locateBooking(bookingId).then((result) => {
+      if (cancelled || request.current !== requestId || result === undefined) return;
+      if (result) {
+        setNotice(null);
+        setHighlight((current) => ({ id: result, token: (current?.token ?? 0) + 1 }));
+      } else {
+        setHighlight(null);
+        setNotice(JUMP_MISSED);
+      }
+      onJumpSettled?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, ready]);
+
+  useEffect(() => {
+    if (!queuedJump || !ready || loading || error || lockBookingId) return;
+    const bookingId = queuedJump;
+    const requestId = ++request.current;
+    let cancelled = false;
+    void locateBooking(bookingId).then((result) => {
+      if (cancelled || request.current !== requestId || result === undefined) return;
+      if (result) {
+        setNotice(null);
+        setHighlight((current) => ({ id: result, token: (current?.token ?? 0) + 1 }));
+      } else {
+        setHighlight(null);
+        setNotice(JUMP_MISSED);
+      }
+      setQueuedJump((current) => (current === bookingId ? null : current));
+      if (jumpBookingId) onJumpSettled?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, queuedJump, ready]);
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b border-sand px-3 py-3 md:px-4">
+      <header className="relative flex shrink-0 items-center gap-2 border-b border-sand px-3 py-3 md:px-4">
         {showBack && onBack && (
           <button
             type="button"
@@ -200,29 +265,25 @@ export default function ConversationPane({
             {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
           </p>
         </div>
+        {!lockBookingId && (
+          <BookingJumpMenu
+            bookings={details?.bookings ?? []}
+            timeZone={timeZone}
+            onSelect={(bookingId) => {
+              setNotice(null);
+              setQueuedJump(bookingId);
+            }}
+          />
+        )}
         {fullDialogHref && (
           <Link to={fullDialogHref} className="shrink-0 text-sm font-medium text-primary hover:underline">
             Весь диалог
           </Link>
         )}
       </header>
-      {!lockBookingId && onFilter && (details?.bookings.length ?? 0) > 0 && (
-        <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-sand px-3 py-2 md:px-4">
-          <FilterChip active={filter.kind === 'all'} onClick={() => onFilter({ kind: 'all' })}>
-            Все сообщения
-          </FilterChip>
-          {details?.bookings.map((booking) => (
-            <FilterChip
-              key={booking.id}
-              active={filter.kind === 'booking' && filter.bookingId === booking.id}
-              onClick={() => onFilter({ kind: 'booking', bookingId: booking.id })}
-            >
-              {chipText(booking, timeZone)}
-            </FilterChip>
-          ))}
-          <FilterChip active={filter.kind === 'none'} onClick={() => onFilter({ kind: 'none' })}>
-            Без заявки
-          </FilterChip>
+      {notice && !lockBookingId && (
+        <div className="flex shrink-0 justify-center border-b border-sand bg-cream px-3 py-2" role="status">
+          <span className="text-center text-xs text-dark/70">{notice}</span>
         </div>
       )}
       {lockBookingId && (
@@ -249,6 +310,8 @@ export default function ConversationPane({
               loadingOlder={session.loadingOlder}
               onLoadOlder={session.loadOlder}
               onRetry={session.retry}
+              highlight={highlight}
+              captureRef={feedRef}
             />
           )}
         </>
@@ -267,36 +330,6 @@ export default function ConversationPane({
       )}
     </div>
   );
-}
-
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`shrink-0 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium ${
-        active ? 'border-primary bg-primary text-white' : 'border-sand bg-white text-dark/70 hover:bg-sand'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function chipText(booking: ConversationBooking, timeZone: string): string {
-  const when = new Intl.DateTimeFormat('ru-RU', { timeZone, day: 'numeric', month: 'long' }).format(
-    new Date(booking.createdAt),
-  );
-  return `Заявка · ${when}`;
 }
 
 function BookingMark({
