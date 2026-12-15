@@ -40,6 +40,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true });
     try {
       const { user } = await authApi.login({ email, password });
+      await discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
       set({ isLoading: false });
@@ -51,6 +52,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true });
     try {
       const { user } = await authApi.register(data);
+      await discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
       set({ isLoading: false });

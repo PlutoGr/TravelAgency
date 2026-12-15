@@ -41,6 +41,11 @@ export default function BookingThread({ bookingId, clientId, viewer }: BookingTh
     };
   }, [attempt, clientId, clientView]);
 
+  useEffect(() => {
+    if (!details?.id) return;
+    adoptComposerDraft(draftKey(null, details.clientId), details.id);
+  }, [details?.clientId, details?.id]);
+
   if (error) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col">

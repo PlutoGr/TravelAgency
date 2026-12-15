@@ -2764,6 +2764,43 @@ describe('файлы в переписке', () => {
     expect(screen.getByText(/Сервис файлов недоступен/)).toBeInTheDocument();
   });
 
+  it('черновик остаётся, если диалог появился раньше ответа отправки', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    let finish: (error: Error) => void = () => {};
+    vi.mocked(sendMyMessage).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          finish = reject;
+        }),
+    );
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'ещё в поле' } });
+    vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+    act(() => {
+      emit('onConversation', 'conv-born');
+    });
+    await waitFor(() => expect(joinConversation).toHaveBeenCalledWith('conv-born'));
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('ещё в поле');
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    finish(new Error('сеть'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('ещё в поле');
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+  });
+
   it('конец сессии стирает несохранённый текст', async () => {
     renderPane();
     const field = await screen.findByPlaceholderText('Введите сообщение...');

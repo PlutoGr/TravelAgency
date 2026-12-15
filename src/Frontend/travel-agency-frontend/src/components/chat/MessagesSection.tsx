@@ -169,6 +169,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   );
 
   useEffect(() => {
+    if (audience !== 'client' || !details?.id) return;
+    adoptComposerDraft(draftKey(null, details.clientId), details.id);
+  }, [audience, details?.clientId, details?.id]);
+
+  useEffect(() => {
     if (!wide || audience !== 'staff' || loading || loadedTab !== tab || selectedId || items.length === 0) return;
     const id = items[0].id;
     setParams((prev) => {

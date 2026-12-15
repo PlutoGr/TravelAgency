@@ -233,6 +233,31 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
+    it('вход стирает черновик, набранный пока выход ещё идёт, и оставляет текст после входа', async () => {
+      let releaseLogout: () => void = () => {};
+      mockLogout.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseLogout = resolve;
+          }),
+      );
+      mockLogin.mockResolvedValue({ user: sampleUser });
+      useAuthStore.setState({ user: sampleUser, isAuthenticated: true });
+
+      const pending = useAuthStore.getState().logout();
+      await vi.waitFor(() => expect(mockLogout).toHaveBeenCalled());
+      writeComposerText('conv-1', 'чужой');
+      await useAuthStore.getState().login('a@b.com', 'secret');
+      expect(readComposerDraft('conv-1').text).toBe('');
+      writeComposerText('conv-1', 'свой');
+      releaseLogout();
+      await pending;
+
+      expect(readComposerDraft('conv-1').text).toBe('свой');
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    });
+
     it('clears state even when authApi.logout throws', async () => {
       useAuthStore.setState({ user: sampleUser, isAuthenticated: true });
       markSessionPresent();
