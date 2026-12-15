@@ -30,6 +30,14 @@ const CLIENT_ITEMS: SidebarItem[] = [
   { icon: User, label: 'Профиль', path: '/dashboard/profile' },
 ];
 
+/** У сотрудника в личном кабинете нет пункта, который только уводит в его «Сообщения». */
+function personalCabinetItems(role: string | null | undefined): SidebarItem[] {
+  if (role === 'manager' || role === 'admin') {
+    return CLIENT_ITEMS.filter((item) => item.path !== '/dashboard/messages');
+  }
+  return CLIENT_ITEMS;
+}
+
 const MANAGER_ITEMS: SidebarItem[] = [
   { icon: MANAGER_ICON, label: 'Дашборд', path: '/manager' },
   { icon: CalendarCheck, label: 'Бронирования', path: '/manager/bookings' },
@@ -90,7 +98,7 @@ export function cabinetChrome(
         ? 'Панель менеджера'
         : 'Личный кабинет';
   const items =
-    kind === 'admin' ? ADMIN_ITEMS : kind === 'manager' ? MANAGER_ITEMS : CLIENT_ITEMS;
+    kind === 'admin' ? ADMIN_ITEMS : kind === 'manager' ? MANAGER_ITEMS : personalCabinetItems(role);
   const otherSections = OTHER_CABINETS.filter(
     (entry) => cabinetKind(entry.item.path) !== kind && hasAtLeastRole(role, entry.minimum),
   ).map((entry) => entry.item);

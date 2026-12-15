@@ -30,9 +30,9 @@ Do not add a second button, card, field or avatar.
 ## Cabinet and navigation
 - Public: `PublicLayout` — fixed `Header`, optional `SiteBanner`, main, `Footer`.
 - One function, `cabinetChrome` in `cabinetNav.ts`, takes the pathname and the role and returns the column title, the current cabinet items and the «Другие разделы» block. `Header`, `DashboardLayout`, `ManagerLayout` and `AdminLayout` read it. The header has no list of its own.
-- Client column title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль. «Избранное» is only in this list. The header heart stays for every role and for a guest and is not a cabinet item.
-- Manager column title «Панель менеджера»: Дашборд `/manager`, Бронирования, Туры, Клиенты.
-- Admin column title «Администрирование»: Пользователи `/admin/users`, Настройки сайта `/admin/settings`.
+- Client column title «Личный кабинет»: Главная `/dashboard`, Мои бронирования, Избранное, Профиль. «Сообщения» `/dashboard/messages` is in this list for a client and when the role is unknown, and is omitted for a manager and an admin. «Избранное» is only in this list. The header heart stays for every role and for a guest and is not a cabinet item.
+- Manager column title «Панель менеджера»: Дашборд `/manager`, Бронирования, Сообщения `/manager/messages`, Туры, Клиенты.
+- Admin column title «Администрирование»: Пользователи `/admin/users`, Сообщения `/admin/messages`, Настройки сайта `/admin/settings`.
 - «Другие разделы» lists the other cabinets this role can already open, except the current cabinet, in this order: «Личный кабинет» `/dashboard`, «Панель менеджера» `/manager` (manager and above), «Администрирование» `/admin` (admin). An empty block is not shown. The same block is in the column and in the header menu (the profile dropdown and the burger). «Выход» is only in the header menu.
 - One path has one icon. «Главная» and «Личный кабинет» share the `/dashboard` icon. «Дашборд» and «Панель менеджера» share the `/manager` icon, and that icon is not the `/dashboard` icon.
 - The three cabinets use the same `Sidebar` and the same fixed `Header` (`z-40`, `h-16 lg:h-20`). Content starts below it: `pt-16 lg:pt-20`. From `lg` the sidebar is the inset 16px panel described in Spacing. Below `md` the header burger shows the cabinet items, «Другие разделы» and «Выход». From `md` to `lg` there is no column and no burger: the cabinet opens from the profile dropdown. Public nav links show from `md`.
