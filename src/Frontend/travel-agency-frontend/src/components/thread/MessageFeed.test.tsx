@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import MessageFeed, { type FeedMessage } from './MessageFeed';
+import MessageFeed, { type FeedMessage, type MessageFeedHandle, type ThreadFileView } from './MessageFeed';
 
 const originals = ['scrollTop', 'scrollHeight', 'clientHeight', 'offsetTop'].map((key) => [
   key,
@@ -169,5 +169,141 @@ describe('лента сообщений', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Раньше' }));
     expect(list.scrollTop).toBe(340);
     expect(screen.getByText('раннее')).toBeInTheDocument();
+  });
+
+  it('показывает картинку, файл, блокировку и возврат к строке, не сдвигая прокрутку', () => {
+    installScroll();
+    const image: ThreadFileView = {
+      id: 'pic',
+      name: 'Отель.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    };
+    const svg: ThreadFileView = {
+      id: 'svg',
+      name: '<img src=x onerror=alert(1)>.svg',
+      sizeBytes: 40,
+      contentType: 'image/svg+xml',
+      kind: 'image',
+      scanStatus: 'clean',
+    };
+    const blocked: ThreadFileView = {
+      id: 'bad',
+      name: '',
+      sizeBytes: 10,
+      contentType: 'application/octet-stream',
+      scanStatus: 'blocked',
+      kind: 'file',
+    };
+    const pending: ThreadFileView = {
+      id: 'wait',
+      name: 'Договор.pdf',
+      sizeBytes: 1536,
+      contentType: 'application/pdf',
+      kind: 'file',
+      scanStatus: 'pending',
+    };
+    const withFiles = (status: ThreadFileView['scanStatus']): FeedMessage => ({
+      ...message('одно'),
+      text: 'смотрите',
+      files: [{ ...pending, scanStatus: status }],
+    });
+    const view = render(feed([{ ...message('одно'), text: '', files: [image, svg, blocked, pending] }]));
+    const list = screen.getByTestId('chat-message-list');
+    expect(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' })).toBeInTheDocument();
+    const preview = document.querySelector('img');
+    expect(preview).toHaveAttribute('src', '/api/v1/media/pic/preview');
+    fireEvent.error(preview!);
+    expect(screen.queryByRole('button', { name: 'Открыть фото Отель.jpg' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Скачать Отель.jpg' })).toHaveAttribute('href', '/api/v1/media/pic');
+    expect(screen.getByText('<img src=x onerror=alert(1)>.svg')).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.getByText('Файл')).toBeInTheDocument();
+    expect(screen.getByText(/Заблокирован/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /bad|Файл/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Проверяется/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Скачать Договор.pdf' })).not.toBeInTheDocument();
+    expect(screen.getByText('Договор.pdf').className).toContain('truncate');
+
+    list.scrollTop = 20;
+    fireEvent.scroll(list);
+    view.rerender(feed([withFiles('clean')]));
+    expect(list.scrollTop).toBe(20);
+  });
+
+  it('крупный просмотр закрывается по Escape и предлагает скачать оригинал', () => {
+    installScroll();
+    render(
+      feed([
+        {
+          ...message('одно'),
+          text: '',
+          files: [
+            {
+              id: 'pic',
+              name: 'Отель.jpg',
+              sizeBytes: 2048,
+              contentType: 'image/jpeg',
+              kind: 'image',
+              scanStatus: 'clean',
+            },
+          ],
+        },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
+    const dialog = screen.getByRole('dialog', { name: 'Просмотр изображения' });
+    expect(dialog.querySelector('img')).toHaveAttribute('src', '/api/v1/media/pic');
+    expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/pic');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+  });
+
+  it('сообщает только видимые проверяемые вложения', () => {
+    installScroll();
+    const captureRef = { current: null as MessageFeedHandle | null };
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia === 'seen') {
+        return { x: 0, y: 10, top: 10, bottom: 40, left: 0, right: 80, width: 80, height: 30, toJSON() { return {}; } } as DOMRect;
+      }
+      if (this.dataset.testid === 'chat-message-list') {
+        return { x: 0, y: 0, top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, toJSON() { return {}; } } as DOMRect;
+      }
+      return { x: 0, y: 0, top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, toJSON() { return {}; } } as DOMRect;
+    });
+    render(
+      feed(
+        [
+          {
+            ...message('одно'),
+            text: '',
+            files: [
+              {
+                id: 'seen',
+                name: 'a.pdf',
+                sizeBytes: 10,
+                contentType: 'application/pdf',
+                kind: 'file',
+                scanStatus: 'pending',
+              },
+              {
+                id: 'clean',
+                name: 'b.pdf',
+                sizeBytes: 10,
+                contentType: 'application/pdf',
+                kind: 'file',
+                scanStatus: 'clean',
+              },
+            ],
+          },
+        ],
+        { captureRef },
+      ),
+    );
+    expect(captureRef.current?.visiblePendingIds()).toEqual(['seen']);
+    rects.mockRestore();
   });
 });

@@ -8,6 +8,7 @@ import {
   resetChatHubForTests,
   subscribeChat,
 } from './chat';
+import type { ThreadMessage } from './chatModel';
 
 type Handler = (...args: unknown[]) => void;
 
@@ -172,6 +173,50 @@ describe('соединение чата', () => {
       ['JoinConversation', 'conv-1'],
       ['JoinConversation', 'conv-1'],
     ]);
+  });
+
+  it('живое сообщение переносит вложения и не падает на неизвестном виде', async () => {
+    const hub = fakeHub();
+    const seen: ThreadMessage[] = [];
+    subscribeChat({
+      onMessage: (_id, message) => {
+        seen.push(message);
+      },
+    });
+    await ensureChatConnected();
+    hub.emit('MessageCreated', 'conv-1', {
+      id: 'm1',
+      conversationId: 'conv-1',
+      seq: 2,
+      text: 'смотрите',
+      senderRole: 'client',
+      attachments: [
+        {
+          mediaId: 'file-1',
+          fileName: 'Фото.jpg',
+          sizeBytes: 10,
+          contentType: 'image/jpeg',
+          kind: 'image',
+          scanStatus: 'pending',
+        },
+        {
+          mediaId: 'file-2',
+          fileName: '<b>a.exe</b>',
+          sizeBytes: 4,
+          contentType: 'application/octet-stream',
+          kind: 'script',
+          scanStatus: null,
+        },
+      ],
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.attachments[0]).toMatchObject({ mediaId: 'file-1', kind: 'image', scanStatus: 'pending' });
+    expect(seen[0]?.attachments[1]).toMatchObject({
+      fileName: '<b>a.exe</b>',
+      kind: 'file',
+      scanStatus: 'pending',
+    });
   });
 
   it('ошибка входа в том же поколении снимает членство', async () => {

@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  enqueueComposerFiles,
+  readComposerDraft,
+  resetComposerDraftsForTests,
+  writeComposerText,
+} from '@/store/composerDraft';
 import { useAuthStore } from './authStore';
 import {
   clearSessionSignal,
@@ -7,11 +13,13 @@ import {
 } from '@/api/sessionSignal';
 import type { User } from '@/types';
 
-const { mockLogin, mockRegister, mockLogout, mockGetMe } = vi.hoisted(() => ({
+const { mockLogin, mockRegister, mockLogout, mockGetMe, mockUpload, mockDelete } = vi.hoisted(() => ({
   mockLogin: vi.fn(),
   mockRegister: vi.fn(),
   mockLogout: vi.fn(),
   mockGetMe: vi.fn(),
+  mockUpload: vi.fn(),
+  mockDelete: vi.fn(),
 }));
 
 vi.mock('@/api/auth', () => ({
@@ -20,6 +28,15 @@ vi.mock('@/api/auth', () => ({
   logout: (...args: unknown[]) => mockLogout(...args),
   getMe: (...args: unknown[]) => mockGetMe(...args),
   updateProfile: vi.fn(),
+}));
+
+vi.mock('@/api/chatAttachment', () => ({
+  uploadChatAttachment: (...args: unknown[]) => mockUpload(...args),
+  deleteChatAttachment: (...args: unknown[]) => mockDelete(...args),
+  ChatUploadError: class ChatUploadError extends Error {
+    retry = true;
+    canceled = false;
+  },
 }));
 
 const sampleUser: User = {
@@ -44,11 +61,13 @@ describe('authStore', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearSessionSignal();
+    resetComposerDraftsForTests();
     resetStore();
   });
 
   afterEach(() => {
     clearSessionSignal();
+    resetComposerDraftsForTests();
     resetStore();
   });
 
@@ -79,6 +98,37 @@ describe('authStore', () => {
       await loginPromise;
 
       expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it('стирает черновик прежнего пользователя и не ждёт удаление файлов', async () => {
+      let releaseDelete: () => void = () => {};
+      mockUpload.mockResolvedValue({
+        id: 'media-1',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      mockDelete.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseDelete = resolve;
+          }),
+      );
+      mockLogin.mockResolvedValue({ user: sampleUser });
+      writeComposerText('conv-1', 'чужой');
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-1'));
+
+      await useAuthStore.getState().login('a@b.com', 'secret');
+
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+      expect(mockDelete).toHaveBeenCalledWith('media-1');
+      releaseDelete();
     });
 
     it('clears isLoading when login fails', async () => {
@@ -122,12 +172,77 @@ describe('authStore', () => {
       mockLogout.mockResolvedValue(undefined);
       markSessionPresent();
 
+      writeComposerText('conv-1', 'черновик');
       await useAuthStore.getState().logout();
 
       expect(mockLogout).toHaveBeenCalled();
       expect(hasSessionSignal()).toBe(false);
       expect(useAuthStore.getState().user).toBeNull();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+    });
+
+    it('запускает удаление готового файла и не ждёт его', async () => {
+      mockUpload.mockResolvedValue({
+        id: 'media-ready',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      const order: string[] = [];
+      mockDelete.mockImplementation(() => {
+        order.push('delete');
+        return new Promise<void>(() => undefined);
+      });
+      mockLogout.mockImplementation(async () => {
+        order.push('logout');
+      });
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.phase).toBe('ready'));
+
+      await useAuthStore.getState().logout();
+
+      expect(order).toEqual(['delete', 'logout']);
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+
+    it('не ждёт идущую загрузку и обрывает её', async () => {
+      let signal: AbortSignal | undefined;
+      let finish: (value: unknown) => void = () => {};
+      mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
+        signal = options?.signal;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      });
+      const order: string[] = [];
+      mockDelete.mockImplementation(async (id: string) => {
+        order.push(`delete:${id}`);
+      });
+      mockLogout.mockImplementation(async () => {
+        order.push('logout');
+      });
+      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
+
+      await useAuthStore.getState().logout();
+
+      expect(signal?.aborted).toBe(true);
+      expect(order).toEqual(['logout']);
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+
+      finish({
+        id: 'media-late',
+        fileName: 'a.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+      await vi.waitFor(() => expect(order).toEqual(['logout', 'delete:media-late']));
     });
 
     it('clears state even when authApi.logout throws', async () => {
@@ -139,6 +254,15 @@ describe('authStore', () => {
 
       expect(hasSessionSignal()).toBe(false);
       expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+  });
+
+  describe('markSessionExpired', () => {
+    it('стирает черновик переписки вместе с сессией', () => {
+      writeComposerText('conv-1', 'черновик');
+      useAuthStore.getState().markSessionExpired();
+      expect(readComposerDraft('conv-1').text).toBe('');
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
     });
   });

@@ -10,6 +10,7 @@ import {
 import type { ConversationDetails, ThreadMessage } from '@/api/chatModel';
 import { ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import ConversationPane, { type Viewer } from './ConversationPane';
+import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
 
 type BookingThreadProps = {
   bookingId: string;
@@ -40,6 +41,11 @@ export default function BookingThread({ bookingId, clientId, viewer }: BookingTh
     };
   }, [attempt, clientId, clientView]);
 
+  useEffect(() => {
+    if (!details?.id) return;
+    adoptComposerDraft(draftKey(null, details.clientId), details.id);
+  }, [details?.clientId, details?.id]);
+
   if (error) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -63,6 +69,7 @@ export default function BookingThread({ bookingId, clientId, viewer }: BookingTh
       : `/manager/messages?chat=${details.id ?? ''}&${bookingQuery}`;
 
   function born(message: ThreadMessage) {
+    if (details) adoptComposerDraft(draftKey(details.id, details.clientId), message.conversationId);
     setDetails((prev) => (prev ? { ...prev, id: message.conversationId, exists: true } : prev));
   }
 

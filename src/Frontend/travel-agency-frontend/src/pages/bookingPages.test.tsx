@@ -306,6 +306,7 @@ function longChatHistory() {
         senderRole: fromManager ? ('manager' as const) : ('client' as const),
         text: `Сообщение ${index + 1}`,
         kind: 'Human',
+        attachments: [],
         createdAt: new Date(Date.UTC(2026, 3, 2, 8, 0, index)).toISOString(),
         delivery: 'sent' as const,
       };

@@ -8,6 +8,7 @@ import {
   notifyTyping,
   subscribeChat,
   type MessageQuery,
+  type SendBody,
 } from '@/api/chat';
 import {
   canSendTyping,
@@ -20,21 +21,31 @@ import {
   upsertAll,
   upsertMessage,
   withReadState,
+  withScanStatuses,
   type PresenceView,
+  type ScanStatus,
   type SenderRole,
+  type ThreadAttachment,
   type ThreadMessage,
 } from '@/api/chatModel';
 import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
+import {
+  draftKey,
+  enqueueComposerFiles,
+  readComposerDraft,
+  removeComposerFile,
+  retryComposerFile,
+  subscribeComposerDraft,
+  takeOutgoing,
+  writeComposerText,
+  type ComposerFile,
+} from '@/store/composerDraft';
 
 const SEND_TIMEOUT_MS = 15_000;
 const TYPING_HIDE_MS = 5_000;
 const CATCH_UP_PAGES = 20;
 
-export type SessionSend = (input: {
-  clientMessageId: string;
-  text: string;
-  bookingId?: string | null;
-}) => Promise<ThreadMessage>;
+export type SessionSend = (input: SendBody) => Promise<ThreadMessage>;
 
 type SessionOptions = {
   conversationId: string | null;
@@ -79,7 +90,10 @@ export function useConversationSession(options: SessionOptions) {
   const [error, setError] = useState<string | null>(null);
   const [hasMoreBefore, setHasMoreBefore] = useState(false);
   const [newFromId, setNewFromId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const bucket = draftKey(options.conversationId, options.clientId);
+  const [draft, setDraft] = useState(() => readComposerDraft(bucket).text);
+  const [files, setFiles] = useState<ComposerFile[]>(() => readComposerDraft(bucket).files);
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
   const [reloadToken, setReloadToken] = useState(0);
@@ -289,8 +303,23 @@ export function useConversationSession(options: SessionOptions) {
     if (joinedId.current) void leaveConversation(joinedId.current);
   }, []);
 
+  useEffect(() => {
+    const sync = () => {
+      const next = readComposerDraft(bucket);
+      setDraft((prev) => (prev === next.text ? prev : next.text));
+      setFiles((prev) => (prev === next.files ? prev : next.files));
+    };
+    sync();
+    return subscribeComposerDraft(bucket, sync);
+  }, [bucket]);
+
+  const uploadTarget = useCallback(() => {
+    const current = optionsRef.current;
+    return { clientId: current.viewerIsClient ? null : current.clientId };
+  }, []);
+
   const changeDraft = useCallback((value: string) => {
-    setDraft(value);
+    writeComposerText(draftKey(optionsRef.current.conversationId, optionsRef.current.clientId), value);
     const id = optionsRef.current.conversationId;
     if (!id || value.trim() === '') return;
     const now = Date.now();
@@ -299,7 +328,27 @@ export function useConversationSession(options: SessionOptions) {
     void notifyTyping(id);
   }, []);
 
-  const deliver = useCallback(async (clientMessageId: string, text: string) => {
+  const addFiles = useCallback((list: File[]) => {
+    const current = optionsRef.current;
+    const notice = enqueueComposerFiles(
+      draftKey(current.conversationId, current.clientId),
+      list,
+      uploadTarget(),
+    );
+    setFileNotice(notice);
+  }, [uploadTarget]);
+
+  const removeFile = useCallback((fileKey: string) => {
+    const current = optionsRef.current;
+    removeComposerFile(draftKey(current.conversationId, current.clientId), fileKey);
+  }, []);
+
+  const retryFile = useCallback((fileKey: string) => {
+    const current = optionsRef.current;
+    retryComposerFile(draftKey(current.conversationId, current.clientId), fileKey, uploadTarget());
+  }, [uploadTarget]);
+
+  const deliver = useCallback(async (clientMessageId: string, text: string, attachments: ThreadAttachment[] = []) => {
     const current = optionsRef.current;
     const draftMessage: ThreadMessage = {
       id: `local:${clientMessageId}`,
@@ -313,6 +362,7 @@ export function useConversationSession(options: SessionOptions) {
       text,
       kind: 'Human',
       createdAt: new Date().toISOString(),
+      attachments,
       delivery: 'sending',
     };
     remember(upsertMessage(messagesRef.current, draftMessage));
@@ -328,10 +378,12 @@ export function useConversationSession(options: SessionOptions) {
     }, SEND_TIMEOUT_MS);
     timers.current.push(timer);
     try {
+      const attachmentIds = attachments.map((item) => item.mediaId).filter((id) => id !== '');
       const saved = await current.send({
         clientMessageId,
         text,
         bookingId: current.bookingId,
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       });
       window.clearTimeout(timer);
       if (timedOut && saved.seq > 0) {
@@ -352,17 +404,23 @@ export function useConversationSession(options: SessionOptions) {
   }, [remember]);
 
   const sendDraft = useCallback(() => {
-    const text = draft.trim();
-    if (text === '') return;
-    setDraft('');
-    void deliver(newClientMessageId(), text);
-  }, [deliver, draft]);
+    const current = optionsRef.current;
+    const outgoing = takeOutgoing(draftKey(current.conversationId, current.clientId));
+    if (!outgoing) return;
+    setFileNotice(null);
+    void deliver(newClientMessageId(), outgoing.text, outgoing.attachments);
+  }, [deliver]);
 
   const retry = useCallback((id: string) => {
     const message = messagesRef.current.find((item) => item.id === id);
     if (!message?.clientMessageId) return;
-    void deliver(message.clientMessageId, message.text);
+    void deliver(message.clientMessageId, message.text, message.attachments);
   }, [deliver]);
+
+  const patchScan = useCallback((updates: { id: string; scanStatus: ScanStatus }[]) => {
+    const next = withScanStatuses(messagesRef.current, updates);
+    if (next !== messagesRef.current) remember(next);
+  }, [remember]);
 
   const inflightOlder = useRef(new Map<number, Promise<unknown>>());
 
@@ -437,9 +495,15 @@ export function useConversationSession(options: SessionOptions) {
     hasMoreBefore,
     newFromId,
     draft,
+    files,
+    fileNotice,
     changeDraft,
+    addFiles,
+    removeFile,
+    retryFile,
     sendDraft,
     retry,
+    patchScan,
     loadOlder,
     locateBooking,
     typingName,

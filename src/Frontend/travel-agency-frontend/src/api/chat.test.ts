@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { AxiosError } from 'axios';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from './client';
+import { ChatUploadError, deleteChatAttachment, getMediaFileStatuses, uploadChatAttachment } from './chatAttachment';
 import {
   calendarDay,
   dayLabel,
@@ -8,6 +11,7 @@ import {
   splitLinks,
   upsertMessage,
   withReadState,
+  withScanStatuses,
   type ThreadMessage,
 } from './chatModel';
 
@@ -24,6 +28,7 @@ function message(patch: Partial<ThreadMessage> & Pick<ThreadMessage, 'id' | 'tex
     senderName: 'Тест',
     senderRole: 'client',
     kind: 'Human',
+    attachments: [],
     createdAt: '2026-04-02T10:00:00Z',
     delivery: 'sent',
     ...patch,
@@ -47,6 +52,51 @@ describe('mapDtoToMessage', () => {
     expect(mapDtoToMessage({ ...base, senderRole: 'SYSTEM' }).senderRole).toBe('system');
     expect(mapDtoToMessage({ ...base, senderRole: 'Client' }).senderRole).toBe('client');
     expect(mapDtoToMessage({ ...base, notes: ['тайна'] } as never)).not.toHaveProperty('notes');
+  });
+
+  it('переносит вложения и не падает на неизвестных значениях', () => {
+    const message = mapDtoToMessage({
+      id: 'm1',
+      text: 'смотрите',
+      attachments: [
+        {
+          mediaId: 'file-1',
+          fileName: 'Фото.jpg',
+          sizeBytes: 12,
+          contentType: 'image/jpeg',
+          kind: 'image',
+          scanStatus: 'clean',
+        },
+        { mediaId: 'file-2', fileName: 'a.exe', sizeBytes: 'много', contentType: 'application/octet-stream', kind: 'weird', scanStatus: '' },
+        { fileName: 'без id' },
+        null,
+      ],
+    });
+    expect(message.attachments).toEqual([
+      {
+        mediaId: 'file-1',
+        fileName: 'Фото.jpg',
+        sizeBytes: 12,
+        contentType: 'image/jpeg',
+        kind: 'image',
+        scanStatus: 'clean',
+      },
+      {
+        mediaId: 'file-2',
+        fileName: 'a.exe',
+        sizeBytes: 0,
+        contentType: 'application/octet-stream',
+        kind: 'file',
+        scanStatus: 'pending',
+      },
+    ]);
+
+    expect(mapDtoToMessage({ id: 'm2', text: '', attachments: 'нет' }).attachments).toEqual([]);
+    const same = [message];
+    expect(withScanStatuses(same, [{ id: 'file-1', scanStatus: 'clean' }])).toBe(same);
+    const blocked = withScanStatuses(same, [{ id: 'file-1', scanStatus: 'blocked' }]);
+    expect(blocked[0]?.attachments[0]).toMatchObject({ scanStatus: 'blocked', fileName: '' });
+    expect(blocked[0]?.attachments[1]?.scanStatus).toBe('pending');
   });
 });
 
@@ -101,5 +151,110 @@ describe('дни и ссылки', () => {
 
     const parts = splitLinks('Смотрите https://example.com/tour.');
     expect(parts.map((part) => part.value)).toEqual(['Смотрите ', 'https://example.com/tour', '.']);
+  });
+});
+
+describe('загрузка вложения чата', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('шлёт файл с purpose, без clientId у клиента, и сообщает прогресс', async () => {
+    const postForm = vi.spyOn(apiClient, 'postForm').mockImplementation(async (_url, _body, config) => {
+      const progress = config?.onUploadProgress as ((event: { loaded: number; total: number }) => void) | undefined;
+      progress?.({ loaded: 2, total: 4 });
+      return {
+        data: { id: 'file-1', fileName: 'a.txt', contentType: 'text/plain', sizeBytes: 4 },
+        status: 201,
+        statusText: 'Created',
+        headers: {},
+        config: {},
+      };
+    });
+    const ratios: number[] = [];
+    const signal = new AbortController().signal;
+    const uploaded = await uploadChatAttachment(new File(['abcd'], 'a.txt', { type: 'text/plain' }), {
+      signal,
+      onProgress: (ratio) => ratios.push(ratio),
+    });
+    expect(uploaded).toMatchObject({ id: 'file-1', fileName: 'a.txt' });
+    expect(ratios).toEqual([0.5]);
+    expect(postForm.mock.calls[0]?.[0]).toBe('/media/upload');
+    expect(postForm.mock.calls[0]?.[2]).toMatchObject({
+      params: { purpose: 'chat-attachment' },
+      signal,
+    });
+    expect(postForm.mock.calls[0]?.[1]).toBeInstanceOf(FormData);
+  });
+
+  it('менеджер указывает clientId', async () => {
+    const postForm = vi.spyOn(apiClient, 'postForm').mockResolvedValue({
+      data: { id: 'file-2', fileName: 'b.txt', contentType: 'text/plain', sizeBytes: 1 },
+      status: 201,
+      statusText: 'Created',
+      headers: {},
+      config: {},
+    });
+    await uploadChatAttachment(new File(['b'], 'b.txt'), { clientId: 'client-9' });
+    expect(postForm.mock.calls[0]?.[2]).toMatchObject({
+      params: { purpose: 'chat-attachment', clientId: 'client-9' },
+    });
+  });
+
+  it('429 и 503 отвечают текстом и не повторяют запрос сами', async () => {
+    const limit = new AxiosError('limit');
+    limit.response = { status: 429, data: {}, statusText: '', headers: {}, config: {} as never };
+    const postForm = vi.spyOn(apiClient, 'postForm').mockRejectedValueOnce(limit);
+    await expect(uploadChatAttachment(new File(['a'], 'a.txt'))).rejects.toMatchObject({
+      message: 'Слишком много файлов за час. Попробуйте позже.',
+      retry: false,
+    });
+    expect(postForm).toHaveBeenCalledTimes(1);
+
+    const down = new AxiosError('down');
+    down.response = { status: 503, data: {}, statusText: '', headers: {}, config: {} as never };
+    postForm.mockRejectedValueOnce(down);
+    const error = await uploadChatAttachment(new File(['a'], 'a.txt')).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ChatUploadError);
+    expect(error).toMatchObject({
+      message: 'Сервис файлов недоступен. Попробуйте ещё раз.',
+      retry: true,
+    });
+    expect(postForm).toHaveBeenCalledTimes(2);
+  });
+
+  it('отмена не выглядит как ошибка сервиса, удаление молчит при сбое', async () => {
+    const canceled = new AxiosError('canceled', 'ERR_CANCELED');
+    vi.spyOn(apiClient, 'postForm').mockRejectedValue(canceled);
+    await expect(uploadChatAttachment(new File(['a'], 'a.txt'))).rejects.toMatchObject({ canceled: true, retry: false });
+
+    vi.spyOn(apiClient, 'delete').mockRejectedValue(new Error('нет'));
+    await expect(deleteChatAttachment('file-1')).resolves.toBeUndefined();
+  });
+
+  it('статусы запрашивает пачками не больше 100 и неизвестное читает как проверку', async () => {
+    const get = vi.spyOn(apiClient, 'get').mockImplementation(async (_url, config) => {
+      const ids = String((config?.params as { ids?: string } | undefined)?.ids ?? '').split(',').filter(Boolean);
+      return {
+        data: {
+          files: ids.map((id) => ({ id, scanStatus: id === 'id-0' ? 'нет такого' : 'clean' })),
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {},
+      };
+    });
+    const ids = Array.from({ length: 101 }, (_, index) => `id-${index}`);
+    const result = await getMediaFileStatuses([...ids, 'id-1']);
+    expect(get).toHaveBeenCalledTimes(2);
+    const first = String((get.mock.calls[0]?.[1] as { params: { ids: string } }).params.ids).split(',');
+    const second = String((get.mock.calls[1]?.[1] as { params: { ids: string } }).params.ids).split(',');
+    expect(first).toHaveLength(100);
+    expect(second).toEqual(['id-100']);
+    expect(get.mock.calls[0]?.[0]).toBe('/media/files/status');
+    expect(result.find((item) => item.id === 'id-0')?.scanStatus).toBe('pending');
+    expect(result.find((item) => item.id === 'id-1')?.scanStatus).toBe('clean');
+    expect(result.filter((item) => item.id === 'id-1')).toHaveLength(1);
   });
 });

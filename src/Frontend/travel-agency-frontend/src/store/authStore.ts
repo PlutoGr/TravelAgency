@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { RegisterRequest, User } from '@/types';
 import * as authApi from '@/api/auth';
 import { disconnectChat } from '@/api/chat';
+import { discardComposerDrafts } from '@/store/composerDraft';
 import { clearSessionSignal, markSessionPresent } from '@/api/sessionSignal';
 
 type AuthState = {
@@ -38,6 +39,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true });
     try {
       const { user } = await authApi.login({ email, password });
+      void discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
       set({ isLoading: false });
@@ -49,6 +51,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true });
     try {
       const { user } = await authApi.register(data);
+      void discardComposerDrafts();
       set({ user, isAuthenticated: true });
     } finally {
       set({ isLoading: false });
@@ -57,12 +60,14 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     bumpAuthGeneration();
+    void discardComposerDrafts();
     try {
       await authApi.logout();
     } finally {
       // The in-flight checkAuth will not clear isLoading: its generation
       // is already stale. Logout leaves the store as a settled guest.
       clearSessionSignal();
+      void discardComposerDrafts();
       await disconnectChat();
       set({ user: null, isAuthenticated: false, isLoading: false });
     }
@@ -72,6 +77,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   markSessionExpired: () => {
     bumpAuthGeneration();
+    void discardComposerDrafts();
     void disconnectChat();
     set({ user: null, isAuthenticated: false, isLoading: false });
   },

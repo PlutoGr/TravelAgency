@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import {
@@ -11,13 +12,21 @@ import {
   listConversations,
   notifyTyping,
   sendMyMessage,
+  sendConversationMessage,
   sendToClient,
   markConversationRead,
   type ChatListener,
 } from '@/api/chat';
+import {
+  ChatUploadError,
+  deleteChatAttachment,
+  getMediaFileStatuses,
+  uploadChatAttachment,
+} from '@/api/chatAttachment';
 import type { ConversationDetails, ThreadMessage } from '@/api/chatModel';
 import { useAuthStore } from '@/store/authStore';
 import BookingThread from './BookingThread';
+import { resetComposerDraftsForTests } from '@/store/composerDraft';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import MessagesSection from './MessagesSection';
 
@@ -50,6 +59,7 @@ vi.mock('@/api/chat', () => ({
   markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
   listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
   getUnread: vi.fn(async () => ({ kind: 'staff', count: 0, mine: 2, all: 3, total: 5 })),
+  disconnectChat: vi.fn(async () => {}),
   subscribeChat: vi.fn((listener: ChatListener) => {
     listeners.push(listener);
     return () => {
@@ -62,6 +72,26 @@ vi.mock('@/api/chat', () => ({
   leaveConversation: vi.fn(async () => {}),
   notifyTyping: vi.fn(async () => true),
 }));
+
+vi.mock('@/api/chatAttachment', () => {
+  class ChatUploadError extends Error {
+    retry: boolean;
+    canceled: boolean;
+
+    constructor(message: string, retry = false, canceled = false) {
+      super(message);
+      this.name = 'ChatUploadError';
+      this.retry = retry;
+      this.canceled = canceled;
+    }
+  }
+  return {
+    ChatUploadError,
+    uploadChatAttachment: vi.fn(),
+    deleteChatAttachment: vi.fn(async () => {}),
+    getMediaFileStatuses: vi.fn(async () => []),
+  };
+});
 
 function emit<K extends keyof ChatListener>(key: K, ...args: Parameters<NonNullable<ChatListener[K]>>) {
   for (const listener of [...listeners]) {
@@ -82,6 +112,7 @@ function saved(body: { clientMessageId: string; text: string; bookingId?: string
     senderRole: 'client',
     text: body.text,
     kind: 'Human',
+    attachments: [],
     createdAt: '2026-04-03T10:00:00Z',
     delivery: 'sent',
   };
@@ -161,7 +192,13 @@ async function typeAndSend(text: string) {
 
 beforeEach(() => {
   listeners.splice(0, listeners.length);
+  resetComposerDraftsForTests();
   vi.clearAllMocks();
+  vi.mocked(uploadChatAttachment).mockReset();
+  vi.mocked(deleteChatAttachment).mockReset();
+  vi.mocked(deleteChatAttachment).mockResolvedValue(undefined);
+  vi.mocked(getMediaFileStatuses).mockReset();
+  vi.mocked(getMediaFileStatuses).mockResolvedValue([]);
   setWide(true);
   signIn('client');
   vi.mocked(getConversationMessages).mockResolvedValue({ messages: [], hasMoreBefore: false, hasMoreAfter: false });
@@ -318,6 +355,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'По заявке',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-02T10:00:00Z',
           delivery: 'sent',
         },
@@ -381,6 +419,7 @@ describe('сценарии переписки', () => {
               senderRole: 'manager',
               text: 'Самое раннее',
               kind: 'Human',
+              attachments: [],
               createdAt: '2026-04-01T09:00:00Z',
               delivery: 'sent',
             },
@@ -402,6 +441,7 @@ describe('сценарии переписки', () => {
             senderRole: 'manager',
             text: 'Первая реплика',
             kind: 'Human',
+            attachments: [],
             createdAt: '2026-04-02T09:00:00Z',
             delivery: 'sent',
           },
@@ -416,6 +456,7 @@ describe('сценарии переписки', () => {
             senderRole: 'manager',
             text: 'Вторая реплика',
             kind: 'Human',
+            attachments: [],
             createdAt: '2026-04-02T09:01:00Z',
             delivery: 'sent',
           },
@@ -430,6 +471,7 @@ describe('сценарии переписки', () => {
             senderRole: 'client',
             text: 'Смотрите https://example.com/tour. <b>жирный</b>',
             kind: 'Human',
+            attachments: [],
             createdAt: '2026-04-03T09:00:00Z',
             delivery: 'sent',
           },
@@ -468,6 +510,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'Уже видели',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-02T09:00:00Z',
           delivery: 'sent',
         },
@@ -482,6 +525,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'Новое',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-03T09:00:00Z',
           delivery: 'sent',
         },
@@ -510,6 +554,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'Уже в ленте',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-03T09:00:00Z',
           delivery: 'sent',
         },
@@ -535,6 +580,7 @@ describe('сценарии переписки', () => {
               senderRole: 'manager',
               text: 'Догон дальше',
               kind: 'Human',
+              attachments: [],
               createdAt: '2026-04-03T11:01:00Z',
               delivery: 'sent',
             },
@@ -556,6 +602,7 @@ describe('сценарии переписки', () => {
             senderRole: 'manager',
             text: 'Догон',
             kind: 'Human',
+            attachments: [],
             createdAt: '2026-04-03T11:00:00Z',
             delivery: 'sent',
           },
@@ -1005,6 +1052,7 @@ describe('сценарии переписки', () => {
         senderRole: 'client',
         text: 'живое',
         kind: 'Human',
+        attachments: [],
         createdAt: '2026-04-03T12:00:00Z',
         delivery: 'sent',
       });
@@ -1019,6 +1067,7 @@ describe('сценарии переписки', () => {
         senderRole: 'client',
         text: 'ещё живое',
         kind: 'Human',
+        attachments: [],
         createdAt: '2026-04-03T12:01:00Z',
         delivery: 'sent',
       });
@@ -1250,6 +1299,7 @@ describe('сценарии переписки', () => {
         senderRole: 'manager',
         text: 'Свежее',
         kind: 'Human',
+        attachments: [],
         createdAt: '2026-04-03T12:00:00Z',
         delivery: 'sent',
       }),
@@ -1275,6 +1325,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'После повтора',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-03T09:00:00Z',
           delivery: 'sent',
         },
@@ -1300,6 +1351,7 @@ describe('сценарии переписки', () => {
           senderRole: 'manager',
           text: 'По заявке',
           kind: 'Human',
+          attachments: [],
           createdAt: '2026-04-03T09:00:00Z',
           delivery: 'sent',
         },
@@ -1326,6 +1378,7 @@ describe('сценарии переписки', () => {
         senderRole: 'manager',
         text: 'Другая заявка',
         kind: 'Human',
+        attachments: [],
         createdAt: '2026-04-03T12:00:00Z',
         delivery: 'sent',
       }),
@@ -1350,6 +1403,7 @@ describe('сценарии переписки', () => {
               senderRole: 'manager',
               text: 'Раннее',
               kind: 'Human',
+              attachments: [],
               createdAt: '2026-04-01T09:00:00Z',
               delivery: 'sent',
             },
@@ -1371,6 +1425,7 @@ describe('сценарии переписки', () => {
             senderRole: 'manager',
             text: 'Позднее',
             kind: 'Human',
+            attachments: [],
             createdAt: '2026-04-03T09:00:00Z',
             delivery: 'sent',
           },
@@ -1434,6 +1489,7 @@ describe('сценарии переписки', () => {
       senderRole: 'system',
       text: 'Создана заявка: Анталья, 7 ночей',
       kind: 'System',
+      attachments: [],
       createdAt: '2026-03-02T09:00:00.000Z',
       delivery: 'sent',
       event: {
@@ -1477,6 +1533,7 @@ describe('сценарии переписки', () => {
       senderRole: 'system',
       text: 'Создана заявка: Анталья, 7 ночей',
       kind: 'System',
+      attachments: [],
       createdAt: '2026-03-02T09:00:00.000Z',
       delivery: 'sent',
       event: {
@@ -1534,6 +1591,7 @@ describe('сценарии переписки', () => {
       senderRole: 'system',
       text: 'Создана заявка: Анталья, 7 ночей',
       kind: 'System',
+      attachments: [],
       createdAt: '2026-03-02T09:00:00.000Z',
       delivery: 'sent',
       event: {
@@ -1568,6 +1626,7 @@ function threadMessage(patch: Partial<ThreadMessage> & Pick<ThreadMessage, 'id' 
     senderName: 'Тест Менеджер',
     senderRole: 'manager',
     kind: 'Human',
+    attachments: [],
     createdAt: '2026-04-02T10:00:00Z',
     delivery: 'sent',
     ...patch,
@@ -2201,5 +2260,554 @@ describe('переход к заявке', () => {
     );
     expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Загрузка…' })).not.toBeInTheDocument();
+  });
+});
+
+const MAX_BYTES = 25 * 1024 * 1024;
+
+function fileOf(name: string, size: number, type = 'text/plain'): File {
+  const file = new File([new Uint8Array([1])], name, { type });
+  Object.defineProperty(file, 'size', { value: size });
+  return file;
+}
+
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('нет поля файла');
+  return input;
+}
+
+function dragFiles(target: Element, type: 'dragEnter' | 'drop', files: File[]) {
+  fireEvent[type](target, { dataTransfer: { types: ['Files'], files } });
+}
+
+function domRect(top: number, bottom: number): DOMRect {
+  return {
+    x: 0,
+    y: top,
+    top,
+    bottom,
+    left: 0,
+    right: 120,
+    width: 120,
+    height: Math.max(0, bottom - top),
+    toJSON() {
+      return {};
+    },
+  } as DOMRect;
+}
+
+describe('файлы в переписке', () => {
+  it('отклоняет пустой файл и файл больше 25 МБ до загрузки', async () => {
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), [
+      fileOf('пустой.txt', 0),
+      fileOf('большой.mov', MAX_BYTES + 1, 'video/quicktime'),
+    ]);
+
+    expect(await screen.findByText('Пустой файл.')).toBeInTheDocument();
+    expect(screen.getByText('Файл больше 25 МБ.')).toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+  });
+
+  it('показывает загрузку, ошибку сервиса и повтор без нового сообщения', async () => {
+    vi.mocked(uploadChatAttachment)
+      .mockRejectedValueOnce(new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true))
+      .mockResolvedValueOnce({ id: 'up-1', fileName: 'заметка.txt', contentType: 'text/plain', sizeBytes: 4 });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('заметка.txt', 4));
+
+    expect(await screen.findByText('Сервис файлов недоступен. Попробуйте ещё раз.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку заметка.txt' }));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ clientId: null });
+  });
+
+  it('лимит файлов за час объясняется один раз и без кнопки повтора', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Слишком много файлов за час. Попробуйте позже.', false),
+    );
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('ещё.txt', 4));
+
+    expect(await screen.findByText('Слишком много файлов за час. Попробуйте позже.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Повторить загрузку/ })).not.toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(1);
+  });
+
+  it('отправляет подпись и файлы одним сообщением и повторяет ту же отправку', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-1',
+      fileName: 'заметка.txt',
+      contentType: 'text/plain',
+      sizeBytes: 4,
+    });
+    let release: (message: ThreadMessage) => void = () => {};
+    vi.mocked(sendMyMessage).mockImplementation(
+      (body) =>
+        new Promise<ThreadMessage>((resolve) => {
+          release = () =>
+            resolve({
+              ...saved(body, 1),
+              attachments: (body.attachmentIds ?? []).map((id) => ({
+                mediaId: id,
+                fileName: 'заметка.txt',
+                sizeBytes: 4,
+                contentType: 'text/plain',
+                kind: 'file' as const,
+                scanStatus: 'pending' as const,
+              })),
+            });
+        }),
+    );
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('заметка.txt', 4));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Подпись' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    expect(await screen.findByText('отправляется')).toBeInTheDocument();
+    expect(screen.getByText('заметка.txt')).toBeInTheDocument();
+    expect(screen.getByText('Подпись')).toBeInTheDocument();
+    expect(vi.mocked(sendMyMessage).mock.calls.at(-1)?.[0]).toMatchObject({
+      text: 'Подпись',
+      attachmentIds: ['up-1'],
+    });
+    await act(async () => {
+      release(saved({ clientMessageId: 'x', text: 'Подпись' }, 1));
+    });
+    expect(await screen.findByText('отправлено')).toBeInTheDocument();
+  });
+
+  it('повтор неудачной отправки сохраняет файлы и clientMessageId', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-2',
+      fileName: 'один.txt',
+      contentType: 'text/plain',
+      sizeBytes: 3,
+    });
+    vi.mocked(sendMyMessage).mockRejectedValueOnce(new Error('network'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('один.txt', 3));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText('не отправлено')).toBeInTheDocument();
+    expect(screen.getByText('один.txt')).toBeInTheDocument();
+    const failed = vi.mocked(sendMyMessage).mock.calls.at(-1)?.[0];
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved(body, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() =>
+      expect(vi.mocked(sendMyMessage).mock.calls.at(-1)?.[0]).toMatchObject({
+        clientMessageId: failed?.clientMessageId,
+        attachmentIds: ['up-2'],
+        text: '',
+      }),
+    );
+    expect(vi.mocked(sendMyMessage).mock.calls.map((call) => call[0].clientMessageId).filter((id) => id === failed?.clientMessageId)).toHaveLength(2);
+  });
+
+  it('сообщение из одних файлов уходит без текста', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-1',
+      fileName: 'только.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 9,
+    });
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved(body, 1));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('только.pdf', 9, 'application/pdf'));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() =>
+      expect(vi.mocked(sendMyMessage).mock.calls.at(-1)?.[0]).toMatchObject({
+        text: '',
+        attachmentIds: ['up-1'],
+      }),
+    );
+  });
+
+  it('убирает готовый файл и просит удалить его, ошибка удаления не видна', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-1',
+      fileName: 'договор.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 9,
+    });
+    vi.mocked(deleteChatAttachment).mockRejectedValue(new Error('нет'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('договор.pdf', 9, 'application/pdf'));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать договор.pdf' }));
+    expect(screen.queryByText('договор.pdf')).not.toBeInTheDocument();
+    expect(deleteChatAttachment).toHaveBeenCalledWith('up-1');
+    expect(screen.queryByText('нет')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('убирает строку и обрывает ещё идущую загрузку', async () => {
+    let signal: AbortSignal | undefined;
+    vi.mocked(uploadChatAttachment).mockImplementation((_file, options) => {
+      signal = options?.signal;
+      return new Promise(() => undefined);
+    });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать черновик.txt' }));
+    expect(screen.queryByText('черновик.txt')).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(true);
+    expect(deleteChatAttachment).not.toHaveBeenCalled();
+  });
+
+  it('на компьютере подсвечивает перетаскивание и принимает файлы, на телефоне нет', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-1',
+      fileName: 'с-диска.txt',
+      contentType: 'text/plain',
+      sizeBytes: 4,
+    });
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    dragFiles(field, 'dragEnter', []);
+    expect(screen.getByText('Отпустите файлы, чтобы прикрепить')).toBeInTheDocument();
+    dragFiles(field, 'drop', [fileOf('с-диска.txt', 4)]);
+    expect(await screen.findByText('с-диска.txt')).toBeInTheDocument();
+
+    setWide(false);
+    renderPane();
+    const narrow = await screen.findAllByLabelText('Сообщение');
+    dragFiles(narrow[1], 'dragEnter', [fileOf('мимо.txt', 4)]);
+    dragFiles(narrow[1], 'drop', [fileOf('мимо.txt', 4)]);
+    expect(screen.queryByText('Отпустите файлы, чтобы прикрепить')).not.toBeInTheDocument();
+    expect(screen.queryByText('мимо.txt')).not.toBeInTheDocument();
+  });
+
+  it('черновик с файлом возвращается при смене диалога', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-1',
+      fileName: 'черновик.txt',
+      contentType: 'text/plain',
+      sizeBytes: 4,
+    });
+    const view = renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Не отправлено' } });
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+
+    view.rerender(
+      <MemoryRouter>
+        <ConversationPane
+          key="conv-2"
+          details={details({ id: 'conv-2', clientId: 'client-2', clientName: 'Второй' })}
+          viewer={clientViewer}
+          filter={{ kind: 'all' }}
+          emptyTitle="Пусто"
+          emptyText="Напишите."
+          send={(input) => sendMyMessage(input)}
+          now={NOW}
+          timeZone="UTC"
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Сообщение')).toHaveValue('');
+    expect(screen.queryByText('черновик.txt')).not.toBeInTheDocument();
+
+    view.rerender(
+      <MemoryRouter>
+        <ConversationPane
+          key="conv-1"
+          details={details()}
+          viewer={clientViewer}
+          filter={{ kind: 'all' }}
+          emptyTitle="Турагентство"
+          emptyText="Напишите в турагентство — менеджер ответит в этом диалоге."
+          send={(input) => sendMyMessage(input)}
+          now={NOW}
+          timeZone="UTC"
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Сообщение')).toHaveValue('Не отправлено');
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+  });
+
+  it('менеджер передаёт clientId и шлёт файл из карточки заявки', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-9',
+      fileName: 'ваучер.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 8,
+    });
+    vi.mocked(getClientConversation).mockResolvedValue(details());
+    vi.mocked(sendConversationMessage).mockImplementation(async (_id, body) => saved(body, 4));
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Сообщения по этой заявке');
+    await userEvent.upload(fileInput(), fileOf('ваучер.pdf', 8, 'application/pdf'));
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ clientId: 'client-1' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() =>
+      expect(vi.mocked(sendConversationMessage).mock.calls.at(-1)?.[1]).toMatchObject({
+        bookingId: 'booking-1',
+        attachmentIds: ['up-9'],
+        text: '',
+      }),
+    );
+  });
+
+  it('первое сообщение из карточки заявки переносит неотправленный файл', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    vi.mocked(getClientConversation).mockResolvedValue(details({ id: null, exists: false }));
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    vi.mocked(sendToClient).mockImplementation(async (_clientId, body) => {
+      vi.mocked(getClientConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+      return { ...saved(body, 1), conversationId: 'conv-born' };
+    });
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendToClient).toHaveBeenCalled());
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    expect(screen.getByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+  });
+
+  it('живое сообщение с файлом выглядит так же, как сообщение из ленты', async () => {
+    const attachment = {
+      mediaId: 'live-1',
+      fileName: 'Отель.jpg',
+      sizeBytes: 2400,
+      contentType: 'image/jpeg',
+      kind: 'image' as const,
+      scanStatus: 'pending' as const,
+    };
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [{ ...saved({ clientMessageId: 'feed', text: 'из ленты' }, 1), attachments: [attachment] }],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    renderPane();
+    expect(await screen.findByText('Отель.jpg')).toBeInTheDocument();
+    expect(screen.getByText(/Проверяется/)).toBeInTheDocument();
+
+    await act(async () => {
+      emit('onMessage', 'conv-1', {
+        ...saved({ clientMessageId: 'live', text: '' }, 2),
+        senderId: 'manager-1',
+        senderRole: 'manager',
+        attachments: [{ ...attachment, mediaId: 'live-2', fileName: 'Схема.pdf', kind: 'file', contentType: 'application/pdf' }],
+      });
+    });
+    expect(await screen.findByText('Схема.pdf')).toBeInTheDocument();
+    expect(screen.getAllByText(/Проверяется/)).toHaveLength(2);
+  });
+
+  it('опрашивает видимые вложения и останавливается, когда проверять нечего', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'a', text: 'документы' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-1',
+              fileName: 'Договор.pdf',
+              sizeBytes: 2048,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+            {
+              mediaId: 'media-2',
+              fileName: 'Памятка.docx',
+              sizeBytes: 1024,
+              contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(getMediaFileStatuses).mockResolvedValue([
+      { id: 'media-1', scanStatus: 'clean' },
+      { id: 'media-2', scanStatus: 'blocked' },
+    ]);
+    vi.useFakeTimers();
+    try {
+    renderPane();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Договор.pdf')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(getMediaFileStatuses).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(getMediaFileStatuses).mock.calls[0]?.[0]).toEqual(['media-1', 'media-2']);
+    expect(screen.getByText('Проверен')).toBeInTheDocument();
+    expect(screen.getByText(/Заблокирован/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Скачать Договор.pdf' })).toHaveAttribute('href', '/api/v1/media/media-1');
+    expect(screen.queryByRole('link', { name: /Скачать/ })).toBe(screen.getByRole('link', { name: 'Скачать Договор.pdf' }));
+    const calls = vi.mocked(getMediaFileStatuses).mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(vi.mocked(getMediaFileStatuses).mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
+  it('не спрашивает статус у вложения вне видимой части и после ухода', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(500, 540);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 100);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'a', text: 'выше' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-off',
+              fileName: 'Архив.zip',
+              sizeBytes: 30,
+              contentType: 'application/zip',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.useFakeTimers();
+    try {
+      const view = renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Архив.zip')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).not.toHaveBeenCalled();
+      view.unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
+  it('первое сообщение переносит неотправленный файл в новый диалог', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => {
+      vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+      return { ...saved(body, 1), conversationId: 'conv-born' };
+    });
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(joinConversation).toHaveBeenCalledWith('conv-born'));
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    expect(screen.getByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+  });
+
+  it('черновик остаётся, если диалог появился раньше ответа отправки', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    let finish: (error: Error) => void = () => {};
+    vi.mocked(sendMyMessage).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          finish = reject;
+        }),
+    );
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'ещё в поле' } });
+    vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+    act(() => {
+      emit('onConversation', 'conv-born');
+    });
+    await waitFor(() => expect(joinConversation).toHaveBeenCalledWith('conv-born'));
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('ещё в поле');
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    finish(new Error('сеть'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('ещё в поле');
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+  });
+
+  it('конец сессии стирает несохранённый текст', async () => {
+    renderPane();
+    const field = await screen.findByPlaceholderText('Введите сообщение...');
+    fireEvent.change(field, { target: { value: 'не отправлено' } });
+    act(() => {
+      useAuthStore.getState().markSessionExpired();
+    });
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
   });
 });

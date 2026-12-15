@@ -1,6 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { Send } from 'lucide-react';
+import { Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
+import { formatByteSize } from '@/utils/media';
+
+export type ComposerAttachment = {
+  key: string;
+  name: string;
+  sizeBytes: number;
+  phase: 'uploading' | 'ready' | 'error';
+  progress: number;
+  error: string | null;
+  canRetry: boolean;
+};
 
 type ComposerProps = {
   value: string;
@@ -9,6 +20,11 @@ type ComposerProps = {
   disabled?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
+  attachments?: ComposerAttachment[];
+  notice?: string | null;
+  onPickFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (key: string) => void;
+  onRetryAttachment?: (key: string) => void;
 };
 
 export default function Composer({
@@ -16,28 +32,77 @@ export default function Composer({
   onChange,
   onSubmit,
   disabled = false,
-  placeholder = 'Введите сообщение...',
+  placeholder,
   autoFocus = false,
+  attachments = [],
+  notice = null,
+  onPickFiles,
+  onRemoveAttachment,
+  onRetryAttachment,
 }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploading = attachments.some((item) => item.phase === 'uploading');
+  const hasReady = attachments.some((item) => item.phase === 'ready');
+  const canSend = !disabled && !uploading && (value.trim() !== '' || hasReady);
+  const hint = placeholder ?? (attachments.length > 0 ? 'Добавьте подпись...' : 'Введите сообщение...');
 
   useEffect(() => {
     if (autoFocus) field.current?.focus();
   }, [autoFocus]);
 
   const submit = () => {
-    if (disabled || value.trim() === '') return;
+    if (!canSend) return;
     onSubmit();
   };
 
   return (
     <div className="shrink-0 border-t border-sand bg-white px-3 py-3 md:px-4">
+      {notice && (
+        <p className="mb-2 text-xs text-terracotta-dark" role="status">
+          {notice}
+        </p>
+      )}
+      {attachments.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2" aria-label="Выбранные файлы">
+          {attachments.map((item) => (
+            <AttachmentChip
+              key={item.key}
+              item={item}
+              onRemove={onRemoveAttachment}
+              onRetry={onRetryAttachment}
+            />
+          ))}
+        </div>
+      )}
       <div className="flex items-end gap-2">
+        <button
+          type="button"
+          aria-label="Прикрепить файл"
+          disabled={disabled}
+          onClick={() => picker.current?.click()}
+          className="mb-0.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-warm-gray transition-colors hover:bg-sand hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <Paperclip size={18} aria-hidden />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          tabIndex={-1}
+          aria-hidden
+          className="sr-only"
+          onChange={(event) => {
+            const list = event.target.files;
+            if (list && list.length > 0) onPickFiles?.([...list]);
+            event.target.value = '';
+          }}
+        />
         <textarea
           ref={field}
           value={value}
           rows={1}
-          placeholder={placeholder}
+          placeholder={hint}
           aria-label="Сообщение"
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
@@ -52,11 +117,11 @@ export default function Composer({
         <button
           type="button"
           aria-label="Отправить"
-          disabled={disabled || value.trim() === ''}
+          disabled={!canSend}
           onClick={submit}
           className={clsx(
             'mb-0.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors',
-            value.trim() !== '' && !disabled
+            canSend
               ? 'bg-primary text-white shadow-button hover:bg-primary-light'
               : 'cursor-not-allowed bg-sand text-warm-gray',
           )}
@@ -66,7 +131,75 @@ export default function Composer({
       </div>
       <p className="mt-1 hidden px-1 text-[11px] text-warm-gray md:block">
         Enter отправляет, Shift+Enter переносит строку.
+        <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога.</span>
       </p>
+    </div>
+  );
+}
+
+function AttachmentChip({
+  item,
+  onRemove,
+  onRetry,
+}: {
+  item: ComposerAttachment;
+  onRemove?: (key: string) => void;
+  onRetry?: (key: string) => void;
+}) {
+  const failed = item.phase === 'error';
+  const status = failed
+    ? item.error || 'Не удалось загрузить файл.'
+    : item.phase === 'uploading'
+      ? `${formatByteSize(item.sizeBytes)} · ${item.progress}%`
+      : `${formatByteSize(item.sizeBytes)} · готов к отправке`;
+  return (
+    <div
+      className={clsx(
+        'flex w-56 max-w-full shrink-0 items-start gap-2 rounded-xl border p-2',
+        failed ? 'border-terracotta/40 bg-terracotta/10' : 'border-sand bg-cream',
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-medium text-dark" title={item.name}>
+          {item.name}
+        </span>
+        <span
+          className={clsx('block break-words text-[11px]', failed ? 'text-terracotta-dark' : 'text-warm-gray')}
+          title={status}
+        >
+          {status}
+        </span>
+        {item.phase === 'uploading' && (
+          <span
+            className="mt-1 block h-1 overflow-hidden rounded-full bg-sand"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={item.progress}
+            aria-label={`Загрузка ${item.name}`}
+          >
+            <span className="block h-full rounded-full bg-primary" style={{ width: `${item.progress}%` }} />
+          </span>
+        )}
+        {failed && item.canRetry && onRetry && (
+          <button
+            type="button"
+            className="mt-1 cursor-pointer text-[11px] font-medium text-primary underline"
+            aria-label={`Повторить загрузку ${item.name}`}
+            onClick={() => onRetry(item.key)}
+          >
+            Повторить
+          </button>
+        )}
+      </span>
+      <button
+        type="button"
+        aria-label={`Убрать ${item.name}`}
+        onClick={() => onRemove?.(item.key)}
+        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-warm-gray hover:bg-sand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        <X size={14} aria-hidden />
+      </button>
     </div>
   );
 }

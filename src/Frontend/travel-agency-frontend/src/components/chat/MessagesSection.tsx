@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { useWideScreen } from '@/components/common/useWideScreen';
 import {
@@ -17,6 +17,7 @@ import { dayLabel, userTimeZone, type ConversationDetails, type ThreadMessage } 
 import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import { useUnreadStore } from './unreadStore';
 import ConversationPane, { type Viewer } from './ConversationPane';
+import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
 
 type Audience = 'client' | 'staff';
 type StaffTab = 'mine' | 'all';
@@ -94,11 +95,10 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     setNextCursor(cursor);
   }
 
-  const staffOnClient = audience === 'client' && role !== undefined && role !== 'client';
   const timeZone = userTimeZone();
 
   useEffect(() => {
-    if (!role || staffOnClient) return;
+    if (!role) return;
     let cancelled = false;
     const load = ++listLoad.current;
     const switchingTab = audience === 'staff' && loadedTab !== null && loadedTab !== tab;
@@ -144,7 +144,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     return () => {
       cancelled = true;
     };
-  }, [audience, listVersion, role, staffOnClient, tab]);
+  }, [audience, listVersion, role, tab]);
 
   useEffect(() => {
     if (!role) return;
@@ -167,6 +167,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     },
     [],
   );
+
+  useEffect(() => {
+    if (audience !== 'client' || !details?.id) return;
+    adoptComposerDraft(draftKey(null, details.clientId), details.id);
+  }, [audience, details?.clientId, details?.id]);
 
   useEffect(() => {
     if (!wide || audience !== 'staff' || loading || loadedTab !== tab || selectedId || items.length === 0) return;
@@ -250,6 +255,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
 
   function born(message: ThreadMessage) {
+    if (details) adoptComposerDraft(draftKey(details.id, details.clientId), message.conversationId);
     setDetails((prev) =>
       prev
         ? { ...prev, id: message.conversationId, exists: true }
@@ -259,24 +265,6 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
 
   if (!user) return <ThreadLoading />;
-
-  if (staffOnClient) {
-    const href = role === 'admin' ? '/admin/messages' : '/manager/messages';
-    return (
-      <section aria-label="Сообщения" className="flex min-h-[40vh] items-center justify-center">
-        <h1 className="sr-only">Сообщения</h1>
-        <ThreadEmpty
-          title="Сообщения клиентов"
-          text="Переписка с клиентами открывается в панели сотрудника."
-          action={
-            <Link to={href} className="mt-4 text-sm font-medium text-primary hover:underline">
-              Открыть сообщения
-            </Link>
-          }
-        />
-      </section>
-    );
-  }
 
   const viewer = viewerOf(user);
   const selected = items.find((item) => item.id === selectedId) ?? null;
