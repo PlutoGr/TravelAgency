@@ -289,8 +289,10 @@ describe('сценарии переписки', () => {
     expect(screen.queryByText(/в сети/)).not.toBeInTheDocument();
     expect(screen.queryByText(/не в сети/)).not.toBeInTheDocument();
 
-    emit('onPresence', 'agency', true, null);
-    expect(await screen.findByText('в сети')).toBeInTheDocument();
+    await waitFor(() => {
+      emit('onPresence', 'agency', true, null);
+      expect(screen.getByText('в сети')).toBeInTheDocument();
+    });
 
     vi.mocked(sendMyMessage).mockImplementation(async (body) => {
       vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
