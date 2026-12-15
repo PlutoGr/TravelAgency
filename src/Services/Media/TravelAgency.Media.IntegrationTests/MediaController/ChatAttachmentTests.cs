@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TravelAgency.Media.API.Controllers;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Features.Upload;
 using TravelAgency.Media.Application.Interfaces;
@@ -307,11 +308,12 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         var uploaded = await UploadAsync(clientId, AppRoles.Client, Pdf(), "once.pdf", "application/pdf");
         var id = await ReadId(uploaded);
 
+        _factory.Claims.Arm();
         var first = ScanInOwnScopeAsync();
         var second = ScanInOwnScopeAsync();
-        var signaled = await Task.WhenAny(started.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-        signaled.Should().Be(started.Task);
-        await Task.Delay(200);
+        await _factory.Claims.WaitUntilBothAreClaimingAsync();
+        _factory.Claims.ReleaseClaims();
+        await Task.WhenAll(started.Task, _factory.Claims.WaitAsync(2));
         calls.Should().Be(1);
 
         release.TrySetResult();
@@ -423,6 +425,45 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
 
         var preview = await SendAsync(HttpMethod.Get, $"/media/{id}/preview", clientId, AppRoles.Client);
         preview.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task DangerousExtension_SkipsPreview()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Jpeg(), "page.html", "image/jpeg");
+
+        var preview = await SendAsync(HttpMethod.Get, $"/media/{id}/preview", clientId, AppRoles.Client);
+        preview.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var original = await SendAsync(HttpMethod.Get, $"/media/{id}", clientId, AppRoles.Client);
+        original.StatusCode.Should().Be(HttpStatusCode.OK);
+        original.Content.Headers.ContentType?.MediaType.Should().Be("application/octet-stream");
+        Disposition(original).Should().Contain("attachment;");
+    }
+
+    [Fact]
+    public async Task UnknownType_DownloadsAsOctetStream_AndPreviewIsMissing()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, "not-a-signature"u8.ToArray(), "notes.zip", "application/zip");
+
+        var original = await SendAsync(HttpMethod.Get, $"/media/{id}", clientId, AppRoles.Client);
+        original.StatusCode.Should().Be(HttpStatusCode.OK);
+        original.Content.Headers.ContentType?.MediaType.Should().Be("application/octet-stream");
+        Disposition(original).Should().Contain("attachment;");
+
+        var preview = await SendAsync(HttpMethod.Get, $"/media/{id}/preview", clientId, AppRoles.Client);
+        preview.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Status_MoreThan100Ids_Is400()
+    {
+        var clientId = Guid.NewGuid();
+        var ids = string.Join("&ids=", Enumerable.Range(0, MediaFileStatusController.MaxIds + 1).Select(_ => Guid.NewGuid()));
+        var response = await SendAsync(HttpMethod.Get, $"/media/files/status?ids={ids}", clientId, AppRoles.Client);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

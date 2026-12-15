@@ -1,8 +1,11 @@
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Processing;
+using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Application.Services;
+using TravelAgency.Media.Application.Settings;
 
 namespace TravelAgency.Media.Infrastructure.Services;
 
@@ -53,6 +56,49 @@ public sealed class ImageProcessingService : IImageProcessingService
             source.Position = 0;
 
         using var image = await Image.LoadAsync(source, ct);
+        var (width, height) = PreviewSizer.FitWithin(image.Width, image.Height, maxWidth);
+        if (width != image.Width || height != image.Height)
+            image.Mutate(x => x.Resize(width, height));
+
+        var format = image.Metadata.DecodedImageFormat
+            ?? throw new InvalidOperationException("Image format is not recognized.");
+
+        var ms = new MemoryStream();
+        await image.SaveAsync(ms, format, ct);
+        ms.Position = 0;
+        return new ResizedImage(ms, width, height, format.DefaultMimeType);
+    }
+
+    public async Task<ResizedImage> ResizeWithinAsync(
+        Stream source,
+        int maxWidth,
+        long maxCanvasPixels,
+        CancellationToken ct = default)
+    {
+        if (source.CanSeek)
+            source.Position = 0;
+
+        var info = await Image.IdentifyAsync(source, ct)
+            ?? throw new InvalidOperationException("Image format is not recognized.");
+        var pixels = (long)info.Width * info.Height;
+        var limit = maxCanvasPixels > 0
+            ? maxCanvasPixels
+            : QuarantineScanSettings.DefaultMaxCanvasPixels;
+        if (pixels > limit)
+            throw new CanvasTooLargeException(pixels, limit);
+
+        if (source.CanSeek)
+            source.Position = 0;
+
+        Size? target = maxWidth > 0 && (info.Width > maxWidth || info.Height > maxWidth)
+            ? new Size(maxWidth, maxWidth)
+            : null;
+        var options = new DecoderOptions
+        {
+            MaxFrames = 1,
+            TargetSize = target
+        };
+        using var image = await Image.LoadAsync(options, source, ct);
         var (width, height) = PreviewSizer.FitWithin(image.Width, image.Height, maxWidth);
         if (width != image.Width || height != image.Height)
             image.Mutate(x => x.Resize(width, height));

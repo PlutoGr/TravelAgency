@@ -60,9 +60,16 @@ public interface IMediaFileRepository
     Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default);
 
     /// <summary>
-    /// Ставит «Проверен», только пока статус ещё «Проверяется». Иначе false и строка не меняется.
+    /// Ставит «Проверен» и, если есть, строку миниатюры одним сохранением.
+    /// Только у активной строки, которая ещё «Проверяется». Иначе false и строка не меняется.
     /// </summary>
-    Task<bool> TryMarkScanCleanAsync(MediaFile file, string storageKey, CancellationToken ct = default);
+    Task<bool> TryMarkScanCleanAsync(
+        MediaFile file,
+        string storageKey,
+        string? previewKey,
+        int previewWidth,
+        int previewHeight,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Ставит «Заблокирован», только пока статус ещё «Проверяется».

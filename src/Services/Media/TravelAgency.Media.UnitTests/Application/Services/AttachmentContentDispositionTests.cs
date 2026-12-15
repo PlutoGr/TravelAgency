@@ -31,6 +31,35 @@ public class AttachmentContentDispositionTests
     }
 
     [Fact]
+    public void SafeName_DropsFormatCharacters()
+    {
+        var name = "report\u202Etxt.exe";
+
+        AttachmentContentDisposition.SafeName(name).Should().Be("reporttxt.exe");
+        var header = AttachmentContentDisposition.Build(name);
+        header.Should().NotContain("\u202E");
+        Uri.UnescapeDataString(header.Split("filename*=UTF-8''", StringSplitOptions.None)[1])
+            .Should().Be("reporttxt.exe");
+    }
+
+    [Fact]
+    public void DownloadContentType_UnknownType_IsOctetStream()
+    {
+        var zip = MediaFile.Create(
+            "notes.zip",
+            "application/zip",
+            10,
+            "key",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Clean);
+
+        MediaReadPolicy.DownloadContentType(zip).Should().Be("application/octet-stream");
+        zip.Thumbnails.Should().BeEmpty();
+    }
+
+    [Fact]
     public void DownloadContentType_ImageWithScriptExtension_IsOctetStream()
     {
         var htmlNamedJpeg = MediaFile.Create(

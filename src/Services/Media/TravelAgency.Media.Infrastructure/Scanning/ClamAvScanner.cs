@@ -59,25 +59,25 @@ public sealed class ClamAvScanner(IOptions<ClamAvSettings> options, ILogger<Clam
         }
     }
 
-    private static AntivirusScanResult Parse(string? line)
+    internal static AntivirusScanResult Parse(string? line)
     {
         if (string.IsNullOrWhiteSpace(line))
             return new AntivirusScanResult(AntivirusVerdict.Unavailable, null);
 
-        if (line.EndsWith("OK", StringComparison.Ordinal))
-            return new AntivirusScanResult(AntivirusVerdict.Clean, null);
-
+        var text = line.Trim();
         const string found = " FOUND";
-        var index = line.LastIndexOf(found, StringComparison.Ordinal);
-        if (index >= 0)
+        if (text.EndsWith(found, StringComparison.Ordinal))
         {
-            var signature = line[..index];
+            var signature = text[..^found.Length];
             var colon = signature.IndexOf(':');
             if (colon >= 0)
                 signature = signature[(colon + 1)..];
 
             return new AntivirusScanResult(AntivirusVerdict.Infected, signature.Trim());
         }
+
+        if (text.EndsWith(": OK", StringComparison.Ordinal))
+            return new AntivirusScanResult(AntivirusVerdict.Clean, null);
 
         return new AntivirusScanResult(AntivirusVerdict.Unavailable, null);
     }

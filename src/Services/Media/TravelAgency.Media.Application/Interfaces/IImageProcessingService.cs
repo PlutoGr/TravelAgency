@@ -17,6 +17,16 @@ public interface IImageProcessingService
     Task<ResizedImage> ResizeWithinAsync(Stream source, int maxWidth, CancellationToken ct = default);
 
     /// <summary>
+    /// Как <see cref="ResizeWithinAsync(Stream, int, CancellationToken)"/>, но до декодирования
+    /// отсекает холст больше <paramref name="maxCanvasPixels"/> и читает один кадр в пределах ширины.
+    /// </summary>
+    Task<ResizedImage> ResizeWithinAsync(
+        Stream source,
+        int maxWidth,
+        long maxCanvasPixels,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Center-crops to a square, resizes to <paramref name="sidePixels"/>, strips EXIF/IPTC/XMP, saves as JPEG.
     /// </summary>
     Task<ResizedImage> CreateSquareAvatarAsync(Stream source, int sidePixels, CancellationToken ct = default);

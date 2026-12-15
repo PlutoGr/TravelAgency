@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace TravelAgency.Media.Application.Services;
@@ -31,7 +32,9 @@ public static class AttachmentContentDisposition
         var cleaned = new StringBuilder(name.Length);
         foreach (var c in name)
         {
-            if (char.IsControl(c) || c is '"' or ';' or '/' or '\\')
+            if (char.IsControl(c)
+                || char.GetUnicodeCategory(c) == UnicodeCategory.Format
+                || c is '"' or ';' or '/' or '\\')
                 continue;
             cleaned.Append(c);
         }

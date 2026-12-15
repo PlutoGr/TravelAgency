@@ -49,6 +49,28 @@ public class ChatAttachmentApiTests : IDisposable
     }
 
     [Fact]
+    public async Task AttachmentOnlyMessage_IsStored()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        StubFile(mediaId, clientId, clientId, "photo.jpg", 1200, "image/jpeg", MediaScanStatuses.Clean);
+
+        var sent = await SendAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", "only-file", "", mediaId);
+
+        sent.Text.Should().BeEmpty();
+        sent.Attachments.Should().ContainSingle().Which.MediaId.Should().Be(mediaId);
+
+        SetUser(clientId, AppRoles.Client);
+        using var http = Client(clientId, AppRoles.Client);
+        var empty = await http.PostAsJsonAsync(
+            "/chat/conversations/me/messages",
+            new SendConversationMessageBody("empty", "", null, null),
+            Json);
+        empty.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Tk25_PendingAttachment_CanBeSent()
     {
         var clientId = Guid.NewGuid();

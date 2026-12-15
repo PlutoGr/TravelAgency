@@ -95,9 +95,13 @@ public sealed class SendConversationMessageCommandValidator : AbstractValidator<
             .MaximumLength(100);
 
         RuleFor(command => command.Text)
-            .NotEmpty()
             .MaximumLength(MaxTextLength)
             .WithMessage($"Текст не длиннее {MaxTextLength} символов.");
+
+        RuleFor(command => command.Text)
+            .NotEmpty()
+            .When(command => command.AttachmentIds is not { Count: > 0 })
+            .WithMessage("Текст или вложения обязательны.");
 
         RuleFor(command => command.BookingId)
             .NotEqual(Guid.Empty)

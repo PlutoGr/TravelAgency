@@ -36,11 +36,11 @@ internal sealed class MediaExceptionMapper : IExceptionMapper
                 Detail = rateEx.Message,
                 Instance = context.Request.Path
             },
-            UserDirectoryUnavailableException unavailableEx => new ProblemDetails
+            UserDirectoryUnavailableException or UploadReservationUnavailableException => new ProblemDetails
             {
                 Status = StatusCodes.Status503ServiceUnavailable,
                 Title = "Service Unavailable",
-                Detail = unavailableEx.Message,
+                Detail = exception.Message,
                 Instance = context.Request.Path
             },
             _ => null

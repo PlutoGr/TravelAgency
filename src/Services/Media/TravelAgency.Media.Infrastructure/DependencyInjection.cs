@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IStorageService, S3StorageService>();
         services.AddScoped<IImageProcessingService, ImageProcessingService>();
         services.AddSingleton<IAntivirusScanner, ClamAvScanner>();
+        services.AddSingleton<IScanClaimObserver, NoopScanClaimObserver>();
         services.AddScoped<IQuarantineScanner, QuarantineScanner>();
         services.AddSingleton<S3HealthCheck>();
         services.AddHostedService<BucketInitializer>();

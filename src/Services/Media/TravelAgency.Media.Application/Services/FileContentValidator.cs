@@ -41,7 +41,11 @@ public static class FileContentValidator
             "image/gif" => MatchesSignature(buffer, read, Gif87aSignature) || MatchesSignature(buffer, read, Gif89aSignature),
             "image/webp" => MatchesSignature(buffer, read, WebpRiff) && read >= 12 && MatchesSignature(buffer, read, WebpWebp, 8),
             "application/pdf" => MatchesSignature(buffer, read, PdfSignature),
-            _ => true // Unknown types: no magic-byte validation (caller should restrict allowed types)
+            // Типы вне списка сигнатур здесь не отвергаются: прочие назначения ограничивают тип сами.
+            // Вложение чата от этого ответа не зависит. Картинкой оно становится только по сигнатуре,
+            // скачивается как application/octet-stream, пока нет пересобранной миниатюры, и превью
+            // получает лишь проверенный jpeg/png/webp/gif без опасного расширения.
+            _ => true
         };
     }
 

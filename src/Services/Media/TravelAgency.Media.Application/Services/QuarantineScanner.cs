@@ -4,6 +4,7 @@ using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Application.Settings;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
+using TravelAgency.Media.Domain.Enums;
 using TravelAgency.Media.Domain.Interfaces;
 
 namespace TravelAgency.Media.Application.Services;
@@ -139,13 +140,14 @@ public sealed class QuarantineScanner(
 
         (string Key, int Width, int Height)? preview = null;
         var decoded = false;
-        if (MediaReadPolicy.IsSafeImage(file.ContentType))
+        if (MediaReadPolicy.IsSafeImage(file.ContentType)
+            && !MediaReadPolicy.HasDangerousExtension(file.OriginalFileName))
         {
             try
             {
                 local.Position = 0;
                 var width = settings.PreviewWidth > 0 ? settings.PreviewWidth : 200;
-                var resized = await images.ResizeWithinAsync(local, width, ct);
+                var resized = await images.ResizeWithinAsync(local, width, settings.MaxCanvasPixels, ct);
                 decoded = true;
                 await using (resized.Content)
                 {
@@ -167,30 +169,16 @@ public sealed class QuarantineScanner(
         if (preview is null)
             file.NoteNotAnImage();
 
-        if (!await repository.TryMarkScanCleanAsync(file, cleanKey, ct))
+        if (!await repository.TryMarkScanCleanAsync(
+                file,
+                cleanKey,
+                preview?.Key,
+                preview?.Width ?? 0,
+                preview?.Height ?? 0,
+                ct))
         {
             await DeleteLostCleanCopyAsync(file.Id, cleanKey, preview, ct);
             return;
-        }
-
-        if (preview is { } ready)
-        {
-            try
-            {
-                file.AddThumbnail(ready.Key, ready.Width, ready.Height, MediaPurposes.ChatPreviewSize);
-                await repository.SaveChangesAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Миниатюра файла {MediaId} не записана, проверка повторится", file.Id);
-                if (await repository.RevertCleanToPendingAsync(file.Id, cleanKey, quarantineKey, ct))
-                    await repository.DeferScanAsync(file.Id, time.GetUtcNow(), ct);
-                return;
-            }
         }
 
         try
@@ -214,9 +202,10 @@ public sealed class QuarantineScanner(
         CancellationToken ct)
     {
         var current = await repository.GetByIdAsync(id, ct);
-        if (current is null
-            || string.Equals(current.ScanStatus, ScanStatuses.Clean, StringComparison.Ordinal)
-            || string.Equals(current.ScanStatus, ScanStatuses.Pending, StringComparison.Ordinal))
+        if (current is not null
+            && current.Status == MediaFileStatus.Active
+            && (string.Equals(current.ScanStatus, ScanStatuses.Clean, StringComparison.Ordinal)
+                || string.Equals(current.ScanStatus, ScanStatuses.Pending, StringComparison.Ordinal)))
             return;
 
         await storage.DeleteAsync(cleanKey, ct);

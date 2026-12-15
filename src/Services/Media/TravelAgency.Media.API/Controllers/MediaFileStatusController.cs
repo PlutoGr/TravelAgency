@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Features.Files;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -16,6 +17,8 @@ namespace TravelAgency.Media.API.Controllers;
 [Authorize(Policy = AuthPolicies.RequireAuthenticated)]
 public sealed class MediaFileStatusController(IMediator mediator, ICurrentUserService currentUser) : ControllerBase
 {
+    public const int MaxIds = 100;
+
     [HttpGet("status")]
     [ProducesResponseType(typeof(MediaScanStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -25,8 +28,17 @@ public sealed class MediaFileStatusController(IMediator mediator, ICurrentUserSe
             ? Array.Empty<string>()
             : new[] { currentUser.Role };
 
+        var parsed = ParseIds(ids);
+        if (parsed.Count > MaxIds)
+        {
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["ids"] = [$"Не больше {MaxIds} идентификаторов."]
+            });
+        }
+
         var result = await mediator.Send(
-            new GetMediaScanStatusQuery(ParseIds(ids), currentUser.UserId, roles),
+            new GetMediaScanStatusQuery(parsed, currentUser.UserId, roles),
             ct);
         return Ok(result);
     }

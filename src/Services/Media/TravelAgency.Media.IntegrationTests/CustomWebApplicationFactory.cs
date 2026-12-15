@@ -21,6 +21,7 @@ namespace TravelAgency.Media.IntegrationTests;
 
 public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
+    public ScanClaimCounter Claims { get; } = new();
     private readonly SqliteConnection _connection;
 
     public IStorageService StorageService { get; } = Substitute.For<IStorageService>();
@@ -63,6 +64,14 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
         ImageProcessingService
             .ResizeWithinAsync(Arg.Any<Stream>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new ResizedImage(
+                new MemoryStream("resized"u8.ToArray()),
+                Math.Min(1920, ci.ArgAt<int>(1)),
+                10,
+                "image/jpeg"));
+
+        ImageProcessingService
+            .ResizeWithinAsync(Arg.Any<Stream>(), Arg.Any<int>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(ci => new ResizedImage(
                 new MemoryStream("resized"u8.ToArray()),
                 Math.Min(1920, ci.ArgAt<int>(1)),
@@ -149,6 +158,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddScoped<MediaDbContext>(_ => new MediaDbContext(sqliteOptions));
             services.AddScoped<DbContextOptions<MediaDbContext>>(_ => sqliteOptions);
             services.AddScoped<IMediaFileRepository, MediaFileRepository>();
+            services.RemoveAll<IScanClaimObserver>();
+            services.AddSingleton<IScanClaimObserver>(Claims);
 
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);

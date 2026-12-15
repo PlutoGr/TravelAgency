@@ -28,7 +28,8 @@ public sealed class GetChatAttachmentPreviewQueryHandler(
             || !MediaPurposes.IsChatAttachment(file.Purpose)
             || !string.Equals(file.ScanStatus, ScanStatuses.Clean, StringComparison.Ordinal)
             || !MediaReadPolicy.CanRead(file, request.UserId, request.Roles)
-            || !MediaReadPolicy.IsSafeImage(file.ContentType))
+            || !MediaReadPolicy.IsSafeImage(file.ContentType)
+            || MediaReadPolicy.HasDangerousExtension(file.OriginalFileName))
             throw new MediaNotFoundException(request.Id);
 
         var preview = file.Thumbnails.FirstOrDefault(thumb =>

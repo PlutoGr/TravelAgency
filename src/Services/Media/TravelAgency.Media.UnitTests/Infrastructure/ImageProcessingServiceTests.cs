@@ -2,6 +2,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
+using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Infrastructure.Services;
 
 namespace TravelAgency.Media.UnitTests.Infrastructure;
@@ -139,6 +140,27 @@ public class ImageProcessingServiceTests
             loaded.Height.Should().Be(256);
             loaded.Metadata.ExifProfile.Should().BeNull();
         }
+    }
+
+    [Fact]
+    public async Task ResizeWithinAsync_RejectsCanvasAboveTheLimit_BeforeDecode()
+    {
+        await using var source = await CreatePngAsync(2, 2);
+
+        var act = () => _service.ResizeWithinAsync(source, 200, maxCanvasPixels: 3);
+
+        await act.Should().ThrowAsync<CanvasTooLargeException>();
+    }
+
+    [Fact]
+    public async Task ResizeWithinAsync_AllowsCanvasAtTheLimit()
+    {
+        await using var source = await CreatePngAsync(2, 2);
+
+        var resized = await _service.ResizeWithinAsync(source, 200, maxCanvasPixels: 4);
+
+        resized.Width.Should().Be(2);
+        resized.Height.Should().Be(2);
     }
 
     private static Task<MemoryStream> CreatePngAsync(int width, int height) =>
