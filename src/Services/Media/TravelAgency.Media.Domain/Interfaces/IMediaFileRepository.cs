@@ -39,10 +39,40 @@ public interface IMediaFileRepository
 
     /// <summary>
     /// Забирает файл в проверку один раз. Второй параллельный вызов получает false.
+    /// <paramref name="leaseUntil"/> держит файл до конца проверки, даже если она длиннее паузы повтора.
     /// </summary>
     Task<bool> TryClaimScanAsync(
         Guid id,
         DateTimeOffset now,
         TimeSpan retryDelay,
+        DateTimeOffset leaseUntil,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// После неудачной проверки возвращает паузу: следующий проход не раньше retryDelay от <paramref name="attemptedAt"/>.
+    /// </summary>
+    Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ставит «Проверен», только пока статус ещё «Проверяется». Иначе false и строка не меняется.
+    /// </summary>
+    Task<bool> TryMarkScanCleanAsync(MediaFile file, string storageKey, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ставит «Заблокирован», только пока статус ещё «Проверяется».
+    /// </summary>
+    Task<bool> TryMarkScanBlockedAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Считает загрузки и добавляет строку в одной сериализуемой транзакции.
+    /// false — лимит уже выбран или параллельная вставка его пересекла.
+    /// </summary>
+    Task<bool> TryReserveChatUploadAsync(
+        MediaFile file,
+        int limit,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default);
+
+    /// <summary>Удаляет строку, если байты так и не сохранились.</summary>
+    Task RemoveAsync(Guid id, CancellationToken ct = default);
 }

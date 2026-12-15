@@ -91,26 +91,10 @@ public sealed class UploadMediaCommandHandler(
         var chatClientId = await ResolveChatClientAsync(request.ChatClientId, ct);
         var now = time.GetUtcNow();
         var limit = uploadOptions.Value.ChatAttachmentUploadsPerHour;
-        if (limit >= 0)
-        {
-            var uploaded = await repository.CountUploadsSinceAsync(
-                currentUser.UserId.ToString(),
-                MediaPurposes.ChatAttachment,
-                now.AddHours(-1),
-                ct);
-            if (uploaded >= limit)
-                throw new UploadRateLimitException("Chat attachment upload limit exceeded.");
-        }
-
         var fileId = Guid.NewGuid();
         var sanitizedFileName = FileNameSanitizer.Sanitize(request.FileName);
         var storageKey = $"quarantine/{currentUser.UserId:N}/{fileId}/{sanitizedFileName}";
         var (contentType, width, height) = await ClassifyChatFileAsync(request, ct);
-
-        if (request.FileContent.CanSeek)
-            request.FileContent.Position = 0;
-
-        await storage.UploadAsync(request.FileContent, storageKey, contentType, ct);
 
         var mediaFile = MediaFile.Create(
             request.FileName,
@@ -126,8 +110,27 @@ public sealed class UploadMediaCommandHandler(
             chatClientId,
             ScanStatuses.Pending);
 
-        await repository.AddAsync(mediaFile, ct);
-        await repository.SaveChangesAsync(ct);
+        var reserved = await repository.TryReserveChatUploadAsync(
+            mediaFile,
+            limit,
+            now.AddHours(-1),
+            ct);
+        if (!reserved)
+            throw new UploadRateLimitException("Chat attachment upload limit exceeded.");
+
+        try
+        {
+            if (request.FileContent.CanSeek)
+                request.FileContent.Position = 0;
+
+            await storage.UploadAsync(request.FileContent, storageKey, contentType, ct);
+        }
+        catch
+        {
+            await repository.RemoveAsync(mediaFile.Id, ct);
+            throw;
+        }
+
         return ToResponse(mediaFile, false);
     }
 
@@ -163,6 +166,10 @@ public sealed class UploadMediaCommandHandler(
             account = await accounts.FindAsync(requestedClientId.Value, ct);
         }
         catch (UserDirectoryUnavailableException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
         {
             throw;
         }

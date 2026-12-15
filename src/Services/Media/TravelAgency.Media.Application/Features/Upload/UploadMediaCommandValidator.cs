@@ -15,6 +15,16 @@ public sealed class UploadMediaCommandValidator : AbstractValidator<UploadMediaC
         RuleFor(x => x.FileName)
             .NotEmpty().WithMessage("File name is required.");
 
+        RuleFor(x => x.FileName)
+            .MaximumLength(255)
+            .WithMessage("File name must not exceed 255 characters.")
+            .When(x => MediaPurposes.IsChatAttachment(x.Purpose));
+
+        RuleFor(x => x.ContentType)
+            .MaximumLength(128)
+            .WithMessage("Content type must not exceed 128 characters.")
+            .When(x => MediaPurposes.IsChatAttachment(x.Purpose));
+
         RuleFor(x => x.FileContent)
             .Must(stream => stream != null && stream.CanSeek)
             .WithMessage("File stream must be seekable for validation.");

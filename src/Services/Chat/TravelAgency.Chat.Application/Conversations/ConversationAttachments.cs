@@ -57,10 +57,15 @@ internal static class ConversationAttachments
 
         try
         {
-            var files = await media.GetFilesAsync(ids, ct);
-            return files.ToDictionary(
-                file => file.Id,
-                file => string.IsNullOrEmpty(file.ScanStatus) ? null : file.ScanStatus);
+            var scans = new Dictionary<Guid, string?>(ids.Length);
+            foreach (var chunk in ids.Chunk(MaxCount))
+            {
+                var files = await media.GetFilesAsync(chunk, ct);
+                foreach (var file in files)
+                    scans[file.Id] = string.IsNullOrEmpty(file.ScanStatus) ? null : file.ScanStatus;
+            }
+
+            return scans;
         }
         catch (ServiceUnavailableException)
         {

@@ -140,6 +140,10 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         var empty = await UploadAsync(clientId, AppRoles.Client, [], "empty.bin", "application/octet-stream");
         over.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         empty.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var longName = await UploadAsync(clientId, AppRoles.Client, Pdf(), new string('a', 256) + ".pdf", "application/pdf");
+        var longType = await UploadAsync(clientId, AppRoles.Client, Pdf(), "a.pdf", "application/" + new string('a', 120));
+        longName.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        longType.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await CountAsync()).Should().Be(before);
     }
 

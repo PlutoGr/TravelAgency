@@ -15,6 +15,7 @@ public sealed class QuarantineScanner(
     IAntivirusScanner antivirus,
     TimeProvider time,
     IOptions<QuarantineScanSettings> options,
+    IOptions<ClamAvSettings> clamAv,
     ILogger<QuarantineScanner> logger) : IQuarantineScanner
 {
     public async Task ScanPendingAsync(CancellationToken ct)
@@ -22,13 +23,17 @@ public sealed class QuarantineScanner(
         var settings = options.Value;
         var now = time.GetUtcNow();
         var delay = settings.RetryDelay < TimeSpan.Zero ? TimeSpan.Zero : settings.RetryDelay;
+        var hold = clamAv.Value.ScanTimeout < TimeSpan.Zero ? TimeSpan.Zero : clamAv.Value.ScanTimeout;
+        var leaseUntil = now + hold - delay;
+        if (leaseUntil < now)
+            leaseUntil = now;
         var batch = settings.BatchSize <= 0 ? 1 : settings.BatchSize;
         var ids = await repository.ListDueScanIdsAsync(now, delay, batch, ct);
 
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            if (!await repository.TryClaimScanAsync(id, now, delay, ct))
+            if (!await repository.TryClaimScanAsync(id, now, delay, leaseUntil, ct))
                 continue;
 
             var file = await repository.GetByIdAsync(id, ct);
@@ -63,6 +68,7 @@ public sealed class QuarantineScanner(
                 logger.LogWarning(
                     "Проверка файла {MediaId} отложена: антивирус недоступен или ответил ошибкой",
                     file.Id);
+                await repository.DeferScanAsync(file.Id, time.GetUtcNow(), ct);
                 return;
             }
 
@@ -76,6 +82,7 @@ public sealed class QuarantineScanner(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Проверка файла {MediaId} отложена из-за ошибки", file.Id);
+            await repository.DeferScanAsync(file.Id, time.GetUtcNow(), ct);
         }
         finally
         {
@@ -87,9 +94,21 @@ public sealed class QuarantineScanner(
     private async Task BlockAsync(MediaFile file, CancellationToken ct)
     {
         var quarantineKey = file.StorageKey;
-        await storage.DeleteAsync(quarantineKey, ct);
-        file.MarkScanBlocked();
-        await repository.SaveChangesAsync(ct);
+        if (!await repository.TryMarkScanBlockedAsync(file.Id, ct))
+            return;
+
+        try
+        {
+            await storage.DeleteAsync(quarantineKey, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Карантин заблокированного файла {MediaId} не удалён", file.Id);
+        }
     }
 
     private async Task AcceptAsync(
@@ -106,37 +125,49 @@ public sealed class QuarantineScanner(
         local.Position = 0;
         await storage.UploadAsync(local, cleanKey, file.ContentType, ct);
 
-        var previewReady = false;
+        (string Key, int Width, int Height)? preview = null;
+        var decoded = false;
         if (MediaReadPolicy.IsSafeImage(file.ContentType))
         {
             try
             {
                 local.Position = 0;
                 var width = settings.PreviewWidth > 0 ? settings.PreviewWidth : 200;
-                var preview = await images.ResizeWithinAsync(local, width, ct);
-                await using (preview.Content)
+                var resized = await images.ResizeWithinAsync(local, width, ct);
+                decoded = true;
+                await using (resized.Content)
                 {
                     var previewKey = $"{cleanKey}-preview-{MediaPurposes.ChatPreviewSize}";
-                    await storage.UploadAsync(preview.Content, previewKey, preview.ContentType, ct);
-                    file.AddThumbnail(previewKey, preview.Width, preview.Height, MediaPurposes.ChatPreviewSize);
-                    previewReady = true;
+                    await storage.UploadAsync(resized.Content, previewKey, resized.ContentType, ct);
+                    preview = (previewKey, resized.Width, resized.Height);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!decoded)
             {
                 logger.LogWarning(ex, "Миниатюра файла {MediaId} не собрана", file.Id);
             }
         }
 
-        if (!previewReady)
+        if (preview is null)
             file.NoteNotAnImage();
 
-        file.MarkScanClean(cleanKey);
-        await repository.SaveChangesAsync(ct);
+        if (!await repository.TryMarkScanCleanAsync(file, cleanKey, ct))
+        {
+            await storage.DeleteAsync(cleanKey, ct);
+            if (preview is not null)
+                await storage.DeleteAsync(preview.Value.Key, ct);
+            return;
+        }
+
+        if (preview is { } ready)
+        {
+            file.AddThumbnail(ready.Key, ready.Width, ready.Height, MediaPurposes.ChatPreviewSize);
+            await repository.SaveChangesAsync(ct);
+        }
 
         try
         {

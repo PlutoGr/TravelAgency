@@ -1,4 +1,6 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Enums;
@@ -95,6 +97,7 @@ public sealed class MediaFileRepository : IMediaFileRepository
         Guid id,
         DateTimeOffset now,
         TimeSpan retryDelay,
+        DateTimeOffset leaseUntil,
         CancellationToken ct = default)
     {
         var threshold = now - retryDelay;
@@ -107,9 +110,101 @@ public sealed class MediaFileRepository : IMediaFileRepository
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(file => file.ScanAttemptCount, file => file.ScanAttemptCount + 1)
-                    .SetProperty(file => file.LastScanAttemptAt, now),
+                    .SetProperty(file => file.LastScanAttemptAt, leaseUntil),
                 ct);
 
         return claimed == 1;
+    }
+
+    public Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id && file.ScanStatus == ScanStatuses.Pending)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.LastScanAttemptAt, attemptedAt),
+                ct);
+
+    public async Task<bool> TryMarkScanCleanAsync(MediaFile file, string storageKey, CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(row => row.Id == file.Id && row.ScanStatus == ScanStatuses.Pending)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(row => row.ScanStatus, ScanStatuses.Clean)
+                    .SetProperty(row => row.StorageKey, storageKey)
+                    .SetProperty(row => row.ContentType, file.ContentType)
+                    .SetProperty(row => row.Width, file.Width)
+                    .SetProperty(row => row.Height, file.Height),
+                ct);
+
+        if (updated != 1)
+        {
+            _db.Entry(file).State = EntityState.Detached;
+            return false;
+        }
+
+        await _db.Entry(file).ReloadAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> TryMarkScanBlockedAsync(Guid id, CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(file => file.Id == id && file.ScanStatus == ScanStatuses.Pending)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.ScanStatus, ScanStatuses.Blocked),
+                ct);
+
+        return updated == 1;
+    }
+
+    public async Task<bool> TryReserveChatUploadAsync(
+        MediaFile file,
+        int limit,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        try
+        {
+            if (limit >= 0)
+            {
+                var uploaded = await CountUploadsSinceAsync(file.OwnerId, file.Purpose, uploadedAfter, ct);
+                if (uploaded >= limit)
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+            }
+
+            await AddAsync(file, ct);
+            await SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch (Exception ex) when (IsSerializationConflict(ex))
+        {
+            return false;
+        }
+    }
+
+    public async Task RemoveAsync(Guid id, CancellationToken ct = default)
+    {
+        var file = await _db.MediaFiles.FirstOrDefaultAsync(row => row.Id == id, ct);
+        if (file is null)
+            return;
+
+        _db.MediaFiles.Remove(file);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static bool IsSerializationConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.SerializationFailure)
+                return true;
+        }
+
+        return false;
     }
 }

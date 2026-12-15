@@ -181,6 +181,52 @@ public class ChatAttachmentApiTests : IDisposable
         calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Feed_LoadsScanStatusInBatchesOfAtMost100()
+    {
+        var clientId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        var files = Enumerable.Range(0, 120)
+            .Select(_ => File(Guid.NewGuid(), clientId, clientId, "a.pdf", 8, "application/pdf", MediaScanStatuses.Pending))
+            .ToArray();
+        var batches = new List<int>();
+        _fixture.Factory.MediaGrpcClientMock
+            .Setup(client => client.GetFilesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<Guid>, CancellationToken>((ids, _) => batches.Add(ids.Count))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                files.Where(file => ids.Contains(file.Id)).ToArray());
+
+        var first = files.Take(60).Select(file => file.Id).ToArray();
+        var second = files.Skip(60).Select(file => file.Id).ToArray();
+        var sent = await SendManyAsync(clientId, "page-1", "один", first);
+        await SendManyAsync(clientId, "page-2", "два", second);
+        batches.Clear();
+
+        var feed = await Messages(clientId, AppRoles.Client, sent.ConversationId, "limit=50");
+
+        feed.Messages.Should().HaveCount(2);
+        batches.Should().NotBeEmpty();
+        batches.Should().OnlyContain(count => count <= 100);
+        batches.Sum().Should().Be(120);
+    }
+
+    private async Task<ConversationMessageDto> SendManyAsync(
+        Guid userId,
+        string clientMessageId,
+        string text,
+        IReadOnlyList<Guid> mediaIds)
+    {
+        SetUser(userId, AppRoles.Client);
+        using var http = Client(userId, AppRoles.Client);
+        var response = await http.PostAsJsonAsync(
+            "/chat/conversations/me/messages",
+            new SendConversationMessageBody(clientMessageId, text, null, mediaIds),
+            Json);
+        var payload = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, payload);
+        return JsonSerializer.Deserialize<ConversationMessageDto>(payload, Json)!;
+    }
+
     private async Task<ConversationMessageDto> SendAsync(
         Guid userId,
         string role,
