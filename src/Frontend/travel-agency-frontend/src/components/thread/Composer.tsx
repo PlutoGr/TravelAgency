@@ -155,7 +155,7 @@ function AttachmentChip({
   return (
     <div
       className={clsx(
-        'flex w-56 max-w-[80%] shrink-0 items-center gap-2 rounded-xl border p-2',
+        'flex w-56 max-w-full shrink-0 items-start gap-2 rounded-xl border p-2',
         failed ? 'border-terracotta/40 bg-terracotta/10' : 'border-sand bg-cream',
       )}
     >
@@ -163,7 +163,10 @@ function AttachmentChip({
         <span className="block truncate text-xs font-medium text-dark" title={item.name}>
           {item.name}
         </span>
-        <span className={clsx('block truncate text-[11px]', failed ? 'text-terracotta-dark' : 'text-warm-gray')}>
+        <span
+          className={clsx('block break-words text-[11px]', failed ? 'text-terracotta-dark' : 'text-warm-gray')}
+          title={status}
+        >
           {status}
         </span>
         {item.phase === 'uploading' && (
@@ -193,7 +196,7 @@ function AttachmentChip({
         type="button"
         aria-label={`Убрать ${item.name}`}
         onClick={() => onRemove?.(item.key)}
-        className="shrink-0 cursor-pointer rounded-full p-1 text-warm-gray hover:bg-sand"
+        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-warm-gray hover:bg-sand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         <X size={14} aria-hidden />
       </button>

@@ -26,7 +26,7 @@ import {
 import type { ConversationDetails, ThreadMessage } from '@/api/chatModel';
 import { useAuthStore } from '@/store/authStore';
 import BookingThread from './BookingThread';
-import { resetComposerDraftsForTests } from './composerDraft';
+import { resetComposerDraftsForTests } from '@/store/composerDraft';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import MessagesSection from './MessagesSection';
 
@@ -2453,6 +2453,22 @@ describe('файлы в переписке', () => {
     expect(deleteChatAttachment).toHaveBeenCalledWith('up-1');
     expect(screen.queryByText('нет')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('убирает строку и обрывает ещё идущую загрузку', async () => {
+    let signal: AbortSignal | undefined;
+    vi.mocked(uploadChatAttachment).mockImplementation((_file, options) => {
+      signal = options?.signal;
+      return new Promise(() => undefined);
+    });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать черновик.txt' }));
+    expect(screen.queryByText('черновик.txt')).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(true);
+    expect(deleteChatAttachment).not.toHaveBeenCalled();
   });
 
   it('на компьютере подсвечивает перетаскивание и принимает файлы, на телефоне нет', async () => {

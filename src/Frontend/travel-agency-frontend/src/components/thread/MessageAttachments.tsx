@@ -167,8 +167,10 @@ function FileRow({
           aria-label={`Скачать ${name}`}
           title="Файл скачивается, а не открывается в браузере"
           className={clsx(
-            'shrink-0 rounded-full p-2',
-            own ? 'hover:bg-white/20' : 'text-primary hover:bg-white',
+            'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[12px] px-4 py-2 font-heading text-sm font-semibold shadow-button transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+            own
+              ? 'bg-white text-primary hover:bg-cream'
+              : 'bg-primary text-white hover:bg-primary-light active:bg-primary-dark',
           )}
         >
           <Download size={18} aria-hidden />

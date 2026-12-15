@@ -10,7 +10,7 @@ import {
 import type { ConversationDetails, ThreadMessage } from '@/api/chatModel';
 import { ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import ConversationPane, { type Viewer } from './ConversationPane';
-import { adoptComposerDraft, draftKey } from './composerDraft';
+import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
 
 type BookingThreadProps = {
   bookingId: string;

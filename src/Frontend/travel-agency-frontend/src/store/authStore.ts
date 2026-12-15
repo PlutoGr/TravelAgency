@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { RegisterRequest, User } from '@/types';
 import * as authApi from '@/api/auth';
 import { disconnectChat } from '@/api/chat';
-import { discardComposerDrafts } from '@/components/chat/composerDraft';
+import { discardComposerDrafts } from '@/store/composerDraft';
 import { clearSessionSignal, markSessionPresent } from '@/api/sessionSignal';
 
 type AuthState = {
@@ -22,8 +22,9 @@ type AuthState = {
 // page-load auth/me that answers after login cannot clear the session.
 let authGeneration = 0;
 
-function bumpAuthGeneration(): void {
+function bumpAuthGeneration(): number {
   authGeneration += 1;
+  return authGeneration;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -57,16 +58,21 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     try {
       await discardComposerDrafts();
+      if (generation !== authGeneration) return;
       await authApi.logout();
     } finally {
-      // The in-flight checkAuth will not clear isLoading: its generation
-      // is already stale. Logout leaves the store as a settled guest.
+      // Вход, начатый в этом окне, уже владеет сессией.
+      // Идущая проверка сессии не снимет isLoading: её поколение устарело.
+      // Выход оставляет хранилище гостем.
+      if (generation !== authGeneration) return;
       clearSessionSignal();
       await discardComposerDrafts();
+      if (generation !== authGeneration) return;
       await disconnectChat();
+      if (generation !== authGeneration) return;
       set({ user: null, isAuthenticated: false, isLoading: false });
     }
   },

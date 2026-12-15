@@ -39,7 +39,7 @@ import {
   takeOutgoing,
   writeComposerText,
   type ComposerFile,
-} from './composerDraft';
+} from '@/store/composerDraft';
 
 const SEND_TIMEOUT_MS = 15_000;
 const TYPING_HIDE_MS = 5_000;

@@ -4,7 +4,7 @@ import {
   readComposerDraft,
   resetComposerDraftsForTests,
   writeComposerText,
-} from '@/components/chat/composerDraft';
+} from '@/store/composerDraft';
 import { useAuthStore } from './authStore';
 import {
   clearSessionSignal,
@@ -176,14 +176,15 @@ describe('authStore', () => {
       expect(readComposerDraft('conv-1').files).toEqual([]);
     });
 
-    it('дожидается id ещё идущей загрузки и удаляет файл до выхода', async () => {
+    it('не ждёт идущую загрузку и обрывает её', async () => {
+      let signal: AbortSignal | undefined;
       let finish: (value: unknown) => void = () => {};
-      mockUpload.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            finish = resolve;
-          }),
-      );
+      mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
+        signal = options?.signal;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      });
       const order: string[] = [];
       mockDelete.mockImplementation(async (id: string) => {
         order.push(`delete:${id}`);
@@ -196,18 +197,40 @@ describe('authStore', () => {
       });
       expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
 
-      const pending = useAuthStore.getState().logout();
-      expect(mockLogout).not.toHaveBeenCalled();
+      await useAuthStore.getState().logout();
+
+      expect(signal?.aborted).toBe(true);
+      expect(order).toEqual(['logout']);
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+
       finish({
         id: 'media-late',
         fileName: 'a.txt',
         contentType: 'text/plain',
         sizeBytes: 4,
       });
+      await vi.waitFor(() => expect(order).toEqual(['logout', 'delete:media-late']));
+    });
+
+    it('не затирает вход, начатый пока выход ещё идёт', async () => {
+      let releaseLogout: () => void = () => {};
+      mockLogout.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseLogout = resolve;
+          }),
+      );
+      mockLogin.mockResolvedValue({ user: sampleUser });
+      useAuthStore.setState({ user: sampleUser, isAuthenticated: true });
+
+      const pending = useAuthStore.getState().logout();
+      await vi.waitFor(() => expect(mockLogout).toHaveBeenCalled());
+      await useAuthStore.getState().login('a@b.com', 'secret');
+      releaseLogout();
       await pending;
 
-      expect(order).toEqual(['delete:media-late', 'logout']);
-      expect(readComposerDraft('conv-1').text).toBe('');
+      expect(useAuthStore.getState().user).toEqual(sampleUser);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
     it('clears state even when authApi.logout throws', async () => {

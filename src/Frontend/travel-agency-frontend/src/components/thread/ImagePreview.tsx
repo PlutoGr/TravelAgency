@@ -35,7 +35,7 @@ export default function ImagePreview({ mediaId, name, sizeBytes, onClose }: Imag
         <a
           href={href}
           download={label}
-          className="inline-flex items-center gap-2 rounded-[12px] bg-primary px-4 py-2 font-heading text-sm font-semibold text-white shadow-button hover:bg-primary-light"
+          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[12px] bg-primary px-4 py-2 font-heading text-sm font-semibold text-white shadow-button transition-colors hover:bg-primary-light active:bg-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <Download size={16} aria-hidden />
           Скачать

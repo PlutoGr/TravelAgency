@@ -35,7 +35,6 @@ const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
 const buckets = new Map<string, Bucket>();
 const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
-const inflight = new Set<Promise<void>>();
 const moved = new Map<string, string>();
 let epoch = 0;
 let sequence = 0;
@@ -148,6 +147,8 @@ export function removeComposerFile(key: string, fileKey: string): void {
   if (!bucket) return;
   const row = bucket.files.find((item) => item.key === fileKey);
   if (!row) return;
+  stops.get(fileKey)?.abort();
+  stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
   notify(name);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
@@ -199,12 +200,14 @@ export function adoptComposerDraft(from: string, to: string): void {
 }
 
 /**
- * Выход и конец сессии: стереть черновики и удалить ещё не отправленные файлы.
- * Загрузку не обрываем: отмена прячет id, и файл остаётся на сервере.
- * Промис завершается, когда удаления уже ушли — выход должен дождаться его до сброса сессии.
+ * Выход и конец сессии: оборвать загрузки, стереть черновики и удалить уже известные файлы.
+ * Ответ, который всё же вернётся после обрыва, удаляет файл сам: эпоха уже сменилась.
+ * Промис ждёт только эти удаления, не сами загрузки.
  */
 export function discardComposerDrafts(): Promise<void> {
   epoch += 1;
+  for (const controller of stops.values()) controller.abort();
+  stops.clear();
   const ids: string[] = [];
   const keys = [...buckets.keys()];
   for (const bucket of buckets.values()) {
@@ -215,11 +218,7 @@ export function discardComposerDrafts(): Promise<void> {
   buckets.clear();
   moved.clear();
   for (const key of keys) notify(key);
-  const pending = [...inflight];
-  return Promise.all([
-    ...ids.map((id) => deleteChatAttachment(id)),
-    ...pending,
-  ]).then(() => undefined);
+  return Promise.all(ids.map((id) => deleteChatAttachment(id))).then(() => undefined);
 }
 
 export function resetComposerDraftsForTests(): void {
@@ -281,10 +280,7 @@ function runUpload(
 ): void {
   const controller = new AbortController();
   stops.set(fileKey, controller);
-  const job = finishUpload(key, fileKey, file, target, started, controller);
-  inflight.add(job);
-  void job.finally(() => {
-    inflight.delete(job);
+  void finishUpload(key, fileKey, file, target, started, controller).finally(() => {
     if (stops.get(fileKey) === controller) stops.delete(fileKey);
   });
 }
