@@ -66,6 +66,8 @@ public sealed record MessagePageDto(
     bool HasMoreBefore,
     bool HasMoreAfter);
 
+public sealed record ConversationSearchDto(IReadOnlyList<long> Seqs, int Total);
+
 public sealed record ReadStateDto(long ClientReadSeq, long AgencyReadSeq, Guid? AgencyReadBy);
 
 public sealed record StaffUnreadDto(int Mine, int All, int Total);

@@ -37,6 +37,7 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     public ChatApiApplicationFactory()
     {
         _postgres = new PostgreSqlBuilder()
+            .WithImage("postgres:17-alpine")
             .WithDatabase("TravelAgency_Chat_Test")
             .WithUsername("postgres")
             .WithPassword("postgres")

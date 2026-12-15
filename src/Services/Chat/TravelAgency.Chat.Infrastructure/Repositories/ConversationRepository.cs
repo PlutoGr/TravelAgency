@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Chat.Domain.Models;
 using TravelAgency.Chat.Infrastructure.Persistence;
+using TravelAgency.Chat.Infrastructure.Persistence.Configurations;
 
 namespace TravelAgency.Chat.Infrastructure.Repositories;
 
@@ -29,7 +31,8 @@ public sealed class ConversationRepository : IChatConversationRepository
         int limit,
         DateTime? cursorLastMessageAtUtc,
         Guid? cursorId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? ilikePattern = null)
     {
         if (clientIds is not null && clientIds.Count == 0)
             return new ConversationListPage([], false);
@@ -37,6 +40,18 @@ public sealed class ConversationRepository : IChatConversationRepository
         var query = _db.Conversations.AsNoTracking();
         if (clientIds is not null)
             query = query.Where(conversation => clientIds.Contains(conversation.ClientId));
+
+        if (ilikePattern is not null)
+        {
+            var pattern = ilikePattern;
+            var escape = ChatSearchPattern.EscapeCharacter;
+            query = query.Where(conversation =>
+                EF.Functions.ILike(conversation.ClientName, pattern, escape)
+                || _db.Messages.Any(message =>
+                    message.ConversationId == conversation.Id
+                    && message.Kind == MessageKind.Human
+                    && EF.Functions.ILike(message.Text, pattern, escape)));
+        }
 
         if (cursorLastMessageAtUtc is DateTime at && cursorId is Guid id)
         {
@@ -56,6 +71,31 @@ public sealed class ConversationRepository : IChatConversationRepository
             rows.RemoveAt(rows.Count - 1);
 
         return new ConversationListPage(rows, hasMore);
+    }
+
+    public async Task<IReadOnlyList<ChatMessage>> SearchHumanMessagesAsync(
+        Guid conversationId,
+        string ilikePattern,
+        Guid? bookingId,
+        bool withoutBooking,
+        CancellationToken ct = default)
+    {
+        var pattern = ilikePattern;
+        var escape = ChatSearchPattern.EscapeCharacter;
+        var query = _db.Messages.AsNoTracking().Where(message =>
+            message.ConversationId == conversationId
+            && message.Kind == MessageKind.Human
+            && EF.Functions.ILike(
+                EF.Property<string>(message, MessageEntityConfiguration.SearchDocumentProperty),
+                pattern,
+                escape));
+
+        if (bookingId is Guid id)
+            query = query.Where(message => message.BookingId == id);
+        else if (withoutBooking)
+            query = query.Where(message => message.BookingId == null);
+
+        return await query.OrderBy(message => message.Seq).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> LastMessageTextsAsync(

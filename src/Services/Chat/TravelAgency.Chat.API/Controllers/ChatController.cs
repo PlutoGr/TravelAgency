@@ -25,9 +25,10 @@ public class ChatController : ControllerBase
         [FromQuery] string? tab,
         [FromQuery] int? limit,
         [FromQuery] string? cursor,
+        [FromQuery] string? q,
         CancellationToken ct)
     {
-        var result = await _mediator.Send(new ListConversationsQuery(tab, limit, cursor), ct);
+        var result = await _mediator.Send(new ListConversationsQuery(tab, limit, cursor, q), ct);
         return Ok(result);
     }
 
@@ -52,6 +53,21 @@ public class ChatController : ControllerBase
     public async Task<IActionResult> GetClientConversation(Guid clientId, CancellationToken ct)
     {
         var result = await _mediator.Send(new GetConversationQuery(ConversationLookup.ByClient, clientId), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("conversations/{id:guid}/search")]
+    [ProducesResponseType(typeof(ConversationSearchDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SearchConversation(
+        Guid id,
+        [FromQuery] string? q,
+        [FromQuery] Guid? bookingId,
+        [FromQuery] bool withoutBooking,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(
+            new SearchConversationMessagesQuery(id, q, bookingId, withoutBooking),
+            ct);
         return Ok(result);
     }
 

@@ -29,6 +29,11 @@ public class ConversationEntityConfiguration : IEntityTypeConfiguration<ChatConv
             .HasMaxLength(ChatConversation.MaxClientNameLength)
             .IsRequired();
 
+        builder.HasIndex(e => e.ClientName)
+            .HasDatabaseName("ix_chat_conversations_client_name_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
         builder.Property(e => e.LastSeq)
             .HasColumnName("last_seq")
             .IsRequired()

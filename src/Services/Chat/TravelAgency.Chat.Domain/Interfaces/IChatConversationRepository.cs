@@ -13,12 +13,24 @@ public interface IChatConversationRepository
     /// <summary>
     /// clientIds == null — все чаты. Пустой набор — пустая страница.
     /// Порядок: время последнего сообщения по убыванию, при равенстве идентификатор по убыванию.
+    /// ilikePattern, если задан, оставляет чаты с совпадением имени клиента или текста сообщения человека.
     /// </summary>
     Task<ConversationListPage> ListAsync(
         IReadOnlyCollection<Guid>? clientIds,
         int limit,
         DateTime? cursorLastMessageAtUtc,
         Guid? cursorId,
+        CancellationToken ct = default,
+        string? ilikePattern = null);
+
+    /// <summary>
+    /// Сообщения людей, чей текст или имя файла содержит шаблон ILIKE. Номера по возрастанию.
+    /// </summary>
+    Task<IReadOnlyList<ChatMessage>> SearchHumanMessagesAsync(
+        Guid conversationId,
+        string ilikePattern,
+        Guid? bookingId,
+        bool withoutBooking,
         CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<Guid, string>> LastMessageTextsAsync(

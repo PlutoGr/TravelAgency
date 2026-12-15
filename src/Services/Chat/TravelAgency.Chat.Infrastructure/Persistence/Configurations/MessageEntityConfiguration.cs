@@ -10,6 +10,7 @@ namespace TravelAgency.Chat.Infrastructure.Persistence.Configurations;
 
 public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
 {
+    public const string SearchDocumentProperty = "SearchDocument";
     private static readonly JsonSerializerOptions AttachmentJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -77,6 +78,23 @@ public class MessageEntityConfiguration : IEntityTypeConfiguration<ChatMessage>
         builder.Property(e => e.Text)
             .HasColumnName("text")
             .IsRequired();
+
+        // Текст и имена файлов (jsonb, поле fileName) разделены переводом строки:
+        // подстрока не склеивает конец текста и начало имени.
+        builder.Property<string>(SearchDocumentProperty)
+            .HasColumnName("search_document")
+            .HasComputedColumnSql("chat_message_search_document(text, attachments)", stored: true);
+
+        builder.HasIndex(SearchDocumentProperty)
+            .HasDatabaseName("ix_chat_messages_search_document_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
+        builder.HasIndex(e => e.Text)
+            .HasDatabaseName("ix_chat_messages_human_text_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops")
+            .HasFilter($"kind = {(int)MessageKind.Human}");
 
         builder.Property(e => e.Attachments)
             .HasColumnName("attachments")
