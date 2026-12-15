@@ -39,7 +39,9 @@ public class UploadMediaCommandHandlerTests
             _imageProcessor,
             _repository,
             _currentUser,
-            Options.Create(_uploadSettings));
+            Options.Create(_uploadSettings),
+            TimeProvider.System,
+            Substitute.For<IUserAccountLookup>());
     }
 
     [Fact]
@@ -240,6 +242,33 @@ public class UploadMediaCommandHandlerTests
         var act = () => _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>();
+    }
+
+    [Fact]
+    public async Task Handle_ChatAttachment_ReturnsIdWhenReleaseFails()
+    {
+        _currentUser.IsAuthenticated.Returns(true);
+        _currentUser.Role.Returns(AppRoles.Client);
+        _repository.TryReserveChatUploadAsync(
+                Arg.Any<MediaFile>(),
+                Arg.Any<int>(),
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(true);
+        _repository.ReleaseScanAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("db"));
+
+        var command = new UploadMediaCommand(
+            new MemoryStream([1, 2, 3]),
+            "note.pdf",
+            "application/pdf",
+            3,
+            MediaPurposes.ChatAttachment);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.Id.Should().NotBe(Guid.Empty);
+        result.FileName.Should().Be("note.pdf");
     }
 
     private static System.Text.Json.JsonSerializerOptions WebJson() =>

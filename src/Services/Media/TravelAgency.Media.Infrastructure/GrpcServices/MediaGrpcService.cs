@@ -77,7 +77,11 @@ public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaSer
             Width = file.Width ?? 0,
             Height = file.Height ?? 0,
             IsPublic = file.IsPublic,
-            Purpose = file.Purpose
+            Purpose = file.Purpose,
+            ScanStatus = file.ScanStatus ?? string.Empty,
+            ChatClientId = file.ChatClientId?.ToString() ?? string.Empty,
+            OriginalFileName = file.OriginalFileName,
+            SizeBytes = file.SizeBytes
         };
 
         foreach (var (code, _) in TourImageSizes.All)

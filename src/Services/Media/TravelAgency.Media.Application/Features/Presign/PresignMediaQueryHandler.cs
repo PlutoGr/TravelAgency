@@ -5,6 +5,7 @@ using TravelAgency.Media.Application.Settings;
 using TravelAgency.Media.Domain.Enums;
 using TravelAgency.Media.Domain.Exceptions;
 using TravelAgency.Media.Domain.Interfaces;
+using TravelAgency.Media.Domain;
 
 namespace TravelAgency.Media.Application.Features.Presign;
 
@@ -20,6 +21,9 @@ public sealed class PresignMediaQueryHandler(
             ?? throw new MediaNotFoundException(request.Id);
 
         if (file.Status == MediaFileStatus.Deleted)
+            throw new MediaNotFoundException(request.Id);
+
+        if (MediaPurposes.IsChatAttachment(file.Purpose))
             throw new MediaNotFoundException(request.Id);
 
         var ttlSeconds = request.TtlSeconds ?? (options.Value.PresignTtlMinutes * 60);

@@ -30,6 +30,21 @@ public sealed class MediaFile
     /// <summary><see cref="MediaPurposes"/>. Defaults to general so existing rows are not tour images.</summary>
     public string Purpose { get; private set; } = MediaPurposes.General;
 
+    /// <summary>
+    /// Статус проверки вложения чата (<see cref="ScanStatuses"/>).
+    /// Пусто у файлов других назначений.
+    /// </summary>
+    public string? ScanStatus { get; private set; }
+
+    /// <summary>Клиент чата, к которому относится вложение. Пусто у других назначений.</summary>
+    public Guid? ChatClientId { get; private set; }
+
+    /// <summary>Время последней попытки проверки. Пусто, пока попытки не было.</summary>
+    public DateTimeOffset? LastScanAttemptAt { get; private set; }
+
+    /// <summary>Сколько раз файл брали на проверку.</summary>
+    public int ScanAttemptCount { get; private set; }
+
     public IReadOnlyList<MediaFileThumbnail> Thumbnails => _thumbnails.AsReadOnly();
 
     private MediaFile() { }
@@ -43,7 +58,10 @@ public sealed class MediaFile
         string purpose = MediaPurposes.General,
         int? width = null,
         int? height = null,
-        Guid? id = null)
+        Guid? id = null,
+        DateTimeOffset? uploadedAt = null,
+        Guid? chatClientId = null,
+        string? scanStatus = null)
     {
         return new MediaFile
         {
@@ -54,11 +72,13 @@ public sealed class MediaFile
             StorageKey = storageKey,
             OwnerId = ownerId,
             Status = MediaFileStatus.Active,
-            UploadedAt = DateTimeOffset.UtcNow,
+            UploadedAt = uploadedAt ?? DateTimeOffset.UtcNow,
             IsPublic = false,
             Purpose = string.IsNullOrWhiteSpace(purpose) ? MediaPurposes.General : purpose,
             Width = width,
-            Height = height
+            Height = height,
+            ChatClientId = chatClientId,
+            ScanStatus = string.IsNullOrWhiteSpace(scanStatus) ? null : scanStatus
         };
     }
 
@@ -89,5 +109,36 @@ public sealed class MediaFile
     public void MarkAsDeleted()
     {
         Status = MediaFileStatus.Deleted;
+    }
+
+    /// <summary>Файл чистый: ключ указывает на обычное хранилище, не на карантин.</summary>
+    public void MarkScanClean(string storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+            throw new ArgumentException("Storage key is required.", nameof(storageKey));
+
+        StorageKey = storageKey;
+        ScanStatus = ScanStatuses.Clean;
+    }
+
+    /// <summary>Вредоносное содержимое удалено. Строка метаданных остаётся.</summary>
+    public void MarkScanBlocked()
+    {
+        ScanStatus = ScanStatuses.Blocked;
+    }
+
+    /// <summary>Пока байты ещё пишутся в карантин, проверку не начинать.</summary>
+    public void HoldScan(DateTimeOffset until) => LastScanAttemptAt = until;
+
+    /// <summary>Содержимое не оказалось картинкой, которую можно отдать как изображение.</summary>
+    public void NoteNotAnImage()
+    {
+        var declaredImage = ContentType is "image/jpeg" or "image/png" or "image/webp" or "image/gif";
+        if (!declaredImage && Width is null && Height is null)
+            return;
+
+        ContentType = "application/octet-stream";
+        Width = null;
+        Height = null;
     }
 }

@@ -56,6 +56,17 @@ public sealed class MediaFileConfiguration : IEntityTypeConfiguration<MediaFile>
             .HasMaxLength(32)
             .HasDefaultValue(MediaPurposes.General);
 
+        builder.Property(f => f.ScanStatus)
+            .HasMaxLength(32);
+
+        builder.Property(f => f.ChatClientId);
+
+        builder.Property(f => f.LastScanAttemptAt);
+
+        builder.Property(f => f.ScanAttemptCount)
+            .IsRequired()
+            .HasDefaultValue(0);
+
         builder.Navigation(f => f.Thumbnails).HasField("_thumbnails");
 
         builder.OwnsMany(f => f.Thumbnails, tb =>

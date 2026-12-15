@@ -55,6 +55,8 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
 
     public Mock<IIdentityGrpcClient> IdentityGrpcClientMock { get; } = new();
 
+    public Mock<IMediaGrpcClient> MediaGrpcClientMock { get; } = new();
+
     public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
 
     /// <summary>
@@ -135,6 +137,9 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
 
+            services.RemoveAll<IMediaGrpcClient>();
+            services.AddSingleton<IMediaGrpcClient>(_ => MediaGrpcClientMock.Object);
+
             // SignalR в WebApplicationFactory не заполняет HttpContext.User. Отправка читает пользователя из этой подмены.
             CurrentUserServiceMock
                 .Setup(x => x.UserId)
@@ -196,6 +201,10 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
         IdentityGrpcClientMock
             .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .Returns((IReadOnlyCollection<Guid> ids, CancellationToken ct) => JoinUsersAsync(ids, ct));
+
+        MediaGrpcClientMock
+            .Setup(x => x.GetFilesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         Clock.UtcNow = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
     }

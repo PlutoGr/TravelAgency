@@ -26,6 +26,7 @@ public sealed class SendConversationMessageCommandHandler(
     IChatConversationRepository conversations,
     ConversationSupport support,
     IChatEventPublisher events,
+    IMediaGrpcClient media,
     ILogger<SendConversationMessageCommandHandler> logger)
     : IRequestHandler<SendConversationMessageCommand, ConversationMessageDto>
 {
@@ -69,6 +70,13 @@ public sealed class SendConversationMessageCommandHandler(
         if (command.BookingId is Guid bookingId)
             await support.EnsureBookingOwnedByClientAsync(bookingId, target.ClientId, cancellationToken);
 
+        var (attachments, scans) = await ConversationAttachments.RequireForSendAsync(
+            media,
+            command.AttachmentIds,
+            userId,
+            target.ClientId,
+            cancellationToken);
+
         var (senderName, clientName) = await support.RequireNewMessageNamesAsync(
             userId,
             target.ClientId,
@@ -85,10 +93,11 @@ public sealed class SendConversationMessageCommandHandler(
                 MapRole(role),
                 command.Text ?? string.Empty,
                 command.BookingId,
-                command.ClientMessageId),
+                command.ClientMessageId,
+                attachments),
             cancellationToken);
 
-        var dto = created.ToConversationDto();
+        var dto = created.ToConversationDto(scans);
         await ChatEventDispatch.AfterMessageAsync(
             events,
             logger,

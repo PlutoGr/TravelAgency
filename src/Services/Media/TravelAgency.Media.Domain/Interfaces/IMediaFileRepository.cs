@@ -20,4 +20,89 @@ public interface IMediaFileRepository
 
     Task AddAsync(MediaFile file, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Число файлов назначения, загруженных этим владельцем строго позже <paramref name="uploadedAfter"/>.
+    /// </summary>
+    Task<int> CountUploadsSinceAsync(
+        string ownerId,
+        string purpose,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default);
+
+    /// <summary>Идентификаторы вложений, которым пора на проверку. Порядок — по времени загрузки.</summary>
+    Task<IReadOnlyList<Guid>> ListDueScanIdsAsync(
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>Продлевает захват, пока файл ещё «Проверяется».</summary>
+    Task<bool> TryRenewScanLeaseAsync(Guid id, DateTimeOffset leaseUntil, CancellationToken ct = default);
+
+    /// <summary>После записи байтов файл можно брать на проверку сразу.</summary>
+    Task ReleaseScanAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Забирает файл в проверку один раз. Второй параллельный вызов получает false.
+    /// <paramref name="leaseUntil"/> держит файл до конца проверки, даже если она длиннее паузы повтора.
+    /// </summary>
+    Task<bool> TryClaimScanAsync(
+        Guid id,
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        DateTimeOffset leaseUntil,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// После неудачной проверки возвращает паузу: следующий проход не раньше retryDelay от <paramref name="attemptedAt"/>.
+    /// </summary>
+    Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ставит «Проверен» и, если есть, строку миниатюры одним сохранением.
+    /// Только у активной строки, которая ещё «Проверяется». Иначе false и строка не меняется.
+    /// </summary>
+    Task<bool> TryMarkScanCleanAsync(
+        MediaFile file,
+        string storageKey,
+        string? previewKey,
+        int previewWidth,
+        int previewHeight,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Ставит «Заблокирован», только пока статус ещё «Проверяется».
+    /// </summary>
+    Task<bool> TryMarkScanBlockedAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Возвращает «Проверяется», если этот проход сам поставил «Проверен» и миниатюра не сохранилась.
+    /// </summary>
+    Task<bool> RevertCleanToPendingAsync(
+        Guid id,
+        string cleanKey,
+        string quarantineKey,
+        CancellationToken ct = default);
+
+    /// <summary>Заблокированные файлы, чьи байты ещё лежат в карантине.</summary>
+    Task<IReadOnlyList<(Guid Id, string StorageKey)>> ListBlockedQuarantineAsync(
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>Забывает ключ карантина после удаления байтов заблокированного файла.</summary>
+    Task ForgetBlockedBytesAsync(Guid id, string purgedKey, CancellationToken ct = default);
+
+    /// <summary>
+    /// Считает загрузки и добавляет строку в одной сериализуемой транзакции.
+    /// false — лимит уже выбран или параллельная вставка его пересекла.
+    /// </summary>
+    Task<bool> TryReserveChatUploadAsync(
+        MediaFile file,
+        int limit,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default);
+
+    /// <summary>Удаляет строку, если байты так и не сохранились.</summary>
+    Task RemoveAsync(Guid id, CancellationToken ct = default);
 }

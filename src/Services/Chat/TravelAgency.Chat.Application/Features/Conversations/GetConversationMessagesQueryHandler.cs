@@ -1,5 +1,7 @@
 using MediatR;
+using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.Access;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.DTOs;
 using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Application.Mapping;
@@ -11,7 +13,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 
 public sealed class GetConversationMessagesQueryHandler(
     ICurrentUserService currentUser,
-    IChatConversationRepository conversations)
+    IChatConversationRepository conversations,
+    IMediaGrpcClient media)
     : IRequestHandler<GetConversationMessagesQuery, MessagePageDto>
 {
     public async Task<MessagePageDto> Handle(GetConversationMessagesQuery query, CancellationToken cancellationToken)
@@ -43,8 +46,13 @@ public sealed class GetConversationMessagesQueryHandler(
                 query.WithoutBooking),
             cancellationToken);
 
+        var scans = await ConversationAttachments.ReadScanStatusesAsync(
+            media,
+            page.Items.SelectMany(message => message.Attachments ?? []).Select(attachment => attachment.MediaId),
+            cancellationToken);
+
         return new MessagePageDto(
-            page.Items.Select(message => message.ToConversationDto()).ToList(),
+            page.Items.Select(message => message.ToConversationDto(scans)).ToList(),
             page.HasMoreBefore,
             page.HasMoreAfter);
     }

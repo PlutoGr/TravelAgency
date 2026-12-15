@@ -200,6 +200,8 @@ services:
       - ConnectionStrings__Redis=redis:6379
       - GrpcClients__BookingServiceUrl=http://booking-service:8081
       - GrpcClients__IdentityServiceUrl=http://identity-service:8081
+      # Вложения чата: Chat читает файлы Media по gRPC. Порт 8081 только внутри сети.
+      - GrpcClients__MediaServiceUrl=http://media-service:8081
       - GrpcSettings__InternalServiceToken=${GRPC_INTERNAL_SERVICE_TOKEN}
       - JwtSettings__SigningKey=${JWT_SIGNING_KEY}
       - JwtSettings__Issuer=TravelAgency.Identity

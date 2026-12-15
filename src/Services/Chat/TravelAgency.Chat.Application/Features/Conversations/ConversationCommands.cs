@@ -80,7 +80,8 @@ public sealed record SendConversationMessageCommand(
     Guid? ClientId,
     string? ClientMessageId,
     string? Text,
-    Guid? BookingId) : IRequest<ConversationMessageDto>;
+    Guid? BookingId,
+    IReadOnlyList<Guid>? AttachmentIds = null) : IRequest<ConversationMessageDto>;
 
 public sealed class SendConversationMessageCommandValidator : AbstractValidator<SendConversationMessageCommand>
 {
@@ -94,13 +95,21 @@ public sealed class SendConversationMessageCommandValidator : AbstractValidator<
             .MaximumLength(100);
 
         RuleFor(command => command.Text)
-            .NotEmpty()
             .MaximumLength(MaxTextLength)
             .WithMessage($"Текст не длиннее {MaxTextLength} символов.");
+
+        RuleFor(command => command.Text)
+            .NotEmpty()
+            .When(command => command.AttachmentIds is not { Count: > 0 })
+            .WithMessage("Текст или вложения обязательны.");
 
         RuleFor(command => command.BookingId)
             .NotEqual(Guid.Empty)
             .When(command => command.BookingId is not null);
+
+        RuleFor(command => command.AttachmentIds)
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+            .WithMessage("Идентификатор вложения пустой.");
     }
 }
 

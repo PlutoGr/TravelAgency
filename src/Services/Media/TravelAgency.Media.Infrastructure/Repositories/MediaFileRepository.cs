@@ -1,9 +1,14 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using TravelAgency.Media.Application.Exceptions;
+using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Enums;
 using TravelAgency.Media.Domain.Interfaces;
 using TravelAgency.Media.Infrastructure.Persistence;
+using TravelAgency.Media.Infrastructure.Scanning;
 
 namespace TravelAgency.Media.Infrastructure.Repositories;
 
@@ -13,10 +18,12 @@ namespace TravelAgency.Media.Infrastructure.Repositories;
 public sealed class MediaFileRepository : IMediaFileRepository
 {
     private readonly MediaDbContext _db;
+    private readonly IScanClaimObserver _claims;
 
-    public MediaFileRepository(MediaDbContext db)
+    public MediaFileRepository(MediaDbContext db, IScanClaimObserver? claims = null)
     {
         _db = db;
+        _claims = claims ?? new NoopScanClaimObserver();
     }
 
     public async Task<MediaFile?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
@@ -60,4 +67,250 @@ public sealed class MediaFileRepository : IMediaFileRepository
 
     public async Task SaveChangesAsync(CancellationToken ct = default) =>
         await _db.SaveChangesAsync(ct);
+
+    public Task<int> CountUploadsSinceAsync(
+        string ownerId,
+        string purpose,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default) =>
+        _db.MediaFiles.CountAsync(
+            file => file.OwnerId == ownerId
+                && file.Purpose == purpose
+                && file.UploadedAt > uploadedAfter,
+            ct);
+
+    public async Task<IReadOnlyList<Guid>> ListDueScanIdsAsync(
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        int limit,
+        CancellationToken ct = default)
+    {
+        var threshold = now - retryDelay;
+        return await _db.MediaFiles
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active
+                && (file.LastScanAttemptAt ?? DateTimeOffset.MinValue) <= threshold)
+            .OrderBy(file => file.UploadedAt)
+            .ThenBy(file => file.Id)
+            .Take(limit)
+            .Select(file => file.Id)
+            .ToListAsync(ct);
+    }
+
+    public async Task<bool> TryRenewScanLeaseAsync(Guid id, DateTimeOffset leaseUntil, CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(file => file.Id == id && file.ScanStatus == ScanStatuses.Pending)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.LastScanAttemptAt, leaseUntil),
+                ct);
+
+        return updated == 1;
+    }
+
+    public Task ReleaseScanAsync(Guid id, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id && file.ScanStatus == ScanStatuses.Pending)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.LastScanAttemptAt, (DateTimeOffset?)null),
+                ct);
+
+    public async Task<bool> TryClaimScanAsync(
+        Guid id,
+        DateTimeOffset now,
+        TimeSpan retryDelay,
+        DateTimeOffset leaseUntil,
+        CancellationToken ct = default)
+    {
+        await _claims.BeforeClaimAsync();
+        var threshold = now - retryDelay;
+        var claimed = await _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active
+                && (file.LastScanAttemptAt ?? DateTimeOffset.MinValue) <= threshold)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(file => file.ScanAttemptCount, file => file.ScanAttemptCount + 1)
+                    .SetProperty(file => file.LastScanAttemptAt, leaseUntil),
+                ct);
+
+        _claims.OnClaimAttempted();
+        return claimed == 1;
+    }
+
+    public Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.LastScanAttemptAt, attemptedAt),
+                ct);
+
+    public async Task<bool> TryMarkScanCleanAsync(
+        MediaFile file,
+        string storageKey,
+        string? previewKey,
+        int previewWidth,
+        int previewHeight,
+        CancellationToken ct = default)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var updated = await _db.MediaFiles
+            .Where(row => row.Id == file.Id
+                && row.ScanStatus == ScanStatuses.Pending
+                && row.Status == MediaFileStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(row => row.ScanStatus, ScanStatuses.Clean)
+                    .SetProperty(row => row.StorageKey, storageKey)
+                    .SetProperty(row => row.ContentType, file.ContentType)
+                    .SetProperty(row => row.Width, file.Width)
+                    .SetProperty(row => row.Height, file.Height),
+                ct);
+
+        if (updated != 1)
+        {
+            await tx.RollbackAsync(ct);
+            _db.Entry(file).State = EntityState.Detached;
+            return false;
+        }
+
+        await _db.Entry(file).ReloadAsync(ct);
+        if (previewKey is not null)
+            file.AddThumbnail(previewKey, previewWidth, previewHeight, MediaPurposes.ChatPreviewSize);
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> TryMarkScanBlockedAsync(Guid id, CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.ScanStatus == ScanStatuses.Pending
+                && file.Status == MediaFileStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.ScanStatus, ScanStatuses.Blocked),
+                ct);
+
+        return updated == 1;
+    }
+
+    public async Task<bool> RevertCleanToPendingAsync(
+        Guid id,
+        string cleanKey,
+        string quarantineKey,
+        CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.ScanStatus == ScanStatuses.Clean
+                && file.StorageKey == cleanKey)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(file => file.ScanStatus, ScanStatuses.Pending)
+                    .SetProperty(file => file.StorageKey, quarantineKey),
+                ct);
+
+        return updated == 1;
+    }
+
+    public async Task<IReadOnlyList<(Guid Id, string StorageKey)>> ListBlockedQuarantineAsync(
+        int limit,
+        CancellationToken ct = default)
+    {
+        var rows = await _db.MediaFiles
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.ScanStatus == ScanStatuses.Blocked
+                && file.StorageKey.StartsWith("quarantine/"))
+            .OrderBy(file => file.UploadedAt)
+            .Take(limit)
+            .Select(file => new { file.Id, file.StorageKey })
+            .ToListAsync(ct);
+
+        return rows.Select(row => (row.Id, row.StorageKey)).ToArray();
+    }
+
+    public Task ForgetBlockedBytesAsync(Guid id, string purgedKey, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.ScanStatus == ScanStatuses.Blocked
+                && file.StorageKey.StartsWith("quarantine/"))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.StorageKey, purgedKey),
+                ct);
+
+    public async Task<bool> TryReserveChatUploadAsync(
+        MediaFile file,
+        int limit,
+        DateTimeOffset uploadedAfter,
+        CancellationToken ct = default)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            try
+            {
+                if (limit >= 0)
+                {
+                    var uploaded = await CountUploadsSinceAsync(file.OwnerId, file.Purpose, uploadedAfter, ct);
+                    if (uploaded >= limit)
+                    {
+                        await tx.RollbackAsync(ct);
+                        return false;
+                    }
+                }
+
+                if (_db.Entry(file).State == EntityState.Detached)
+                    await AddAsync(file, ct);
+
+                await SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return true;
+            }
+            catch (Exception ex) when (IsSerializationConflict(ex))
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                if (_db.Entry(file).State != EntityState.Detached)
+                    _db.Entry(file).State = EntityState.Detached;
+                FailReservationIfConflictPersists(attempt, ex);
+            }
+        }
+
+        return false;
+    }
+
+    public async Task RemoveAsync(Guid id, CancellationToken ct = default)
+    {
+        var file = await _db.MediaFiles.FirstOrDefaultAsync(row => row.Id == id, ct);
+        if (file is null)
+            return;
+
+        _db.MediaFiles.Remove(file);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    internal static void FailReservationIfConflictPersists(int attempt, Exception exception)
+    {
+        if (!IsSerializationConflict(exception) || attempt < 3)
+            return;
+
+        throw new UploadReservationUnavailableException("Не удалось зарезервировать загрузку вложения.");
+    }
+
+    private static bool IsSerializationConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.SerializationFailure)
+                return true;
+        }
+
+        return false;
+    }
 }

@@ -12,5 +12,6 @@ public sealed record GetMediaResponse(
     string ContentType,
     string FileName,
     bool IsPublic,
-    bool IsPublicTourImage
+    bool IsPublicTourImage,
+    string? ContentDisposition = null
 );

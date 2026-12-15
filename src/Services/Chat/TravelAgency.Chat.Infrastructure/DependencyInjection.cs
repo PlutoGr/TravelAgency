@@ -9,6 +9,7 @@ using TravelAgency.Chat.Infrastructure.Persistence;
 using TravelAgency.Chat.Infrastructure.Repositories;
 using TravelAgency.Contracts.Grpc.Booking;
 using TravelAgency.Contracts.Grpc.Identity;
+using TravelAgency.Contracts.Grpc.Media;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Chat.Infrastructure;
@@ -43,6 +44,11 @@ public static class DependencyInjection
             ?? "http://identity-service:8081";
         services.AddGrpcClient<IdentityGrpc.IdentityGrpcClient>(o => o.Address = new Uri(identityGrpcAddress));
         services.AddScoped<IIdentityGrpcClient, IdentityGrpcClient>();
+
+        var mediaGrpcAddress = configuration["GrpcClients:MediaServiceUrl"]
+            ?? "http://media-service:8081";
+        services.AddGrpcClient<MediaService.MediaServiceClient>(options => options.Address = new Uri(mediaGrpcAddress));
+        services.AddScoped<IMediaGrpcClient, MediaGrpcClient>();
 
         services.AddChatApplication();
         services.AddSharedMediatRBehaviors();

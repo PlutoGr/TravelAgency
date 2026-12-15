@@ -43,6 +43,73 @@ public class MediaFileRepositoryTests
         (await verify.MediaFiles.SingleAsync(file => file.Id == alreadyPublic.Id)).IsPublic.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ScanUpdates_SkipDeletedRows()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MediaDbContext>().UseSqlite(connection).Options;
+        await using var db = new MediaDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var deleted = PendingChatFile();
+        deleted.MarkAsDeleted();
+        db.MediaFiles.Add(deleted);
+        await db.SaveChangesAsync();
+
+        var repository = new MediaFileRepository(db);
+        var attemptedAt = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        (await repository.TryMarkScanCleanAsync(deleted, "clean/deleted", "preview", 10, 10)).Should().BeFalse();
+        (await repository.TryMarkScanBlockedAsync(deleted.Id)).Should().BeFalse();
+        await repository.DeferScanAsync(deleted.Id, attemptedAt);
+
+        await using var verify = new MediaDbContext(options);
+        var row = await verify.MediaFiles.Include(file => file.Thumbnails).SingleAsync();
+        row.Status.Should().Be(MediaFileStatus.Deleted);
+        row.ScanStatus.Should().Be(ScanStatuses.Pending);
+        row.LastScanAttemptAt.Should().BeNull();
+        row.Thumbnails.Should().BeEmpty();
+        row.StorageKey.Should().StartWith("quarantine/");
+    }
+
+    [Fact]
+    public async Task TryMarkScanClean_WritesThumbnailInTheSameSave()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MediaDbContext>().UseSqlite(connection).Options;
+        await using var db = new MediaDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var file = PendingChatFile();
+        file.NoteNotAnImage();
+        db.MediaFiles.Add(file);
+        await db.SaveChangesAsync();
+
+        var repository = new MediaFileRepository(db);
+        var marked = await repository.TryMarkScanCleanAsync(file, "files/clean", "files/clean-preview-feed", 20, 10);
+
+        marked.Should().BeTrue();
+        await using var verify = new MediaDbContext(options);
+        var row = await verify.MediaFiles.Include(item => item.Thumbnails).SingleAsync();
+        row.ScanStatus.Should().Be(ScanStatuses.Clean);
+        row.StorageKey.Should().Be("files/clean");
+        row.Thumbnails.Should().ContainSingle(thumb => thumb.StorageKey == "files/clean-preview-feed");
+    }
+
+    private static MediaFile PendingChatFile() =>
+        MediaFile.Create(
+            "a.jpg",
+            "image/jpeg",
+            10,
+            "quarantine/a.jpg",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            width: 8,
+            height: 8,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+
     private static MediaFile File(string name, string purpose) =>
         MediaFile.Create(name, "image/jpeg", 10, name, "owner", purpose, width: 1600, height: 900);
 }

@@ -28,6 +28,21 @@ internal sealed class MediaExceptionMapper : IExceptionMapper
                 Detail = accessDeniedEx.Message,
                 Instance = context.Request.Path
             },
+            MediaFileNotReadyException notReadyEx => MapNotReady(context, notReadyEx),
+            UploadRateLimitException rateEx => new ProblemDetails
+            {
+                Status = StatusCodes.Status429TooManyRequests,
+                Title = "Too Many Requests",
+                Detail = rateEx.Message,
+                Instance = context.Request.Path
+            },
+            UserDirectoryUnavailableException or UploadReservationUnavailableException => new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "Service Unavailable",
+                Detail = exception.Message,
+                Instance = context.Request.Path
+            },
             _ => null
         };
 
@@ -44,6 +59,18 @@ internal sealed class MediaExceptionMapper : IExceptionMapper
             Status = StatusCodes.Status404NotFound,
             Title = "Not Found",
             Detail = notFoundEx.Message,
+            Instance = context.Request.Path
+        };
+    }
+
+    private static ProblemDetails MapNotReady(HttpContext context, MediaFileNotReadyException notReadyEx)
+    {
+        context.Response.Headers.CacheControl = MediaCacheControl.NoStore;
+        return new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "Conflict",
+            Detail = notReadyEx.Message,
             Instance = context.Request.Path
         };
     }

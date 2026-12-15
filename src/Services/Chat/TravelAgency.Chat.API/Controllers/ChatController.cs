@@ -128,5 +128,5 @@ public class ChatController : ControllerBase
         Guid? conversationId,
         Guid? clientId,
         SendConversationMessageBody? body) =>
-        new(target, conversationId, clientId, body?.ClientMessageId, body?.Text, body?.BookingId);
+        new(target, conversationId, clientId, body?.ClientMessageId, body?.Text, body?.BookingId, body?.AttachmentIds);
 }

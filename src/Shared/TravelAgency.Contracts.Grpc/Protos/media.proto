@@ -34,6 +34,12 @@ message MediaFileInfo {
   repeated string available_sizes = 7;
   // "tour-image" or "general". Empty on servers that do not send this field yet.
   string purpose = 8;
+  // pending, clean, blocked. Пусто у файлов без проверки.
+  string scan_status = 9;
+  // Клиент чата. Пусто, если вложение не к чату.
+  string chat_client_id = 10;
+  string original_file_name = 11;
+  int64 size_bytes = 12;
 }
 
 message MarkMediaFilesPublicRequest {

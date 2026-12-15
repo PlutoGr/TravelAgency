@@ -50,7 +50,16 @@ public sealed record ConversationMessageDto(
     string Text,
     string Kind,
     DateTime CreatedAt,
-    ConversationEventDto? Event = null);
+    ConversationEventDto? Event = null,
+    IReadOnlyList<ConversationAttachmentDto>? Attachments = null);
+
+public sealed record ConversationAttachmentDto(
+    Guid MediaId,
+    string? FileName,
+    long SizeBytes,
+    string ContentType,
+    string Kind,
+    string? ScanStatus);
 
 public sealed record MessagePageDto(
     IReadOnlyList<ConversationMessageDto> Messages,
@@ -63,6 +72,10 @@ public sealed record StaffUnreadDto(int Mine, int All, int Total);
 
 public sealed record ClientUnreadDto(int Count);
 
-public sealed record SendConversationMessageBody(string? ClientMessageId, string? Text, Guid? BookingId);
+public sealed record SendConversationMessageBody(
+    string? ClientMessageId,
+    string? Text,
+    Guid? BookingId,
+    IReadOnlyList<Guid>? AttachmentIds = null);
 
 public sealed record MarkConversationReadBody(long? UpToSeq);
