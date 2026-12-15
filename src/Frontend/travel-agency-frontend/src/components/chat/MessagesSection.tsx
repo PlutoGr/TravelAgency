@@ -17,6 +17,7 @@ import { dayLabel, userTimeZone, type ConversationDetails, type ThreadMessage } 
 import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/ThreadState';
 import { useUnreadStore } from './unreadStore';
 import ConversationPane, { type Viewer } from './ConversationPane';
+import { adoptComposerDraft, draftKey } from './composerDraft';
 
 type Audience = 'client' | 'staff';
 type StaffTab = 'mine' | 'all';
@@ -250,6 +251,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
 
   function born(message: ThreadMessage) {
+    if (details) adoptComposerDraft(draftKey(details.id, details.clientId), message.conversationId);
     setDetails((prev) =>
       prev
         ? { ...prev, id: message.conversationId, exists: true }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readComposerDraft, writeComposerText } from '@/components/chat/composerDraft';
 import { useAuthStore } from './authStore';
 import {
   clearSessionSignal,
@@ -122,12 +123,14 @@ describe('authStore', () => {
       mockLogout.mockResolvedValue(undefined);
       markSessionPresent();
 
+      writeComposerText('conv-1', 'черновик');
       await useAuthStore.getState().logout();
 
       expect(mockLogout).toHaveBeenCalled();
       expect(hasSessionSignal()).toBe(false);
       expect(useAuthStore.getState().user).toBeNull();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
     });
 
     it('clears state even when authApi.logout throws', async () => {
@@ -139,6 +142,15 @@ describe('authStore', () => {
 
       expect(hasSessionSignal()).toBe(false);
       expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+  });
+
+  describe('markSessionExpired', () => {
+    it('стирает черновик переписки вместе с сессией', () => {
+      writeComposerText('conv-1', 'черновик');
+      useAuthStore.getState().markSessionExpired();
+      expect(readComposerDraft('conv-1').text).toBe('');
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
     });
   });

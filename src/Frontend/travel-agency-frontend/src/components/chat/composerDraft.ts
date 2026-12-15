@@ -35,8 +35,29 @@ const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
 const buckets = new Map<string, Bucket>();
 const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
+const moved = new Map<string, string>();
 let epoch = 0;
 let sequence = 0;
+
+function resolveKey(key: string): string {
+  let current = key;
+  const seen = new Set<string>();
+  while (moved.has(current) && !seen.has(current)) {
+    seen.add(current);
+    current = moved.get(current) ?? current;
+  }
+  return current;
+}
+
+function locate(key: string, fileKey: string): { name: string; bucket: Bucket } | null {
+  const name = resolveKey(key);
+  const direct = buckets.get(name);
+  if (direct?.files.some((item) => item.key === fileKey)) return { name, bucket: direct };
+  for (const [candidate, bucket] of buckets) {
+    if (bucket.files.some((item) => item.key === fileKey)) return { name: candidate, bucket };
+  }
+  return null;
+}
 
 export function draftKey(conversationId: string | null, clientId: string): string {
   if (conversationId && conversationId !== '') return conversationId;
@@ -44,7 +65,7 @@ export function draftKey(conversationId: string | null, clientId: string): strin
 }
 
 export function readComposerDraft(key: string): ComposerSnapshot {
-  return buckets.get(key) ?? EMPTY;
+  return buckets.get(resolveKey(key)) ?? EMPTY;
 }
 
 export function subscribeComposerDraft(key: string, listener: () => void): () => void {
@@ -58,10 +79,11 @@ export function subscribeComposerDraft(key: string, listener: () => void): () =>
 }
 
 export function writeComposerText(key: string, text: string): void {
-  const bucket = ensure(key);
+  const name = resolveKey(key);
+  const bucket = ensure(name);
   if (bucket.text === text) return;
   bucket.text = text;
-  notify(key);
+  notify(name);
 }
 
 export function enqueueComposerFiles(
@@ -70,7 +92,8 @@ export function enqueueComposerFiles(
   target: { clientId: string | null },
 ): string | null {
   if (incoming.length === 0) return null;
-  const bucket = ensure(key);
+  const name = resolveKey(key);
+  const bucket = ensure(name);
   const room = CHAT_ATTACHMENTS_PER_MESSAGE - bucket.files.length;
   if (room <= 0) return 'В одном сообщении не больше 10 файлов.';
   const accepted = incoming.slice(0, room);
@@ -96,10 +119,10 @@ export function enqueueComposerFiles(
     added.push(row);
   }
   bucket.files = [...bucket.files, ...added];
-  notify(key);
+  notify(name);
   for (const row of added) {
     if (row.phase === 'uploading' && row.file) {
-      void runUpload(key, row.key, row.file, target, started);
+      void runUpload(name, row.key, row.file, target, started);
     }
   }
   return overflow ? 'В одном сообщении не больше 10 файлов. Лишние не добавлены.' : null;
@@ -110,28 +133,31 @@ export function retryComposerFile(
   fileKey: string,
   target: { clientId: string | null },
 ): void {
-  const bucket = buckets.get(key);
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
   const row = bucket?.files.find((item) => item.key === fileKey);
   if (!row?.file || !row.canRetry || row.phase === 'uploading') return;
-  updateFile(key, fileKey, { phase: 'uploading', progress: 0, error: null, canRetry: false });
-  void runUpload(key, fileKey, row.file, target, epoch);
+  updateFile(name, fileKey, { phase: 'uploading', progress: 0, error: null, canRetry: false });
+  void runUpload(name, fileKey, row.file, target, epoch);
 }
 
 export function removeComposerFile(key: string, fileKey: string): void {
-  const bucket = buckets.get(key);
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
   if (!bucket) return;
   const row = bucket.files.find((item) => item.key === fileKey);
   if (!row) return;
   stops.get(fileKey)?.abort();
   stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
-  notify(key);
+  notify(name);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
 }
 
 /** Забирает текст и готовые файлы. Неготовые остаются в черновике. */
 export function takeOutgoing(key: string): { text: string; attachments: ThreadAttachment[] } | null {
-  const bucket = buckets.get(key);
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
   if (!bucket) {
     return null;
   }
@@ -141,7 +167,7 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
   if (text === '' && ready.length === 0) return null;
   bucket.text = '';
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
-  notify(key);
+  notify(name);
   return {
     text,
     attachments: ready.map((item) => ({
@@ -155,11 +181,50 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
   };
 }
 
+/** Первое сообщение переносит черновик с ключа клиента на id диалога. */
+export function adoptComposerDraft(from: string, to: string): void {
+  const sourceKey = resolveKey(from);
+  const targetKey = resolveKey(to);
+  if (targetKey === '' || sourceKey === targetKey) return;
+  const source = buckets.get(sourceKey);
+  moved.set(sourceKey, targetKey);
+  if (from !== sourceKey) moved.set(from, targetKey);
+  if (!source) return;
+  const target = ensure(targetKey);
+  if (target.text === '') target.text = source.text;
+  const present = new Set(target.files.map((item) => item.key));
+  target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
+  buckets.delete(sourceKey);
+  notify(sourceKey);
+  notify(targetKey);
+}
+
+/** Выход и конец сессии: отменить загрузки, стереть черновики, удалить ещё не отправленные файлы. */
+export function discardComposerDrafts(): void {
+  epoch += 1;
+  for (const controller of stops.values()) controller.abort();
+  stops.clear();
+  const ids: string[] = [];
+  const keys = [...buckets.keys()];
+  for (const bucket of buckets.values()) {
+    for (const file of bucket.files) {
+      if (file.mediaId) ids.push(file.mediaId);
+    }
+    bucket.text = '';
+    bucket.files = [];
+  }
+  buckets.clear();
+  moved.clear();
+  for (const key of keys) notify(key);
+  for (const id of ids) void deleteChatAttachment(id);
+}
+
 export function resetComposerDraftsForTests(): void {
   epoch += 1;
   for (const controller of stops.values()) controller.abort();
   stops.clear();
   buckets.clear();
+  moved.clear();
   listeners.clear();
 }
 
@@ -172,7 +237,19 @@ function ensure(key: string): Bucket {
 }
 
 function notify(key: string): void {
-  for (const listener of listeners.get(key) ?? []) listener();
+  const name = resolveKey(key);
+  const keys = new Set<string>([key, name]);
+  for (const alias of moved.keys()) {
+    if (resolveKey(alias) === name) keys.add(alias);
+  }
+  const called = new Set<() => void>();
+  for (const item of keys) {
+    for (const listener of listeners.get(item) ?? []) {
+      if (called.has(listener)) continue;
+      called.add(listener);
+      listener();
+    }
+  }
 }
 
 function nextKey(): string {
@@ -181,15 +258,15 @@ function nextKey(): string {
 }
 
 function updateFile(key: string, fileKey: string, patch: Partial<ComposerFile>): void {
-  const bucket = buckets.get(key);
-  if (!bucket) return;
+  const found = locate(key, fileKey);
+  if (!found) return;
   let touched = false;
-  bucket.files = bucket.files.map((item) => {
+  found.bucket.files = found.bucket.files.map((item) => {
     if (item.key !== fileKey) return item;
     touched = true;
     return { ...item, ...patch };
   });
-  if (touched) notify(key);
+  if (touched) notify(found.name);
 }
 
 async function runUpload(
@@ -208,13 +285,12 @@ async function runUpload(
       onProgress: (ratio) => {
         if (started !== epoch || controller.signal.aborted) return;
         const progress = Math.max(0, Math.min(100, Math.round(ratio * 100)));
-        const bucket = buckets.get(key);
-        const row = bucket?.files.find((item) => item.key === fileKey);
+        const row = locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey);
         if (!row || row.progress === progress) return;
         updateFile(key, fileKey, { progress });
       },
     });
-    const still = buckets.get(key)?.files.some((item) => item.key === fileKey) === true;
+    const still = locate(key, fileKey) !== null;
     if (started !== epoch || controller.signal.aborted || !still) {
       void deleteChatAttachment(uploaded.id);
       return;
@@ -234,7 +310,7 @@ async function runUpload(
     if (error instanceof ChatUploadError && error.canceled) return;
     const retry = error instanceof ChatUploadError ? error.retry : true;
     const message = error instanceof Error ? error.message : 'Не удалось загрузить файл. Попробуйте ещё раз.';
-    if (!buckets.get(key)?.files.some((item) => item.key === fileKey)) return;
+    if (!locate(key, fileKey)) return;
     updateFile(key, fileKey, { phase: 'error', error: message, canRetry: retry, progress: 0 });
   } finally {
     if (stops.get(fileKey) === controller) stops.delete(fileKey);

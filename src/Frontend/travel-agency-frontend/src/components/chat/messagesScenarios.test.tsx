@@ -59,6 +59,7 @@ vi.mock('@/api/chat', () => ({
   markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
   listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
   getUnread: vi.fn(async () => ({ kind: 'staff', count: 0, mine: 2, all: 3, total: 5 })),
+  disconnectChat: vi.fn(async () => {}),
   subscribeChat: vi.fn((listener: ChatListener) => {
     listeners.push(listener);
     return () => {
@@ -2697,5 +2698,38 @@ describe('файлы в переписке', () => {
       vi.useRealTimers();
       rects.mockRestore();
     }
+  });
+
+  it('первое сообщение переносит неотправленный файл в новый диалог', async () => {
+    vi.mocked(uploadChatAttachment).mockRejectedValue(
+      new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),
+    );
+    render(
+      <MemoryRouter>
+        <MessagesSection audience="client" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Напишите в турагентство/)).toBeInTheDocument();
+    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
+    expect(await screen.findByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => {
+      vi.mocked(getMyConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+      return { ...saved(body, 1), conversationId: 'conv-born' };
+    });
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Первое' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(joinConversation).toHaveBeenCalledWith('conv-born'));
+    expect(screen.getByText('черновик.txt')).toBeInTheDocument();
+    expect(screen.getByText(/Сервис файлов недоступен/)).toBeInTheDocument();
+  });
+
+  it('конец сессии стирает несохранённый текст', async () => {
+    renderPane();
+    const field = await screen.findByPlaceholderText('Введите сообщение...');
+    fireEvent.change(field, { target: { value: 'не отправлено' } });
+    act(() => {
+      useAuthStore.getState().markSessionExpired();
+    });
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
   });
 });
