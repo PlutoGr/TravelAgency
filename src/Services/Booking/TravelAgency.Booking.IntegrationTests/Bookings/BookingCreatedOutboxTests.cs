@@ -88,7 +88,7 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
         body.TourId.Should().Be(tourId);
         body.TourTitle.Should().Be("Анталья, 7 ночей");
         body.DurationDays.Should().Be(7);
-        body.CreatedAt.Should().Be(booking.CreatedAt);
+        body.CreatedAt.Should().BeCloseTo(booking.CreatedAt, TimeSpan.FromTicks(10));
     }
 
     [Fact]

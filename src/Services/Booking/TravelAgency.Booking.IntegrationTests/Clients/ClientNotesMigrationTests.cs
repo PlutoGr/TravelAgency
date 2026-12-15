@@ -38,7 +38,8 @@ public class ClientNotesMigrationTests
             {
                 await db.Database.MigrateAsync("20261019135257_AddBookingAssignedManager");
                 var migrations = db.GetService<IMigrationsAssembly>();
-                migrations.Migrations.Last().Key.Should().EndWith("_AddClientNotes");
+                migrations.Migrations.Keys.Should().Contain(key => key.EndsWith("_AddClientNotes"));
+                migrations.Migrations.Last().Key.Should().EndWith("_AddBookingTourSnapshotAndOutboxDelivery");
                 migrations.ModelSnapshot.Should().NotBeNull();
                 var snapshot = File.ReadAllText(Path.Combine(
                     RepoRoot(),
