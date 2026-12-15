@@ -337,11 +337,12 @@ describe('Header pointer', () => {
     expect(toggle).toHaveClass('cursor-pointer');
     await user.click(toggle);
     expect(screen.getByText('Другие разделы')).toBeInTheDocument();
-    for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Сообщения', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
+    for (const label of ['Туры', 'Главная', 'Мои бронирования', 'Избранное', 'Профиль', 'Панель менеджера', 'Администрирование', 'Выход']) {
       const buttons = screen.getAllByRole('button', { name: label });
       expect(buttons.length).toBeGreaterThan(0);
       for (const button of buttons) expect(button).toHaveClass('cursor-pointer');
     }
+    expect(screen.queryByRole('button', { name: 'Сообщения' })).not.toBeInTheDocument();
     for (const label of ['Отзывы', 'Контакты']) {
       for (const link of screen.getAllByRole('link', { name: label })) {
         expect(link).toHaveClass('cursor-pointer');
@@ -408,6 +409,27 @@ describe('Header pointer', () => {
     ]);
     expect(within(menu).queryByRole('button', { name: 'Избранное' })).not.toBeInTheDocument();
   });
+
+  it.each(['manager', 'admin'] as const)(
+    '%s в личном кабинете не видит «Сообщения» в меню шапки',
+    async (role) => {
+      const user = userEvent.setup();
+      signIn(role);
+      renderHeader('/dashboard');
+      await user.click(screen.getByRole('button', { name: /Марина/ }));
+      const menu = screen.getByRole('group', { name: 'Меню кабинета' });
+      expect(within(menu).queryByRole('button', { name: 'Сообщения' })).not.toBeInTheDocument();
+      expect(within(menu).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+        'Главная',
+        'Мои бронирования',
+        'Избранное',
+        'Профиль',
+        'Панель менеджера',
+        ...(role === 'admin' ? ['Администрирование'] : []),
+        'Выход',
+      ]);
+    },
+  );
 });
 
 describe('cabinetChrome', () => {
@@ -447,24 +469,36 @@ describe('cabinetChrome', () => {
     expect(new Set(messageIcons).size).toBe(1);
     expect(iconByPath.get('/dashboard')).not.toBe(iconByPath.get('/manager'));
 
+    const personalLabels = ['Главная', 'Мои бронирования', 'Избранное', 'Профиль'];
+    const clientLabels = ['Главная', 'Мои бронирования', 'Сообщения', 'Избранное', 'Профиль'];
+
     const clientHome = cabinetChrome('/dashboard', 'client');
     expect(clientHome.title).toBe('Личный кабинет');
-    expect(clientHome.items.map((item) => item.label)).toEqual([
-      'Главная',
-      'Мои бронирования',
-      'Сообщения',
-      'Избранное',
-      'Профиль',
-    ]);
+    expect(clientHome.items.map((item) => item.label)).toEqual(clientLabels);
+    expect(clientHome.items.find((item) => item.label === 'Сообщения')?.path).toBe('/dashboard/messages');
     expect(clientHome.otherSections).toEqual([]);
     expect(clientHome.items.some((item) => item.label === 'Избранное')).toBe(true);
 
+    expect(cabinetChrome('/dashboard', 'manager').items.map((item) => item.label)).toEqual(personalLabels);
+    expect(cabinetChrome('/dashboard/profile', 'admin').items.map((item) => item.label)).toEqual(personalLabels);
+    expect(cabinetChrome('/dashboard', null).items.map((item) => item.label)).toEqual(clientLabels);
+    expect(cabinetChrome('/dashboard', undefined).items.map((item) => item.label)).toEqual(clientLabels);
+
     const managerPanel = cabinetChrome('/manager', 'manager');
+    expect(managerPanel.items.map((item) => item.label)).toEqual([
+      'Дашборд',
+      'Бронирования',
+      'Сообщения',
+      'Туры',
+      'Клиенты',
+    ]);
+    expect(managerPanel.items.find((item) => item.label === 'Сообщения')?.path).toBe('/manager/messages');
     expect(managerPanel.otherSections.map((item) => item.label)).toEqual(['Личный кабинет']);
     expect(managerPanel.items.some((item) => item.label === 'Избранное')).toBe(false);
     expect(managerPanel.otherSections[0]?.icon).toBe(clientHome.items[0]?.icon);
 
     const adminOnDashboard = cabinetChrome('/dashboard', 'admin');
+    expect(adminOnDashboard.items.map((item) => item.label)).toEqual(personalLabels);
     expect(adminOnDashboard.otherSections.map((item) => item.label)).toEqual([
       'Панель менеджера',
       'Администрирование',
