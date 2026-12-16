@@ -19,7 +19,7 @@ Acceptance on dev is not a cloud launch: the orchestrator has dev access ([Пр�
 1. Check that no branch, PR or agent already exists for the issue (`gh pr list`, `git ls-remote`). One issue, one agent: a live run on the issue (for example a `Doc-` draft during Приёмка) is finished or cancelled before another is launched ([row lifecycle](memory.md#row-lifecycle)).
 2. Create the branch for code work ([branches](git/branches.md)).
 3. Repo `https://github.com/PlutoGr/TravelAgency`, title with the issue number.
-4. Prompt in English from the [launch brief template](../templates/agents/launch-brief.md): the role's principles, the task and its criteria, the project overview, the role's project notes, the deliverable, and links to open only when needed. Do not paste the rule set, the lifecycle, or unrelated guides.
+4. Prompt in English from the [launch brief template](../templates/agents/launch-brief.md): the role's principles, the task and its criteria, the stage exit gate (including `Тесты` when the task has it), the project overview, the role's project notes, the deliverable, and links to open only when needed. Before starting, the agent opens the role brief's Bar, Boundaries, and When blocked. Do not paste the rule set, the lifecycle, or unrelated guides.
 5. Record the run id in the row's `Agent` field in [memory](memory.md) by the [row lifecycle](memory.md#row-lifecycle) (`Waiting on` = `agent` only when the agent is the wait).
 
 ## Models

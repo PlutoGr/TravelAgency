@@ -13,6 +13,7 @@ Out of scope:
 - <what this pass does not include>
 Decisions already taken:
 - <«Решения» row, or "none">
+Stage exit: <paste the stage exit gate, including the `Тесты` line when the task has one>
 
 2. Project overview: paste `.cursor/project.md#overview` and `#current-product-facts` (the overview is 8-12 lines). Do not paste the rest of that file.
 
@@ -28,7 +29,9 @@ Decisions already taken:
 6. Open only when needed (a link plus when to open it, not a pile to read):
 - The feature page, and the epic section the task names: only the sections the task points at, when the work needs that expectation or behavior.
 - A `Doc-` page: when the task changes behavior that page describes.
-- The stage file, and the commit and pull-request templates: when writing the result, the commit, or the PR.
+- The role brief's Bar, Boundaries, and When blocked: before starting. Do not read the rest of the brief.
+- The stage file: the exit gate is already pasted above. Open the file for the procedure when writing the result.
+- The commit and pull-request templates: when writing the commit or the PR.
 - `.cursor/briefs/frontend-style.md`: on any task that changes the interface.
 - Neighbouring modules and tests: as the work reaches them.
 - `.cursor/briefs/reviewer-examples.md`: the reviewer and the orchestrator, when checking that area.
