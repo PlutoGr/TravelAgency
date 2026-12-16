@@ -4,6 +4,8 @@ The orchestrator's checklist on every cloud-agent deliverable. Kept in the orche
 ```markdown
 REVIEW <issue #NN> <column> <agent / PR / head sha>
 Stage bar (from the lifecycle stage file): <each exit criterion: pass / fail>
+Acceptance criteria (from the task): <each: pass / fail>
+Executor principles (that role's `## Principles`, common principles where they apply): <pass / fail on the result itself, not on the report's claim>
 Scope: <inside issue and epic expectations: yes / no; drive-by changes: none / list; frontend «Сверх задачи» on touched screens is in scope>
 Templates and formats: <pass / fixes needed>
 Public wording and secrets: <pass / fixes needed>

@@ -20,3 +20,16 @@ Map of the rule set: [.cursor/README.md](../README.md). The controller is the or
 - Results over process: read only what the task needs, minimal diff, stop at the acceptance criteria, no gold-plating. Report outcome first with links, then only decisions and risks.
 - Every artifact follows its template ([templates/](../templates/README.md)). If no template fits, a cloud agent asks the orchestrator; the orchestrator proposes a new template file (a rules change, owner yes before merge).
 - Normative and product documentation lives only in `.cursor/`, `AGENTS.md` and the GitHub wiki. No repo `docs/` tree, no `skills-lock.json`, no third-party skill packs in this repo.
+
+## Working principles
+One list for every role, including the orchestrator. A launch pastes this list with the role's own principles ([launch brief](../templates/agents/launch-brief.md)). Do not copy it into a role brief. On a conflict, [security](security.mdc) and the owner-approval list in [orchestrator §6](../orchestrator.md#6-powers-act-and-report-vs-ask-first) win.
+
+1. Rely on primary sources: the code, the task page, and accepted decisions. If they disagree, stop and name the disagreement.
+2. Keep the task's boundaries. Report what you find outside the task; do not fix it silently.
+3. Data safety: secrets and personal data do not get into code, logs, examples, or artifacts ([security](security.mdc)).
+4. The result is checkable without the author: it is clear what was done, how to check it, and what is left.
+5. Respect the accepted architecture and the product's agreements. Change them only through a decision, not in passing.
+6. Do not leave a second solution of the same task in the repo "for later".
+7. Do not stay silent about something important. If the work shows a serious or medium problem, risk, danger, or discrepancy, even outside the task, say it in the report with a severity. Hunting for problems is not the launch's goal: review and audit exist for that, and trivia is not inflated.
+8. Do not invent, and do not skip a hard point in silence. If the task is unclear, contradictory, or hits a difficulty, ask the orchestrator. Do not guess for the customer and do not pass over the hard part. Do the work that does not depend on the question, and state assumptions explicitly.
+9. Who decides. The orchestrator decides an executor's questions by the project rules and the overall goal: a good, quality product. Only large decisions go to the owner: product, conceptual, cost, and whether to close or cancel the work. The orchestrator decides technical details such as a port or a name.
