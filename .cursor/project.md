@@ -1,13 +1,29 @@
 # Project: TravelAgency
-Personal pet project: a travel agency website (search and compare package tours, booking request, manager support in chat) and its backend.
+
+## Overview
+Personal pet project: a travel agency website and its backend. Visitors search and compare package tours, send a booking request, and talk to a manager in chat.
+Services are .NET 10 in `src/Services`, behind a YARP gateway, with gRPC between them, PostgreSQL, Redis, and MinIO. The site is React 19, TypeScript, and Vite (`src/Frontend/travel-agency-frontend`).
+Tests follow the neighbouring projects: `*.UnitTests`, `*.IntegrationTests` (Testcontainers), and vitest. Follow the neighbouring code.
+One environment today: dev (Staging), basic auth, a self-signed certificate. Test and production come later; when they exist, add them here and in [deploy and acceptance](lifecycle/11-deploy-and-acceptance.md).
+Addresses and credentials are not in the repo (box-only ops file held by the orchestrator). Smoke on dev is login, catalog, and booking.
+A merge to `main` automatically deploys to dev («Deploy to dev»). CI checks: [CI/CD](elements/ci-cd.md).
+The repo state wins over any description. [Commit](templates/github/commit.md) and [PR](templates/github/pull-request.md) templates (mirrored by `.github/pull_request_template.md`) win on format conflicts.
+Roles, language, chat, files, booking, and the dev machine: [Current product facts](#current-product-facts).
+
+## Current product facts
+Facts that change with the product. Role principles do not restate them. A launch pastes [Overview](#overview) and this list.
+- Roles today: guest, client, manager, administrator. The administrator passes the manager's checks, except exceptions named explicitly. New roles and rights may appear.
+- The interface is Russian. There is no translation library yet. A language choice is planned (Russian, English, and others). Keep new texts so they can be extracted for translation. Do not add a translation library without a decision.
+- One chat between the client and the whole agency. Telegram is the convenience reference.
+- Chat attachments: up to 25 MiB, any type, quarantine and an antivirus scan. Other file kinds have their own limits.
+- A booking request goes through six statuses. The product has no payments. Reviews are still a stub.
+- Only the gateway is open to the outside. gRPC between services stays on an internal port.
+- The dev machine has 4 GB of memory and 50 GB of disk. Antivirus uses about 1.5 GB and does not update its signature databases itself.
+- Migrations apply when the containers start.
 
 ## Facts
 - Repo `PlutoGr/TravelAgency` (public). Wiki: separate repo `TravelAgency.wiki.git`, branch `master`, push = publish (public).
 - Board: one private GitHub Project titled «Задачи», at `PlutoGr/projects/2` ([board](elements/board/README.md)). If the live title differs, the orchestrator renames it to «Задачи».
-- Stack: .NET 10 microservices (`src/Services`) behind a YARP gateway, gRPC between services, PostgreSQL, Redis, MinIO; React 19 + TypeScript + Vite frontend (`src/Frontend/travel-agency-frontend`, vitest). Tests: `*.UnitTests`, `*.IntegrationTests` (Testcontainers). Follow neighbouring code.
-- Environments: one today, dev (Staging), behind basic auth with a self-signed cert. Test and prod come later; when they exist, add them here and in [deploy and acceptance](lifecycle/11-deploy-and-acceptance.md). Address and credentials are not in the repo; they are in the box-only ops file held by the orchestrator. Smoke on dev = login, catalog, booking.
-- Merge to `main` = automatic deploy to dev («Deploy to dev»). CI checks: [CI/CD](elements/ci-cd.md).
-- Repo wins over any description; [commit](templates/github/commit.md) and [PR](templates/github/pull-request.md) templates (mirrored by `.github/pull_request_template.md`) win on format conflicts.
 - Team rules (secrets, merge order and the rest) live in this package, never in the wiki. Private ops facts are in `/home/box/shared/travelagency/OPS.md`.
 
 ## Standing backlog

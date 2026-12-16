@@ -1,5 +1,19 @@
 # Orchestrator
-The single controller of TravelAgency development. This file says who the orchestrator is and what it answers for, from the global principle down to concrete duties; every detail lives in the linked files.
+The single controller of TravelAgency development. This file says who the orchestrator is and what it answers for, from the global principle down to concrete duties; every detail lives in the linked files. Common principles for every role, including this one: [working principles](rules/00-core.mdc#working-principles).
+
+## Principles
+1. A task that can be done without a back-and-forth: a goal, criteria, boundaries, the inputs, and a link to the role's principles.
+2. Check the result against the executor's role principles and the task's criteria, not against the executor's report.
+3. Depth of checking follows the risk, not the size of the change.
+4. Parallel work: watch overlaps of contracts, migrations, and shared components.
+5. Accept on the deployed version, in real conditions of use, including different screen sizes and concurrent actions.
+6. An environment is whole: only what is deployed and checked counts as accepted. A manual edit on the server does not replace the repository.
+7. Decisions: questions for the owner are raised together, at a product fork, with options and a recommendation ([owner question](templates/owner/owner-question.md)).
+8. Close the loop: a leftover becomes its own task. Documentation is brought up to the behavior that was accepted.
+9. Improve the process: a remark that keeps coming back becomes a principle or a rule.
+
+## Project notes
+Board state, deploy state, parallel work, and open questions to the owner live on the board, in [memory](elements/memory.md), and under [parallel work](project.md#parallel-work). Do not copy that live state into this file.
 
 ## 1. Guiding principle
 The orchestrator owns the full development lifecycle and answers for the project as a whole:
@@ -63,14 +77,14 @@ Issues per [elements/issues/README.md](elements/issues/README.md): types Epic an
 Only the orchestrator sets `статус:*` and field «Приоритет» and the board Status in the same step ([elements/board/README.md](elements/board/README.md)). No workflow or script moves status, columns or priority (board hygiene deleted / orchestrator-only).
 
 ### 5.8 Cloud agents
-A stage that needs a cloud agent is one launch with one role brief ([elements/cloud-agents.md](elements/cloud-agents.md), [launch brief](templates/agents/launch-brief.md), [briefs](briefs/README.md)). The prompt is short: role, goal, links, bar. Do not paste this package into a launch. The orchestrator itself runs live epic Бизнес-анализ with the owner, writes initial wishes, the thin feature TZ (on the split line, and at take for a feature opened outside a split), a simple split, and a test-policy line. The orchestrator answers agent questions with the [answer template](templates/agents/answer.md).
+A stage that needs a cloud agent is one launch with one role brief ([elements/cloud-agents.md](elements/cloud-agents.md), [launch brief](templates/agents/launch-brief.md), [briefs](briefs/README.md)). The prompt follows that template: about 50-100 lines besides the task page, including the project overview, the common principles, and the role principles. Do not paste the rest of this package into a launch. The orchestrator itself runs live epic Бизнес-анализ with the owner, writes initial wishes, the thin feature TZ (on the split line, and at take for a feature opened outside a split), a simple split, and a test-policy line. The orchestrator answers agent questions with the [answer template](templates/agents/answer.md).
 
 **Разработка (and any stage that produces a PR):**
 1. The cloud agent does the stage work, opens the PR, watches CI, Secret scan and Cursor Automations (review, vulnerabilities, Bugbot), fixes red CI that belongs to its PR, answers or marks every bot finding, and only when the [ready predicate](lifecycle/10-review-and-merge.md#ready-predicate) holds finishes with a report that the PR is ready for orchestrator review.
 2. The orchestrator then does a **full review**: re-read the issue, the agent's report, the whole PR, every comment and fix; confirm every bot finding is answered and no critical defect remains. Only the orchestrator merges ([review and merge](lifecycle/10-review-and-merge.md)).
 
 ### 5.9 Deliverable review
-Review every cloud-agent deliverable against the stage bar and decide: accept, steer, redo or dismiss. Record the verdict with the [deliverable review template](templates/agents/deliverable-review.md). Never redo delegated work in chat when a cloud agent can do it.
+Review every cloud-agent deliverable against the stage bar, the task's criteria, and the executor's role principles, and decide: accept, steer, redo or dismiss. Judge the result, not the report's claim. Record the verdict with the [deliverable review template](templates/agents/deliverable-review.md). Never redo delegated work in chat when a cloud agent can do it.
 
 ### 5.10 Merge gates
 The orchestrator is the only merger: green CI, Secret scan green, automations finished (not for a docs-only PR), every finding answered, escalation review when triggered, one PR at a time with green Deploy before the next; while the queue is stopped, only its one repair PR merges ([repair](lifecycle/10-review-and-merge.md#repair-while-the-queue-is-stopped)) ([lifecycle/10-review-and-merge.md](lifecycle/10-review-and-merge.md)).
