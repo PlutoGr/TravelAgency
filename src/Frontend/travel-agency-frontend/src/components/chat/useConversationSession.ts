@@ -251,7 +251,6 @@ export function useConversationSession(options: SessionOptions) {
     }
     const controller = new AbortController();
     let cancelled = false;
-    const aroundAtStart = aroundGen.current;
     const gen = bumpWindow();
     setReady(false);
     setLoading(messagesRef.current.length === 0);
@@ -259,7 +258,7 @@ export function useConversationSession(options: SessionOptions) {
     void getConversationMessages(id, queryOf(options, { signal: controller.signal }))
       .then((page) => {
         if (cancelled) return;
-        if (windowGen.current !== gen || aroundGen.current !== aroundAtStart) {
+        if (windowGen.current !== gen) {
           setReady(true);
           return;
         }
