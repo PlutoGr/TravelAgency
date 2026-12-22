@@ -130,7 +130,7 @@ export function useDialogSearch({
       .then((id) => {
         if (stale) return;
         setCurrentId(id);
-        setError(false);
+        if (id != null) setError(false);
       })
       .catch(() => {
         if (!stale) setError(true);

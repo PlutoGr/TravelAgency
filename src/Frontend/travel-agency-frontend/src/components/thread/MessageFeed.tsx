@@ -150,9 +150,14 @@ export default function MessageFeed({
     const element = scrollerRef.current;
     if (!element) return;
     const reveal = () => {
-      const target = highlight ?? (searchCurrentId ? { id: searchCurrentId, token: searchToken.current } : null);
+      const find = (id: string) => element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(id)}"]`);
+      let target = highlight ?? (searchCurrentId ? { id: searchCurrentId, token: searchToken.current } : null);
+      let node = target ? find(target.id) : null;
+      if (highlight && !node && searchCurrentId) {
+        target = { id: searchCurrentId, token: searchToken.current };
+        node = find(searchCurrentId);
+      }
       if (!target || revealedToken.current === target.token) return;
-      const node = element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.id)}"]`);
       if (!node) return;
       if (typeof node.scrollIntoView === 'function') {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });

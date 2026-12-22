@@ -302,6 +302,10 @@ export function useConversationSession(options: SessionOptions) {
       })
       .catch((error: unknown) => {
         if (cancelled || isCanceled(error)) return;
+        if (windowGen.current !== gen) {
+          setReady(true);
+          return;
+        }
         setError('Не удалось загрузить переписку');
         setReady(true);
       })
@@ -545,6 +549,7 @@ export function useConversationSession(options: SessionOptions) {
       );
       if (aroundGen.current !== gen) return null;
       bumpWindow();
+      setLoading(false);
       const pending = messagesRef.current.filter((message) => message.id.startsWith('local:'));
       remember(upsertAll(page.messages, pending));
       hasMoreBeforeRef.current = page.hasMoreBefore;
@@ -561,6 +566,12 @@ export function useConversationSession(options: SessionOptions) {
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;
+    const windowAtStart = windowGen.current;
+    const replaced = () => windowGen.current !== windowAtStart;
+    const replacedResult = (): string | null | undefined => {
+      const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
+      return card ? card.id : undefined;
+    };
     const readyCard = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
     if (readyCard) return readyCard.id;
 
@@ -573,12 +584,14 @@ export function useConversationSession(options: SessionOptions) {
         try {
           await fetchOlder(conversationId, beforeSeq);
           if (locateGen.current !== gen) return undefined;
+          if (replaced()) return replacedResult();
           const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
           if (card) return card.id;
           const nextSeq = minSeq(messagesRef.current);
           if (nextSeq == null || nextSeq >= beforeSeq) break;
         } catch {
           if (locateGen.current !== gen) return undefined;
+          if (replaced()) return replacedResult();
           const card = messagesRef.current.find((message) => isBookingCreatedMessage(message, bookingId));
           if (card) return card.id;
           return null;
@@ -586,6 +599,7 @@ export function useConversationSession(options: SessionOptions) {
       }
     }
     if (locateGen.current !== gen) return undefined;
+    if (replaced()) return replacedResult();
     return earliestBookingMessage(messagesRef.current, bookingId)?.id ?? null;
   }, [fetchOlder]);
 

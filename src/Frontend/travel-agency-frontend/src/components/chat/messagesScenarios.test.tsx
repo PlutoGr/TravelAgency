@@ -3447,4 +3447,144 @@ describe('файлы в переписке', () => {
     await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('новый паспорт'));
     expect(screen.getByTestId('chat-message-list').textContent).not.toContain('старый паспорт');
   });
+
+  it('поздний отказ первой страницы не прячет окно совпадения', async () => {
+    let rejectFirst: (e: unknown) => void = () => {};
+    vi.mocked(getConversationMessages).mockImplementation((_id, query) => {
+      if (query?.aroundSeq === 1) {
+        return Promise.resolve({
+          messages: [threadMessage({ id: 'm-old', seq: 1, text: 'старый паспорт' })],
+          hasMoreBefore: false,
+          hasMoreAfter: true,
+        });
+      }
+      return new Promise((_resolve, reject) => {
+        rejectFirst = reject;
+      });
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1], total: 1 });
+    renderPane({ seedSearch: 'паспорт' });
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт'));
+    await act(async () => {
+      rejectFirst(new Error('сеть'));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Не удалось загрузить переписку')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт');
+  });
+
+  it('окно поиска во время перехода к заявке не выдаёт заявку за ненайденную', async () => {
+    const bookingId = 'booking-race';
+    const settled = vi.fn();
+    let releaseOlder: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void = () => {};
+    let releaseAround: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void = () => {};
+    vi.mocked(getConversationMessages).mockImplementation((_id, query) => {
+      if (query?.beforeSeq != null) {
+        return new Promise((resolve) => {
+          releaseOlder = resolve;
+        });
+      }
+      if (query?.aroundSeq === 1) {
+        return new Promise((resolve) => {
+          releaseAround = resolve;
+        });
+      }
+      return Promise.resolve({
+        messages: [threadMessage({ id: 'tail', seq: 20, text: 'Хвост ленты' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      });
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1], total: 1 });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
+      }),
+      jumpBookingId: bookingId,
+      onJumpSettled: settled,
+    });
+    expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ beforeSeq: 20 })),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Поиск в диалоге' }), { target: { value: 'паспорт' } });
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ aroundSeq: 1 })),
+    );
+    await act(async () => {
+      releaseAround({
+        messages: [threadMessage({ id: 'm-old', seq: 1, text: 'старый паспорт' })],
+        hasMoreBefore: false,
+        hasMoreAfter: true,
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт'));
+    await act(async () => {
+      releaseOlder({
+        messages: [createdCard(bookingId, 5)],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+    expect(settled).not.toHaveBeenCalled();
+    expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт');
+  });
+
+  it('отменённый переход не снимает ошибку поиска', async () => {
+    let aroundFour = 0;
+    let plainLoads = 0;
+    vi.mocked(getConversationMessages).mockImplementation((_id, query) => {
+      if (query?.aroundSeq === 1) {
+        return Promise.resolve({
+          messages: [threadMessage({ id: 'm-old', seq: 1, text: 'старый паспорт' })],
+          hasMoreBefore: false,
+          hasMoreAfter: true,
+        });
+      }
+      if (query?.aroundSeq === 4) return Promise.reject(new Error('сеть'));
+      if (query?.aroundSeq === 6) {
+        aroundFour += 1;
+        return new Promise((_resolve, reject) => {
+          query.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('отменено'), { code: 'ERR_CANCELED' })),
+          );
+        });
+      }
+      plainLoads += 1;
+      const tail = threadMessage({ id: 'm-new', seq: 8, text: 'новый паспорт' });
+      if (plainLoads === 1) return Promise.resolve({ messages: [tail], hasMoreBefore: true, hasMoreAfter: false });
+      return Promise.resolve({
+        messages: [
+          tail,
+          threadMessage({
+            id: 'm-sent',
+            seq: 9,
+            text: 'ответ из поиска',
+            senderId: 'client-1',
+            senderName: 'Тест Клиент',
+            senderRole: 'client',
+          }),
+        ],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      });
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1, 4, 6], total: 3 });
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved(body, 9));
+    renderPane();
+    expect(await screen.findByText('новый паспорт')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Поиск в диалоге' }), { target: { value: 'паспорт' } });
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт'));
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее совпадение' }));
+    expect(await screen.findByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее совпадение' }));
+    await waitFor(() => expect(aroundFour).toBe(1));
+    await typeAndSend('ответ из поиска');
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('ответ из поиска'));
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+  });
 });

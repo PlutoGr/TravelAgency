@@ -324,4 +324,17 @@ describe('лента сообщений', () => {
     expect(document.querySelector('mark')?.textContent).toBe('тур');
     expect(document.querySelector('b')).toBeNull();
   });
+  it('подсветка заявки вне окна не мешает прокрутке к совпадению поиска', () => {
+    installScroll();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(
+      feed([message('совпадение')], {
+        highlight: { id: 'карточка-вне-окна', token: 1 },
+        searchQuery: 'совпадение',
+        searchCurrentId: 'совпадение',
+      }),
+    );
+    expect(scrollIntoView).toHaveBeenCalled();
+  });
 });
