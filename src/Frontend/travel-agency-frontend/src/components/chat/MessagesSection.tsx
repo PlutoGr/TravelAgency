@@ -243,7 +243,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   function changeTab(nextTab: StaffTab) {
     if (nextTab === tab) return;
-    setAutoOpenAllowed(draftQuery.trim() === '' && appliedQuery === '');
+    setAutoOpenAllowed(draftQuery.trim() === '');
     setItems([]);
     putCursor(null);
     setLoadedTab(null);

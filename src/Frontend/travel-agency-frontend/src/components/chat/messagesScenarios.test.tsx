@@ -3833,4 +3833,24 @@ describe('файлы в переписке', () => {
     expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
   });
 
+  it('смена вкладки сразу после очистки поиска с клавиатуры открывает первый чат', async () => {
+    signIn('manager');
+    mockListByQuery();
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    const field = screen.getByLabelText('Поиск по чатам и сообщениям');
+    fireEvent.change(field, { target: { value: 'Ирина' } });
+    await waitFor(() =>
+      expect(vi.mocked(listConversations).mock.calls.some((call) => call[2] === 'Ирина')).toBe(true),
+    );
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
 });
