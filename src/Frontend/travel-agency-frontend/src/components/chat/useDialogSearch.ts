@@ -54,6 +54,7 @@ export function useDialogSearch({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const restartPending = useRef(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [seenSeed, setSeenSeed] = useState('');
   const showAroundRef = useRef(showAround);
@@ -83,7 +84,14 @@ export function useDialogSearch({
 
   useEffect(() => {
     const trimmed = query.trim();
-    const timer = window.setTimeout(() => setDebounced(trimmed), DEBOUNCE_MS);
+    const timer = window.setTimeout(() => {
+      setDebounced(trimmed);
+      // Перезапуск после правки выполняется здесь же, с той же задержкой, что и обычный поиск.
+      if (restartPending.current) {
+        restartPending.current = false;
+        if (trimmed !== '') setAttempt((value) => value + 1);
+      }
+    }, DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [query]);
 
@@ -175,8 +183,8 @@ export function useDialogSearch({
     } else {
       setLoading(true);
       // Запрос вернулся к уже применённому значению раньше, чем сработала задержка:
-      // применённое значение не меняется, поэтому поиск запускается заново явно.
-      if (next.trim() === debounced) setAttempt((value) => value + 1);
+      // применённое значение не меняется, поэтому поиск перезапускается по окончании задержки.
+      if (next.trim() === debounced) restartPending.current = true;
     }
   }
 
