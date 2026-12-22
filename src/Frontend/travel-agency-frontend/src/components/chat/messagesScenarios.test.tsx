@@ -3718,4 +3718,45 @@ describe('файлы в переписке', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('новый паспорт'));
   });
+  it('повторный ввод того же запроса после очистки снова выполняет поиск в диалоге', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [threadMessage({ id: 'm-var', seq: 3, text: 'нужен вариант тура' })],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [3], total: 1 });
+    renderPane();
+    await screen.findByText('нужен вариант тура');
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    const field = await screen.findByRole('textbox', { name: 'Поиск в диалоге' });
+    fireEvent.change(field, { target: { value: 'вариант' } });
+    expect(await screen.findByText('1 из 1')).toBeInTheDocument();
+    const callsBefore = vi.mocked(searchConversation).mock.calls.length;
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.change(field, { target: { value: 'вариант' } });
+    await waitFor(() => expect(vi.mocked(searchConversation).mock.calls.length).toBeGreaterThan(callsBefore));
+    expect(await screen.findByText('1 из 1')).toBeInTheDocument();
+    expect(screen.queryByText('Идёт поиск')).not.toBeInTheDocument();
+  });
+
+  it('возврат к прежнему запросу до задержки снова выполняет поиск в диалоге', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [threadMessage({ id: 'm-var', seq: 3, text: 'нужен вариант тура' })],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [3], total: 1 });
+    renderPane();
+    await screen.findByText('нужен вариант тура');
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    const field = await screen.findByRole('textbox', { name: 'Поиск в диалоге' });
+    fireEvent.change(field, { target: { value: 'вариант' } });
+    expect(await screen.findByText('1 из 1')).toBeInTheDocument();
+    const callsBefore = vi.mocked(searchConversation).mock.calls.length;
+    fireEvent.change(field, { target: { value: 'варианты' } });
+    fireEvent.change(field, { target: { value: 'вариант' } });
+    await waitFor(() => expect(vi.mocked(searchConversation).mock.calls.length).toBeGreaterThan(callsBefore));
+    expect(await screen.findByText('1 из 1')).toBeInTheDocument();
+    expect(screen.queryByText('Идёт поиск')).not.toBeInTheDocument();
+  });
 });
