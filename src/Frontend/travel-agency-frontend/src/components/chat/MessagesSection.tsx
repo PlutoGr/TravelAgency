@@ -90,6 +90,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [draftQuery, setDraftQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [loadedQuery, setLoadedQuery] = useState('');
+  // Автооткрытие первого чата допустимо только при первой загрузке списка и при смене
+  // вкладки без запроса. Поиск по списку и его очистка сами чат не открывают.
+  const [autoOpenAllowed, setAutoOpenAllowed] = useState(true);
   const [dialogSeed, setDialogSeed] = useState<string | null>(null);
   const [seededFor, setSeededFor] = useState<string | null>(null);
   if ((selectedId ?? null) !== seededFor) {
@@ -202,6 +205,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }, [audience, details?.clientId, details?.id]);
 
   useEffect(() => {
+    if (!autoOpenAllowed || appliedQuery !== '' || draftQuery.trim() !== '') return;
     if (!wide || audience !== 'staff' || loading || loadedTab !== tab || loadedQuery !== appliedQuery || selectedId || items.length === 0) return;
     const id = items[0].id;
     setParams((prev) => {
@@ -212,7 +216,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       next.delete('booking');
       return next;
     }, { replace: true });
-  }, [appliedQuery, audience, items, loadedQuery, loadedTab, loading, role, selectedId, setParams, tab, wide]);
+  }, [appliedQuery, audience, autoOpenAllowed, draftQuery, items, loadedQuery, loadedTab, loading, role, selectedId, setParams, tab, wide]);
 
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
@@ -239,6 +243,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   function changeTab(nextTab: StaffTab) {
     if (nextTab === tab) return;
+    setAutoOpenAllowed(draftQuery.trim() === '' && appliedQuery === '');
     setItems([]);
     putCursor(null);
     setLoadedTab(null);
@@ -317,7 +322,10 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                   <input
                     value={draftQuery}
                     maxLength={SEARCH_MAX}
-                    onChange={(event) => setDraftQuery(event.target.value)}
+                    onChange={(event) => {
+                      setDraftQuery(event.target.value);
+                      if (event.target.value.trim() !== '') setAutoOpenAllowed(false);
+                    }}
                     placeholder="Поиск чатов и сообщений"
                     aria-label="Поиск по чатам и сообщениям"
                     className="w-full rounded-xl border border-sand bg-cream py-2.5 pl-10 pr-10 text-sm text-dark outline-none placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20"
@@ -330,6 +338,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                       onClick={() => {
                         setDraftQuery('');
                         setAppliedQuery('');
+                        setAutoOpenAllowed(false);
                       }}
                     >
                       <X size={16} aria-hidden />
