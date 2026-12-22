@@ -49,6 +49,8 @@ The single definition of how a feature or bug-feature leaves Очередь. Oth
 4. Then set the label. Крупная with `Тесты: сначала сценарии` → `статус: тест-кейсы`. Every other feature → `статус: разработка`. The stage comment names that column. The issue does not take `статус: архитектура`.
 5. If this is the epic's first child leaving Очередь, set the epic to `статус: в работе` with `Waiting on` = `children` (never for #8). A child of an epic in Удержание is not taken ([Удержание](../elements/board/columns/on-hold.md)).
 
+A child with the label `готова к разработке` is taken by that label without rechecking readiness ([labels](../elements/issues/labels.md#readiness-label)); the label stays on after take.
+
 The developer's and the test designer's architecture input is the epic «Архитектура». The feature input is the split line and the Feature page TZ. A child that needs architecture the epic block does not cover is an [epic architecture gap](04-epic-architecture.md#gap), not a feature column.
 
 ## Gates

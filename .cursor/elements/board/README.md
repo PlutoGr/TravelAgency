@@ -23,7 +23,7 @@ If the live project title is not «Задачи», the orchestrator renames it t
 | `статус: готово` (also every closed issue) | Готово | `c0157822` |
 | `статус: удержание` | Удержание | `76fc4b35` |
 
-- A new issue is added to the project by the built-in project automation without a Status, so intake sets Очередь right after creating the issue. The weekly audit compares every card Status with the issue label and fixes mismatches.
+- A new issue is added to the project by the built-in project automation, and the built-in workflow «Item added to project» sets its Status to Очередь (checked 2026-12-22 on #537 and #538). `board_order.py` stays disabled. Intake reads the card back and sets Очередь by hand only if it is missing; every later Status change is made by hand in the same step as the `статус:*` label. The weekly audit compares every card Status with the issue label and fixes mismatches.
 
 ## Who changes what
 - **Only the orchestrator** sets `статус:*` on every enter/advance, sets field «Приоритет» ([queue priority](queue-priority.md)), and sets the board Status to the same column name **in the same step**. Nobody else, including cloud agents, Cursor Automations and workflows.
