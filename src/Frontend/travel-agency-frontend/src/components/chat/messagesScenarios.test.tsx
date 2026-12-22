@@ -3759,4 +3759,129 @@ describe('файлы в переписке', () => {
     expect(await screen.findByText('1 из 1')).toBeInTheDocument();
     expect(screen.queryByText('Идёт поиск')).not.toBeInTheDocument();
   });
+  const listRow = (id: string, clientName: string) => ({
+    id,
+    clientId: 'client-' + id,
+    clientName,
+    lastMessageText: 'привет',
+    lastMessageAt: '2026-04-03T10:00:00Z',
+    unreadCount: 0,
+    managerId: 'manager-1',
+    managerName: 'Тест Менеджер',
+  });
+
+  function mockListByQuery() {
+    vi.mocked(listConversations).mockImplementation(async (tab, _cursor, q) => {
+      if (tab === 'mine') return { items: [], nextCursor: null };
+      if (q) return { items: [listRow('conv-irina', 'Ирина Первая')], nextCursor: null };
+      return {
+        items: [listRow('conv-1', 'Клиент Тестов'), listRow('conv-irina', 'Ирина Первая')],
+        nextCursor: null,
+      };
+    });
+    vi.mocked(getConversation).mockImplementation(async (id: string) =>
+      details({ id, clientName: id === 'conv-irina' ? 'Ирина Первая' : 'Клиент Тестов' }),
+    );
+  }
+
+  it('поиск по списку и его очистка не открывают чат, если ни один чат не выбран', async () => {
+    signIn('manager');
+    mockListByQuery();
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    fireEvent.click(screen.getByRole('tab', { name: /Мои/ }));
+    expect(await screen.findByText('Выберите диалог')).toBeInTheDocument();
+    vi.mocked(getConversation).mockClear();
+
+    fireEvent.change(screen.getByLabelText('Поиск по чатам и сообщениям'), { target: { value: 'Ирина' } });
+    await waitFor(() =>
+      expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine' && call[2] === 'Ирина')).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    expect(await screen.findByRole('button', { name: /Ирина Первая/ })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('Выберите диалог')).toBeInTheDocument();
+    expect(getConversation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
+    expect(await screen.findByRole('button', { name: /Клиент Тестов/ })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('Выберите диалог')).toBeInTheDocument();
+    expect(getConversation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ирина Первая/ }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-irina'));
+  });
+
+  it('смена вкладки без запроса по-прежнему открывает первый чат', async () => {
+    signIn('manager');
+    mockListByQuery();
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
+  it('смена вкладки сразу после очистки поиска с клавиатуры открывает первый чат', async () => {
+    signIn('manager');
+    mockListByQuery();
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    const field = screen.getByLabelText('Поиск по чатам и сообщениям');
+    fireEvent.change(field, { target: { value: 'Ирина' } });
+    await waitFor(() =>
+      expect(vi.mocked(listConversations).mock.calls.some((call) => call[2] === 'Ирина')).toBe(true),
+    );
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
+  it('смена вкладки из адреса после очистки поиска открывает первый чат', async () => {
+    signIn('manager');
+    mockListByQuery();
+    function AddressTab() {
+      const [, setParams] = useSearchParams();
+      return (
+        <button type="button" onClick={() => setParams({ tab: 'all' })}>
+          Из адреса
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <AddressTab />
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    const field = screen.getByLabelText('Поиск по чатам и сообщениям');
+    fireEvent.change(field, { target: { value: 'Ирина' } });
+    await waitFor(() =>
+      expect(vi.mocked(listConversations).mock.calls.some((call) => call[2] === 'Ирина')).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
+    await waitFor(() => expect(field).toHaveValue(''));
+    vi.mocked(getConversation).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Из адреса' }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
 });
