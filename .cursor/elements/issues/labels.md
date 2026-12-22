@@ -29,4 +29,16 @@ Column rules: [columns](../board/columns/README.md). Set only a label whose «Ap
 
 Optional area labels `область: <тема>` (for example `область: агрегация`) group work by product theme; they are not a type.
 
+## Readiness label
+| Label | Use |
+|---|---|
+| `готова к разработке` | the issue can be taken into development: business analysis and architecture are done (on the epic page or the feature page), acceptance criteria are written, and no owner question is open |
+
+- A small technical decision made inside the feature's own spec does not prevent the label. Waiting for its turn in the queue or for a preceding issue does not prevent it either: dependencies stay in «Связи».
+- An epic gets the label only when it is also broken down into tasks.
+- A small bug or chore that needs no analysis gets it when the problem, the expected result and the criteria are clear.
+- The orchestrator sets it at the end of analysis, architecture and breakdown. Whoever takes an issue relies on the label and does not recheck readiness.
+- It is removed when requirements change or a question that blocks the start appears. It stays on after the issue is taken into work.
+- It does not replace the `статус:*` label or the board Status; both stay as they are. Add or remove only this label (POST to add, DELETE to remove, on `repos/PlutoGr/TravelAgency/issues/<NN>/labels`), never by replacing the whole label set.
+
 `тип: бэклог` is not a route; no other label, title prefix or wiki level adds a type.
