@@ -111,6 +111,7 @@ export function useConversationSession(options: SessionOptions) {
   const aroundGen = useRef(0);
   const aroundAbort = useRef<AbortController | null>(null);
   const aroundPending = useRef(false);
+  const deferredLoadError = useRef(false);
   const windowEndSeq = useRef(0);
 
   const bumpWindow = useCallback(() => {
@@ -253,6 +254,7 @@ export function useConversationSession(options: SessionOptions) {
     const controller = new AbortController();
     let cancelled = false;
     const gen = bumpWindow();
+    deferredLoadError.current = false;
     setReady(false);
     setLoading(messagesRef.current.length === 0);
     setError(null);
@@ -303,8 +305,12 @@ export function useConversationSession(options: SessionOptions) {
       })
       .catch((error: unknown) => {
         if (cancelled || isCanceled(error)) return;
-        if (windowGen.current !== gen || aroundPending.current) {
+        if (windowGen.current !== gen) {
           setReady(true);
+          return;
+        }
+        if (aroundPending.current) {
+          deferredLoadError.current = true;
           return;
         }
         setError('Не удалось загрузить переписку');
@@ -526,6 +532,13 @@ export function useConversationSession(options: SessionOptions) {
     void promise.catch(() => {});
   }, [remember]);
 
+  const settleDeferredLoadError = useCallback(() => {
+    if (!deferredLoadError.current) return;
+    deferredLoadError.current = false;
+    setError('Не удалось загрузить переписку');
+    setReady(true);
+  }, []);
+
   const cancelLocate = useCallback(() => {
     aroundGen.current += 1;
     aroundAbort.current?.abort();
@@ -539,6 +552,7 @@ export function useConversationSession(options: SessionOptions) {
       aroundAbort.current?.abort();
       aroundPending.current = false;
       aroundGen.current += 1;
+      deferredLoadError.current = false;
       return loaded.id;
     }
     const conversationId = optionsRef.current.conversationId;
@@ -564,18 +578,22 @@ export function useConversationSession(options: SessionOptions) {
       hasMoreAfterRef.current = page.hasMoreAfter;
       setHasMoreAfter(page.hasMoreAfter);
       windowEndSeq.current = maxSeq(page.messages);
+      deferredLoadError.current = false;
       setError(null);
+      setReady(true);
       return page.messages.find((message) => message.seq === seq)?.id ?? null;
     } catch (error) {
       if (isCanceled(error) || aroundGen.current !== gen) return null;
+      settleDeferredLoadError();
       throw error;
     } finally {
       if (aroundAbort.current === controller) {
         aroundPending.current = false;
         aroundAbort.current = null;
       }
+      if (!aroundPending.current) settleDeferredLoadError();
     }
-  }, [bumpWindow, remember]);
+  }, [bumpWindow, remember, settleDeferredLoadError]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;

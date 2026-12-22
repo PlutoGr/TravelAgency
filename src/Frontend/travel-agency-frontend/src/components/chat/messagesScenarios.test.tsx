@@ -3680,4 +3680,42 @@ describe('файлы в переписке', () => {
     });
     await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('Создана заявка'));
   });
+
+  it('очистка запроса после отказа первой страницы во время aroundSeq показывает ошибку загрузки', async () => {
+    let rejectFirst: (e: unknown) => void = () => {};
+    let plainCalls = 0;
+    vi.mocked(getConversationMessages).mockImplementation((_id, query) => {
+      if (query?.aroundSeq === 1) {
+        return new Promise((_resolve, reject) => {
+          query.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('отменено'), { code: 'ERR_CANCELED' })),
+          );
+        });
+      }
+      plainCalls += 1;
+      if (plainCalls === 1) {
+        return new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        });
+      }
+      return Promise.resolve({
+        messages: [threadMessage({ id: 'm-new', seq: 8, text: 'новый паспорт' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      });
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1], total: 1 });
+    renderPane({ seedSearch: 'паспорт' });
+    const field = await screen.findByRole('textbox', { name: 'Поиск в диалоге' });
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ aroundSeq: 1 })),
+    );
+    await act(async () => {
+      rejectFirst(new Error('сеть'));
+    });
+    fireEvent.change(field, { target: { value: '' } });
+    expect(await screen.findByText('Не удалось загрузить переписку')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('новый паспорт'));
+  });
 });
