@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Search } from 'lucide-react';
 import { getMediaFileStatuses } from '@/api/chatAttachment';
 import { getClientCard } from '@/api/clientCards';
 import { getManagerCard } from '@/api/managerCard';
@@ -23,6 +23,8 @@ import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/Thr
 import { bookingEventContent } from './bookingEvent';
 import BookingJumpMenu from './BookingJumpMenu';
 import { BOOKING_JUMP_HIGHLIGHT_MS } from './bookingJump';
+import { DialogSearchBar } from './DialogSearchBar';
+import { useDialogSearch } from './useDialogSearch';
 import { useConversationSession, type SessionSend } from './useConversationSession';
 
 export type Viewer = {
@@ -49,6 +51,7 @@ type PaneProps = {
   onBack?: () => void;
   emptyTitle: string;
   emptyText: string;
+  seedSearch?: string | null;
   send: SessionSend;
   onConversationBorn?: (message: ThreadMessage) => void;
   now?: Date;
@@ -135,6 +138,7 @@ export default function ConversationPane({
   onBack,
   emptyTitle,
   emptyText,
+  seedSearch = null,
   send,
   onConversationBorn,
   now,
@@ -144,6 +148,7 @@ export default function ConversationPane({
   const timeZone = timeZoneProp ?? userTimeZone();
   const clock = now ?? new Date();
   const feedRef = useRef<MessageFeedHandle | null>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const session = useConversationSession({
     conversationId: details?.id ?? null,
     exists: details?.exists === true,
@@ -160,6 +165,17 @@ export default function ConversationPane({
     onBeforeLoadOlder: () => feedRef.current?.captureOlderAnchor(),
   });
   const faces = useFaces(session.messages, viewer);
+  const dialogSearch = useDialogSearch({
+    conversationId: details?.id ?? null,
+    exists: details?.exists === true,
+    filter: {
+      bookingId: filter.kind === 'booking' ? filter.bookingId : null,
+      withoutBooking: filter.kind === 'none',
+    },
+    seed: seedSearch,
+    showAround: session.showAround,
+    reload: session.reload,
+  });
   const [highlight, setHighlight] = useState<FeedHighlight | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [queuedJump, setQueuedJump] = useState<string | null>(null);
@@ -336,6 +352,23 @@ export default function ConversationPane({
             }}
           />
         )}
+        {details?.exists && details.id && (
+          <button
+            ref={searchButtonRef}
+            type="button"
+            aria-label="Поиск в диалоге"
+            aria-pressed={dialogSearch.open}
+            className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand ${
+              dialogSearch.open ? 'bg-sand text-primary' : ''
+            }`}
+            onClick={() => {
+              if (dialogSearch.open) dialogSearch.closeSearch();
+              else dialogSearch.openSearch();
+            }}
+          >
+            <Search size={20} aria-hidden />
+          </button>
+        )}
         {fullDialogHref && (
           <Link to={fullDialogHref} className="shrink-0 text-sm font-medium text-primary hover:underline">
             Весь диалог
@@ -347,6 +380,7 @@ export default function ConversationPane({
           <span className="text-center text-xs text-dark/70">{notice}</span>
         </div>
       )}
+      <DialogSearchBar search={dialogSearch} openerRef={searchButtonRef} />
       {lockBookingId && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sand bg-cream px-3 py-2 text-xs text-dark/70 md:px-4">
           <span className="truncate">Сообщения по этой заявке</span>
@@ -370,8 +404,13 @@ export default function ConversationPane({
               hasMoreBefore={session.hasMoreBefore}
               loadingOlder={session.loadingOlder}
               onLoadOlder={session.loadOlder}
+              hasMoreAfter={session.hasMoreAfter}
+              loadingNewer={session.loadingNewer}
+              onLoadNewer={session.loadNewer}
               onRetry={session.retry}
               highlight={highlight}
+              searchQuery={dialogSearch.open ? dialogSearch.query.trim() : ''}
+              searchCurrentId={dialogSearch.open ? dialogSearch.currentId : null}
               captureRef={feedRef}
             />
           )}
@@ -381,7 +420,7 @@ export default function ConversationPane({
         value={session.draft}
         onChange={session.changeDraft}
         onSubmit={session.sendDraft}
-        autoFocus={!showBack}
+        autoFocus={!showBack && !dialogSearch.open}
         notice={session.fileNotice}
         attachments={session.files.map((item) => ({
           key: item.key,

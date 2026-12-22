@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { formatByteSize, mediaFeedPreviewUrl, mediaOriginalUrl, showsRasterPreview } from '@/utils/media';
+import HighlightedText from './HighlightedText';
 import ImagePreview from './ImagePreview';
 
 export type ThreadFileView = {
@@ -27,6 +28,8 @@ type MessageAttachmentsProps = {
   files: ThreadFileView[];
   own: boolean;
   onLayout?: () => void;
+  query?: string;
+  current?: boolean;
 };
 
 function FileGlyph({ file }: { file: ThreadFileView }) {
@@ -54,7 +57,7 @@ function displayName(file: ThreadFileView): string {
   return name || 'Файл';
 }
 
-export default function MessageAttachments({ files, own, onLayout }: MessageAttachmentsProps) {
+export default function MessageAttachments({ files, own, onLayout, query = '', current = false }: MessageAttachmentsProps) {
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [open, setOpen] = useState<ThreadFileView | null>(null);
   const muted = own ? 'text-white/75' : 'text-warm-gray';
@@ -91,6 +94,8 @@ export default function MessageAttachments({ files, own, onLayout }: MessageAtta
             own={own}
             muted={muted}
             pending={file.scanStatus === 'pending'}
+            query={query}
+            current={current}
           />
         );
       })}
@@ -112,12 +117,16 @@ function FileRow({
   own,
   muted,
   pending,
+  query,
+  current,
 }: {
   file: ThreadFileView;
   name: string;
   own: boolean;
   muted: string;
   pending: boolean;
+  query: string;
+  current: boolean;
 }) {
   const blocked = file.scanStatus === 'blocked';
   const clean = file.scanStatus === 'clean';
@@ -136,7 +145,7 @@ function FileRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium" title={name}>
-          {name}
+          {blocked ? name : <HighlightedText text={name} query={query} current={current} own={own} />}
         </span>
         <span className={clsx('block text-xs', muted)}>{formatByteSize(file.sizeBytes)}</span>
         <span className={clsx('mt-0.5 flex items-center gap-1 text-[11px]', blocked && !own ? 'text-terracotta-dark' : muted)}>

@@ -42,14 +42,15 @@ export default function Composer({
 }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const focusOnOpen = useRef(autoFocus);
   const uploading = attachments.some((item) => item.phase === 'uploading');
   const hasReady = attachments.some((item) => item.phase === 'ready');
   const canSend = !disabled && !uploading && (value.trim() !== '' || hasReady);
   const hint = placeholder ?? (attachments.length > 0 ? 'Добавьте подпись...' : 'Введите сообщение...');
 
   useEffect(() => {
-    if (autoFocus) field.current?.focus();
-  }, [autoFocus]);
+    if (focusOnOpen.current) field.current?.focus();
+  }, []);
 
   const submit = () => {
     if (!canSend) return;

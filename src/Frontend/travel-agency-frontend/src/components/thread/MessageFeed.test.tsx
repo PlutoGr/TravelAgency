@@ -306,4 +306,22 @@ describe('лента сообщений', () => {
     expect(captureRef.current?.visiblePendingIds()).toEqual(['seen']);
     rects.mockRestore();
   });
+
+  it('подсвечивает совпадение текстом и не вставляет разметку из сообщения', () => {
+    installScroll();
+    render(
+      feed(
+        [
+          {
+            ...message('одно'),
+            text: 'слово <b>тур</b>',
+          },
+        ],
+        { searchQuery: 'тур', searchCurrentId: 'одно' },
+      ),
+    );
+    expect(screen.getByTestId('chat-message-list').textContent).toContain('слово <b>тур</b>');
+    expect(document.querySelector('mark')?.textContent).toBe('тур');
+    expect(document.querySelector('b')).toBeNull();
+  });
 });

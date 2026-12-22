@@ -33,6 +33,9 @@ vi.mock('@/api/chat', () => ({
   sendToClient: vi.fn(),
   markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
   listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
+  searchConversation: vi.fn(async () => ({ seqs: [], total: 0 })),
+  isCanceled: (error: unknown) =>
+    Boolean(error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'ERR_CANCELED'),
   getUnread: vi.fn(async () => ({ kind: 'staff', count: 0, mine: 0, all: 1, total: 1 })),
   subscribeChat: vi.fn(() => () => {}),
   ensureChatConnected: vi.fn(async () => {}),
@@ -144,7 +147,7 @@ describe('вкладка сообщений по умолчанию', () => {
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.queryByRole('button', { name: /Мой клиент/ })).not.toBeInTheDocument();
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('all');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(false);
     expect(locationSearch()).toBe('/admin/messages');
   });
@@ -155,7 +158,7 @@ describe('вкладка сообщений по умолчанию', () => {
     expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('mine');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(false);
     expect(locationSearch()).toBe('/admin/messages?tab=mine');
   });
@@ -165,7 +168,7 @@ describe('вкладка сообщений по умолчанию', () => {
 
     expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('all');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
     expect(locationSearch()).toBe('/admin/messages?tab=all');
   });
 
@@ -179,7 +182,7 @@ describe('вкладка сообщений по умолчанию', () => {
     expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(locationSearch()).toBe('/admin/messages?tab=mine'));
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('mine');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
   });
 
   it('5. на широком экране без выбранного чата открывается первый чат «Общих»', async () => {
@@ -189,7 +192,7 @@ describe('вкладка сообщений по умолчанию', () => {
     expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
     await waitFor(() => expect(locationSearch()).toBe('/admin/messages?chat=conv-shared'));
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('all');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(false);
     expect(getConversation).toHaveBeenCalledWith('conv-shared');
   });
@@ -202,7 +205,7 @@ describe('вкладка сообщений по умолчанию', () => {
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
-    expect(vi.mocked(listConversations)).toHaveBeenCalledWith('mine');
+    expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(false);
     expect(locationSearch()).toBe('/manager/messages');
   });

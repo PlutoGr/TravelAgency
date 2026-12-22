@@ -47,6 +47,8 @@ vi.mock('@/api/chat', () => ({
   sendToClient: vi.fn(),
   markConversationRead: vi.fn(async () => ({ clientReadSeq: 0, agencyReadSeq: 0 })),
   listConversations: vi.fn(async () => ({ items: [], nextCursor: null })),
+  searchConversation: vi.fn(async () => ({ seqs: [], total: 0 })),
+  isCanceled: () => false,
   getUnread: vi.fn(async () => ({ kind: 'client', count: 0, mine: 0, all: 0, total: 0 })),
   subscribeChat: vi.fn(() => () => {}),
   ensureChatConnected: vi.fn(async () => {}),

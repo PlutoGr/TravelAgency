@@ -319,13 +319,26 @@ function mapListItem(value: unknown): ConversationListItem | null {
   };
 }
 
+export function isCanceled(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      (error as { code?: string }).code === 'ERR_CANCELED',
+  );
+}
+
 export async function listConversations(
   tab: 'mine' | 'all',
   cursor?: string | null,
+  q?: string | null,
+  signal?: AbortSignal,
 ): Promise<{ items: ConversationListItem[]; nextCursor: string | null }> {
   const params = new URLSearchParams({ tab });
   if (cursor) params.set('cursor', cursor);
-  const { data } = await apiClient.get<unknown>(`chat/conversations?${params.toString()}`);
+  const query = q?.trim() ?? '';
+  if (query) params.set('q', query);
+  const { data } = await apiClient.get<unknown>(`chat/conversations?${params.toString()}`, { signal });
   const record = asRecord(data);
   const items = Array.isArray(record?.items)
     ? record.items.map(mapListItem).filter((item): item is ConversationListItem => item !== null)
@@ -352,19 +365,23 @@ export async function getClientConversation(clientId: string): Promise<Conversat
 export type MessageQuery = {
   beforeSeq?: number;
   afterSeq?: number;
+  aroundSeq?: number;
   bookingId?: string | null;
   withoutBooking?: boolean;
+  signal?: AbortSignal;
 };
 
 export async function getConversationMessages(id: string, query: MessageQuery = {}): Promise<MessagePage> {
   const params = new URLSearchParams();
   if (query.beforeSeq != null) params.set('beforeSeq', String(query.beforeSeq));
   if (query.afterSeq != null) params.set('afterSeq', String(query.afterSeq));
+  if (query.aroundSeq != null) params.set('aroundSeq', String(query.aroundSeq));
   if (query.bookingId) params.set('bookingId', query.bookingId);
   if (query.withoutBooking) params.set('withoutBooking', 'true');
   const suffix = params.toString();
   const { data } = await apiClient.get<unknown>(
     `chat/conversations/${id}/messages${suffix ? `?${suffix}` : ''}`,
+    { signal: query.signal },
   );
   const record = asRecord(data);
   const messages = Array.isArray(record?.messages)
@@ -417,6 +434,30 @@ export async function markConversationRead(
     clientReadSeq: typeof record?.clientReadSeq === 'number' ? record.clientReadSeq : 0,
     agencyReadSeq: typeof record?.agencyReadSeq === 'number' ? record.agencyReadSeq : 0,
   };
+}
+
+export type ConversationSearchHit = {
+  seqs: number[];
+  total: number;
+};
+
+export async function searchConversation(
+  id: string,
+  q: string,
+  query: { bookingId?: string | null; withoutBooking?: boolean; signal?: AbortSignal } = {},
+): Promise<ConversationSearchHit> {
+  const params = new URLSearchParams({ q });
+  if (query.bookingId) params.set('bookingId', query.bookingId);
+  if (query.withoutBooking) params.set('withoutBooking', 'true');
+  const { data } = await apiClient.get<unknown>(`chat/conversations/${id}/search?${params.toString()}`, {
+    signal: query.signal,
+  });
+  const record = asRecord(data);
+  const seqs = Array.isArray(record?.seqs)
+    ? record.seqs.filter((item): item is number => typeof item === 'number' && Number.isFinite(item))
+    : [];
+  const total = typeof record?.total === 'number' && Number.isFinite(record.total) ? record.total : seqs.length;
+  return { seqs, total };
 }
 
 export async function getUnread(): Promise<UnreadSnapshot> {

@@ -67,9 +67,14 @@ type MessageFeedProps = {
   hasMoreBefore?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => void;
+  hasMoreAfter?: boolean;
+  loadingNewer?: boolean;
+  onLoadNewer?: () => void;
   onRetry?: (id: string) => void;
   typingName?: string | null;
   highlight?: FeedHighlight | null;
+  searchQuery?: string;
+  searchCurrentId?: string | null;
   captureRef?: MutableRefObject<MessageFeedHandle | null>;
 };
 
@@ -92,9 +97,14 @@ export default function MessageFeed({
   hasMoreBefore = false,
   loadingOlder = false,
   onLoadOlder,
+  hasMoreAfter = false,
+  loadingNewer = false,
+  onLoadNewer,
   onRetry,
   typingName = null,
   highlight = null,
+  searchQuery = '',
+  searchCurrentId = null,
   captureRef,
 }: MessageFeedProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -103,7 +113,16 @@ export default function MessageFeed({
   const seenIds = useRef<string[]>([]);
   const olderHeight = useRef<number | null>(null);
   const revealedToken = useRef<number | null>(null);
+  const searchToken = useRef(0);
+  const lastSearchId = useRef<string | null>(null);
   let lastDay = '';
+
+  useLayoutEffect(() => {
+    if (searchCurrentId === lastSearchId.current) return;
+    lastSearchId.current = searchCurrentId;
+    searchToken.current += 1;
+    revealedToken.current = null;
+  }, [searchCurrentId]);
 
   useLayoutEffect(() => {
     if (!captureRef) return;
@@ -131,13 +150,14 @@ export default function MessageFeed({
     const element = scrollerRef.current;
     if (!element) return;
     const reveal = () => {
-      if (!highlight || revealedToken.current === highlight.token) return;
-      const node = element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(highlight.id)}"]`);
+      const target = highlight ?? (searchCurrentId ? { id: searchCurrentId, token: searchToken.current } : null);
+      if (!target || revealedToken.current === target.token) return;
+      const node = element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.id)}"]`);
       if (!node) return;
       if (typeof node.scrollIntoView === 'function') {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });
       }
-      revealedToken.current = highlight.token;
+      revealedToken.current = target.token;
       pinned.current = nearBottom(element);
     };
     const nextIds = messages.map((message) => message.id);
@@ -176,7 +196,7 @@ export default function MessageFeed({
     }
     seenIds.current = nextIds;
     reveal();
-  }, [highlight, loadingOlder, messages]);
+  }, [highlight, loadingOlder, messages, searchCurrentId]);
 
   useEffect(() => {
     const element = scrollerRef.current;
@@ -235,9 +255,11 @@ export default function MessageFeed({
         const showAuthor = !glued;
         const showNew = message.id === newFromId;
         const highlighted = highlight?.id === message.id;
-        const highlightClass = highlighted
+        const currentMatch = searchCurrentId === message.id;
+        const highlightClass = highlighted || currentMatch
           ? 'rounded-[16px] outline outline-2 outline-offset-2 outline-primary'
           : '';
+        const searchable = !message.content;
         return (
           <div key={message.id} data-message-id={message.id} className="space-y-2">
             {showDay && (
@@ -303,11 +325,20 @@ export default function MessageFeed({
                       : `bg-sand text-dark ${glued ? '' : 'rounded-bl-md'}`
                   }`}
                 >
-                  {message.text !== '' && <MessageText text={message.text} own={message.own} />}
+                  {message.text !== '' && (
+                    <MessageText
+                      text={message.text}
+                      own={message.own}
+                      query={searchable ? searchQuery : ''}
+                      current={currentMatch}
+                    />
+                  )}
                   {message.files && message.files.length > 0 && (
                     <MessageAttachments
                       files={message.files}
                       own={message.own}
+                      query={searchable ? searchQuery : ''}
+                      current={currentMatch}
                       onLayout={() => {
                         const element = scrollerRef.current;
                         if (element && pinned.current) element.scrollTop = element.scrollHeight;
@@ -341,6 +372,18 @@ export default function MessageFeed({
           </div>
         );
       })}
+      {hasMoreAfter && onLoadNewer && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            className="cursor-pointer rounded-full bg-sand px-3 py-1 text-xs font-medium text-dark/70 hover:text-dark"
+            onClick={onLoadNewer}
+            disabled={loadingNewer}
+          >
+            {loadingNewer ? 'Загрузка…' : 'Позже'}
+          </button>
+        </div>
+      )}
       {typingName && (
         <p className="text-sm font-medium text-primary" aria-live="polite">
           {typingName} печатает…
