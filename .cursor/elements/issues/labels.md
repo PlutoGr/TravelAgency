@@ -39,6 +39,6 @@ Optional area labels `область: <тема>` (for example `область: 
 - A small bug or chore that needs no analysis gets it when the problem, the expected result and the criteria are clear.
 - The orchestrator sets it at the end of analysis, architecture and breakdown. Whoever takes an issue relies on the label and does not recheck readiness.
 - It is removed when requirements change or a question that blocks the start appears. It stays on after the issue is taken into work.
-- It does not replace the `статус:*` label or the board Status; both stay as they are. Add or remove only this label (POST to add, DELETE to remove, on `repos/PlutoGr/TravelAgency/issues/<NN>/labels`), never by replacing the whole label set.
+- It does not replace the `статус:*` label or the board Status; both stay as they are. Add only this label with POST to `repos/PlutoGr/TravelAgency/issues/<NN>/labels` (POST adds labels), and remove only this label with DELETE on `repos/PlutoGr/TravelAgency/issues/<NN>/labels/%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%B0%20%D0%BA%20%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5` (the label name URL-encoded). Never DELETE `repos/PlutoGr/TravelAgency/issues/<NN>/labels` without the label name and never PUT: both replace or clear the whole label set.
 
 `тип: бэклог` is not a route; no other label, title prefix or wiki level adds a type.
