@@ -174,6 +174,9 @@ export function useDialogSearch({
       setLoading(false);
     } else {
       setLoading(true);
+      // Запрос вернулся к уже применённому значению раньше, чем сработала задержка:
+      // применённое значение не меняется, поэтому поиск запускается заново явно.
+      if (next.trim() === debounced) setAttempt((value) => value + 1);
     }
   }
 
