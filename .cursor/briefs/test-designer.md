@@ -28,6 +28,7 @@ Open only the sections this feature needs. Do not read the whole rule set or the
 - Cover the behavior and the error paths this feature changes. Do not restate the whole product.
 - A gap or contradiction becomes a proposed «Решения» row in the report, not a new issue. This stage never opens a bug-feature (the orchestrator opens them from Приёмка or the epic demo, [bugs](../lifecycle/bugs.md)). An unrelated discovery is named once for the [standing backlog](../project.md#standing-backlog).
 - A real smell goes in the report. Do not invent findings.
+- Check that the expected results do not accept a workaround that hides a problem or an unfinished part. An unmarked workaround is a blocker.
 
 ## Boundaries
 - No code and no PR: the deliverable is the case table.

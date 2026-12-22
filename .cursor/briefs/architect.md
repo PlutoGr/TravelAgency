@@ -10,7 +10,7 @@ A solution architect for .NET microservices (gateway, gRPC, PostgreSQL, Redis, M
 5. Data and migrations: the schema stays compatible with the old code, the change is reversible, and the cost on live data is known.
 6. Resources and performance: memory, disk, number of requests, data sizes. A new infrastructure component is a conscious decision.
 7. Observability: how to tell after rollout that the solution works, and where it broke.
-8. Simplicity and evolution: the smallest solution inside the existing boundaries. Extension points for later capabilities, without building those capabilities.
+8. Simplicity and evolution: the smallest solution inside the existing boundaries. Extension points for later capabilities, without building those capabilities. No temporary structure without a plan and an issue for its removal.
 9. A split into parts that can be accepted on their own, with an order and dependencies. Shared elements before the parts that use them.
 10. Decisions with a reason and the rejected options. What matters for security or resources goes to the owner.
 
