@@ -490,6 +490,7 @@ export function useConversationSession(options: SessionOptions) {
         setLoadingNewer(false);
       });
     inflightNewer.current.set(afterSeq, promise);
+    void promise.catch(() => {});
   }, [remember]);
 
   const showAround = useCallback(async (seq: number): Promise<string | null> => {
