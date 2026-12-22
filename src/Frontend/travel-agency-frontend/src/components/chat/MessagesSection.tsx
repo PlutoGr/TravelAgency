@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { useWideScreen } from '@/components/common/useWideScreen';
 import {
@@ -7,6 +8,7 @@ import {
   getConversation,
   getMyConversation,
   getUnread,
+  isCanceled,
   listConversations,
   sendConversationMessage,
   sendMyMessage,
@@ -45,6 +47,8 @@ function staffTab(search: URLSearchParams, role: string | undefined): StaffTab {
 }
 
 const LIST_QUIET_MS = 300;
+const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_MAX = 100;
 
 function timeOf(value: string | null): number {
   if (!value) return 0;
@@ -83,6 +87,15 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
   const [listVersion, setListVersion] = useState(0);
   const [loadedTab, setLoadedTab] = useState<StaffTab | null>(null);
+  const [draftQuery, setDraftQuery] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const [loadedQuery, setLoadedQuery] = useState('');
+  const [dialogSeed, setDialogSeed] = useState<string | null>(null);
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  if ((selectedId ?? null) !== seededFor) {
+    setSeededFor(selectedId ?? null);
+    setDialogSeed(selectedId ? appliedQuery.trim() || null : null);
+  }
   const listLoad = useRef(0);
   const pageCount = useRef(0);
   const quietTimer = useRef<number | null>(null);
@@ -98,13 +111,21 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const timeZone = userTimeZone();
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedQuery(draftQuery.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draftQuery]);
+
+  useEffect(() => {
     if (!role) return;
+    const controller = new AbortController();
     let cancelled = false;
     const load = ++listLoad.current;
     const switchingTab = audience === 'staff' && loadedTab !== null && loadedTab !== tab;
-    const quiet = !switchingTab && (audience === 'client' ? details !== null : items.length > 0);
+    const switchingQuery = audience === 'staff' && loadedTab !== null && loadedQuery !== appliedQuery;
+    const reset = switchingTab || switchingQuery;
+    const quiet = !reset && (audience === 'client' ? details !== null : items.length > 0);
     setError(null);
-    if (switchingTab) {
+    if (reset) {
       setItems([]);
       putCursor(null);
       setLoadedTab(null);
@@ -120,7 +141,12 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
           setDetails(conversation);
           setItems([]);
         } else {
-          const page = await listConversations(tab);
+          const page = await listConversations(
+            tab,
+            null,
+            appliedQuery || null,
+            controller.signal,
+          );
           if (cancelled || load !== listLoad.current) return;
           if (quiet && pageCount.current > 1) {
             setItems((prev) => mergeConversations(prev, page.items));
@@ -133,9 +159,10 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
             pageCount.current = 1;
           }
           setLoadedTab(tab);
+          setLoadedQuery(appliedQuery);
         }
-      } catch {
-        if (!cancelled) setError('Не удалось загрузить сообщения');
+      } catch (error) {
+        if (!cancelled && !isCanceled(error)) setError('Не удалось загрузить сообщения');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -143,8 +170,9 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     void run();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [audience, listVersion, role, tab]);
+  }, [appliedQuery, audience, listVersion, role, tab]);
 
   useEffect(() => {
     if (!role) return;
@@ -174,7 +202,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }, [audience, details?.clientId, details?.id]);
 
   useEffect(() => {
-    if (!wide || audience !== 'staff' || loading || loadedTab !== tab || selectedId || items.length === 0) return;
+    if (!wide || audience !== 'staff' || loading || loadedTab !== tab || loadedQuery !== appliedQuery || selectedId || items.length === 0) return;
     const id = items[0].id;
     setParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -184,7 +212,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
       next.delete('booking');
       return next;
     }, { replace: true });
-  }, [audience, items, loadedTab, loading, role, selectedId, setParams, tab, wide]);
+  }, [appliedQuery, audience, items, loadedQuery, loadedTab, loading, role, selectedId, setParams, tab, wide]);
 
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
@@ -199,6 +227,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }, [setParams]);
 
   function selectChat(id: string) {
+    setDialogSeed(appliedQuery.trim() || null);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('chat', id);
@@ -241,7 +270,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
     const load = listLoad.current;
     setMoreError(false);
     try {
-      const page = await listConversations(requestedTab, requestedCursor);
+      const page = await listConversations(requestedTab, requestedCursor, appliedQuery || null);
       if (requestedTab !== tabRef.current || load !== listLoad.current || requestedCursor !== cursorRef.current) return;
       setItems((prev) => {
         const known = new Set(prev.map((item) => item.id));
@@ -283,6 +312,32 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
             <div className="shrink-0 border-b border-sand px-4 py-3">
               <p className="font-heading text-base font-semibold text-dark">Сообщения</p>
               {audience === 'staff' && (
+                <label className="relative mt-3 block">
+                  <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-warm-gray" aria-hidden />
+                  <input
+                    value={draftQuery}
+                    maxLength={SEARCH_MAX}
+                    onChange={(event) => setDraftQuery(event.target.value)}
+                    placeholder="Поиск чатов и сообщений"
+                    aria-label="Поиск по чатам и сообщениям"
+                    className="w-full rounded-xl border border-sand bg-cream py-2.5 pl-10 pr-10 text-sm text-dark outline-none placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  {draftQuery !== '' && (
+                    <button
+                      type="button"
+                      aria-label="Очистить поиск"
+                      className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-warm-gray hover:bg-sand"
+                      onClick={() => {
+                        setDraftQuery('');
+                        setAppliedQuery('');
+                      }}
+                    >
+                      <X size={16} aria-hidden />
+                    </button>
+                  )}
+                </label>
+              )}
+              {audience === 'staff' && (
                 <div className="mt-3 flex rounded-full bg-sand p-1" role="tablist" aria-label="Вкладки чатов">
                   <TabButton active={tab === 'mine'} count={mine} onClick={() => changeTab('mine')}>
                     Мои
@@ -307,7 +362,14 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                   onClick={() => setPhoneOpen(true)}
                 />
               ) : items.length === 0 ? (
-                <ThreadEmpty title="Пока нет переписок" text="Когда клиент напишет, диалог появится здесь." />
+                appliedQuery ? (
+                  <ThreadEmpty
+                    title="Ничего не найдено"
+                    text="Проверьте написание или поищите по другому слову"
+                  />
+                ) : (
+                  <ThreadEmpty title="Пока нет переписок" text="Когда клиент напишет, диалог появится здесь." />
+                )
               ) : (
                 items.map((item) => (
                   <ChatRow
@@ -366,6 +428,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 viewer={viewer}
                 jumpBookingId={bookingJump}
                 onJumpSettled={consumeBookingJump}
+                seedSearch={dialogSeed}
                 showBack={!wide}
                 onBack={() => {
                   setParams((prev) => {
@@ -393,6 +456,7 @@ function StaffDialog({
   viewer,
   jumpBookingId,
   onJumpSettled,
+  seedSearch,
   showBack,
   onBack,
 }: {
@@ -401,6 +465,7 @@ function StaffDialog({
   viewer: Viewer;
   jumpBookingId: string | null;
   onJumpSettled: () => void;
+  seedSearch: string | null;
   showBack: boolean;
   onBack: () => void;
 }) {
@@ -451,6 +516,7 @@ function StaffDialog({
       filter={{ kind: 'all' }}
       jumpBookingId={jumpBookingId}
       onJumpSettled={onJumpSettled}
+      seedSearch={seedSearch}
       showBack={showBack}
       onBack={onBack}
       emptyTitle="Пока нет сообщений"
