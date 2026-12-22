@@ -93,6 +93,13 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   // Автооткрытие первого чата допустимо только при первой загрузке списка и при смене
   // вкладки без запроса. Поиск по списку и его очистка сами чат не открывают.
   const [autoOpenAllowed, setAutoOpenAllowed] = useState(true);
+  const [autoOpenTab, setAutoOpenTab] = useState(tab);
+  // Смена вкладки любым способом, включая адрес и историю, снова разрешает автооткрытие,
+  // если поле поиска пустое.
+  if (tab !== autoOpenTab) {
+    setAutoOpenTab(tab);
+    setAutoOpenAllowed(draftQuery.trim() === '');
+  }
   const [dialogSeed, setDialogSeed] = useState<string | null>(null);
   const [seededFor, setSeededFor] = useState<string | null>(null);
   if ((selectedId ?? null) !== seededFor) {
@@ -243,7 +250,6 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   function changeTab(nextTab: StaffTab) {
     if (nextTab === tab) return;
-    setAutoOpenAllowed(draftQuery.trim() === '');
     setItems([]);
     putCursor(null);
     setLoadedTab(null);

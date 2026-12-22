@@ -3853,4 +3853,35 @@ describe('файлы в переписке', () => {
     expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
   });
 
+  it('смена вкладки из адреса после очистки поиска открывает первый чат', async () => {
+    signIn('manager');
+    mockListByQuery();
+    function AddressTab() {
+      const [, setParams] = useSearchParams();
+      return (
+        <button type="button" onClick={() => setParams({ tab: 'all' })}>
+          Из адреса
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/admin/messages?tab=mine']}>
+        <AddressTab />
+        <MessagesSection audience="staff" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Пока нет переписок')).toBeInTheDocument();
+    const field = screen.getByLabelText('Поиск по чатам и сообщениям');
+    fireEvent.change(field, { target: { value: 'Ирина' } });
+    await waitFor(() =>
+      expect(vi.mocked(listConversations).mock.calls.some((call) => call[2] === 'Ирина')).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
+    await waitFor(() => expect(field).toHaveValue(''));
+    vi.mocked(getConversation).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Из адреса' }));
+    await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
+    expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
 });
