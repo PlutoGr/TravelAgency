@@ -90,6 +90,12 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   const [draftQuery, setDraftQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [loadedQuery, setLoadedQuery] = useState('');
+  const [dialogSeed, setDialogSeed] = useState<string | null>(null);
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  if ((selectedId ?? null) !== seededFor) {
+    setSeededFor(selectedId ?? null);
+    setDialogSeed(selectedId ? appliedQuery.trim() || null : null);
+  }
   const listLoad = useRef(0);
   const pageCount = useRef(0);
   const quietTimer = useRef<number | null>(null);
@@ -221,6 +227,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }, [setParams]);
 
   function selectChat(id: string) {
+    setDialogSeed(appliedQuery.trim() || null);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('chat', id);
@@ -421,7 +428,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 viewer={viewer}
                 jumpBookingId={bookingJump}
                 onJumpSettled={consumeBookingJump}
-                seedSearch={appliedQuery.trim() || null}
+                seedSearch={dialogSeed}
                 showBack={!wide}
                 onBack={() => {
                   setParams((prev) => {

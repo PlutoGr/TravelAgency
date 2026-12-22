@@ -106,9 +106,15 @@ export function useConversationSession(options: SessionOptions) {
   const hasMoreBeforeRef = useRef(false);
   const hasMoreAfterRef = useRef(false);
   const olderInFlight = useRef(0);
-  const historyToken = useRef(0);
+  const windowGen = useRef(0);
   const locateGen = useRef(0);
   const aroundAbort = useRef<AbortController | null>(null);
+  const windowEndSeq = useRef(0);
+
+  const bumpWindow = useCallback(() => {
+    windowGen.current += 1;
+    return windowGen.current;
+  }, []);
   const cursors = useRef({ agency: options.agencyReadSeq, client: options.clientReadSeq });
   const boundaryFor = useRef<string | null>(null);
   const timers = useRef<number[]>([]);
@@ -159,7 +165,7 @@ export function useConversationSession(options: SessionOptions) {
       onMessage: (conversationId, message) => {
         const current = optionsRef.current;
         if (conversationId !== current.conversationId || !visibleIn(current, message)) return;
-        if (hasMoreAfterRef.current && message.seq > maxSeq(messagesRef.current)) return;
+        if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) return;
         remember(upsertMessage(messagesRef.current, message));
         if (fullThread(current) && otherSide(message, current.viewerIsClient, current.viewerId)) {
           markSeen(message.seq);
@@ -238,17 +244,24 @@ export function useConversationSession(options: SessionOptions) {
       hasMoreBeforeRef.current = false;
       hasMoreAfterRef.current = false;
       setHasMoreAfter(false);
+      windowEndSeq.current = 0;
       if (!options.exists) setMessages([]);
       return;
     }
     const controller = new AbortController();
     let cancelled = false;
+    const locateAtStart = locateGen.current;
+    const gen = bumpWindow();
     setReady(false);
     setLoading(messagesRef.current.length === 0);
     setError(null);
     void getConversationMessages(id, queryOf(options, { signal: controller.signal }))
       .then((page) => {
         if (cancelled) return;
+        if (windowGen.current !== gen || locateGen.current !== locateAtStart) {
+          setReady(true);
+          return;
+        }
         const current = optionsRef.current;
         const matches = (item: ThreadMessage) => {
           if (current.bookingId) return item.bookingId === current.bookingId;
@@ -269,6 +282,7 @@ export function useConversationSession(options: SessionOptions) {
         setHasMoreBefore(page.hasMoreBefore);
         hasMoreAfterRef.current = page.hasMoreAfter;
         setHasMoreAfter(page.hasMoreAfter);
+        windowEndSeq.current = maxSeq(stamped);
         setReady(true);
         if (boundaryFor.current !== id) {
           boundaryFor.current = id;
@@ -306,6 +320,7 @@ export function useConversationSession(options: SessionOptions) {
     options.viewerId,
     options.viewerIsClient,
     reloadToken,
+    bumpWindow,
     remember,
   ]);
 
@@ -400,7 +415,14 @@ export function useConversationSession(options: SessionOptions) {
         ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       });
       window.clearTimeout(timer);
-      if (timedOut && saved.seq > 0) {
+      const detached = hasMoreAfterRef.current && saved.seq > windowEndSeq.current;
+      if (detached) {
+        remember(messagesRef.current.filter((item) => item.clientMessageId !== clientMessageId));
+        locateGen.current += 1;
+        aroundAbort.current?.abort();
+        bumpWindow();
+        setReloadToken((value) => value + 1);
+      } else if (timedOut && saved.seq > 0) {
         remember(upsertMessage(messagesRef.current, { ...saved, delivery: 'sent' }));
       } else if (!timedOut) {
         remember(upsertMessage(messagesRef.current, { ...saved, delivery: 'sent' }));
@@ -415,7 +437,7 @@ export function useConversationSession(options: SessionOptions) {
       );
       remember(failed);
     }
-  }, [remember]);
+  }, [bumpWindow, remember]);
 
   const sendDraft = useCallback(() => {
     const current = optionsRef.current;
@@ -442,16 +464,15 @@ export function useConversationSession(options: SessionOptions) {
     const existing = inflightOlder.current.get(beforeSeq);
     if (existing) return existing;
     optionsRef.current.onBeforeLoadOlder?.();
-    const token = ++historyToken.current;
+    const token = windowGen.current;
     olderInFlight.current += 1;
     setLoadingOlder(true);
     const promise = getConversationMessages(conversationId, queryOf(optionsRef.current, { beforeSeq }))
       .then((page) => {
+        if (token !== windowGen.current) return page;
         remember(upsertAll(page.messages, messagesRef.current));
-        if (token === historyToken.current) {
-          hasMoreBeforeRef.current = page.hasMoreBefore;
-          setHasMoreBefore(page.hasMoreBefore);
-        }
+        hasMoreBeforeRef.current = page.hasMoreBefore;
+        setHasMoreBefore(page.hasMoreBefore);
         return page;
       })
       .finally(() => {
@@ -474,16 +495,20 @@ export function useConversationSession(options: SessionOptions) {
 
   const loadNewer = useCallback(() => {
     const current = optionsRef.current;
-    const afterSeq = maxSeq(messagesRef.current);
+    const afterSeq = windowEndSeq.current || maxSeq(messagesRef.current);
     if (!current.conversationId || afterSeq <= 0) return;
     const existing = inflightNewer.current.get(afterSeq);
     if (existing) return;
+    const token = windowGen.current;
+    const conversationId = current.conversationId;
     setLoadingNewer(true);
-    const promise = getConversationMessages(current.conversationId, queryOf(current, { afterSeq }))
+    const promise = getConversationMessages(conversationId, queryOf(current, { afterSeq }))
       .then((page) => {
+        if (token !== windowGen.current || optionsRef.current.conversationId !== conversationId) return;
         remember(upsertAll(messagesRef.current, page.messages));
         hasMoreAfterRef.current = page.hasMoreAfter;
         setHasMoreAfter(page.hasMoreAfter);
+        windowEndSeq.current = Math.max(windowEndSeq.current, maxSeq(page.messages), afterSeq);
       })
       .finally(() => {
         if (inflightNewer.current.get(afterSeq) === promise) inflightNewer.current.delete(afterSeq);
@@ -492,6 +517,12 @@ export function useConversationSession(options: SessionOptions) {
     inflightNewer.current.set(afterSeq, promise);
     void promise.catch(() => {});
   }, [remember]);
+
+  const cancelLocate = useCallback(() => {
+    locateGen.current += 1;
+    aroundAbort.current?.abort();
+    aroundAbort.current = null;
+  }, []);
 
   const showAround = useCallback(async (seq: number): Promise<string | null> => {
     const loaded = messagesRef.current.find((message) => message.seq === seq);
@@ -503,6 +534,7 @@ export function useConversationSession(options: SessionOptions) {
     const conversationId = optionsRef.current.conversationId;
     if (!conversationId) return null;
     const gen = ++locateGen.current;
+    const windowAt = bumpWindow();
     aroundAbort.current?.abort();
     const controller = new AbortController();
     aroundAbort.current = controller;
@@ -511,19 +543,20 @@ export function useConversationSession(options: SessionOptions) {
         conversationId,
         queryOf(optionsRef.current, { aroundSeq: seq, signal: controller.signal }),
       );
-      if (locateGen.current !== gen) return null;
+      if (locateGen.current !== gen || windowGen.current !== windowAt) return null;
       const pending = messagesRef.current.filter((message) => message.id.startsWith('local:'));
       remember(upsertAll(page.messages, pending));
       hasMoreBeforeRef.current = page.hasMoreBefore;
       setHasMoreBefore(page.hasMoreBefore);
       hasMoreAfterRef.current = page.hasMoreAfter;
       setHasMoreAfter(page.hasMoreAfter);
+      windowEndSeq.current = maxSeq(page.messages);
       return page.messages.find((message) => message.seq === seq)?.id ?? null;
     } catch (error) {
       if (isCanceled(error) || locateGen.current !== gen) return null;
       throw error;
     }
-  }, [remember]);
+  }, [bumpWindow, remember]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;
@@ -578,10 +611,16 @@ export function useConversationSession(options: SessionOptions) {
     loadOlder,
     loadNewer,
     showAround,
+    cancelLocate,
     locateBooking,
     typingName,
     presence,
-    reload: () => setReloadToken((value) => value + 1),
+    reload: () => {
+      locateGen.current += 1;
+      aroundAbort.current?.abort();
+      bumpWindow();
+      setReloadToken((value) => value + 1);
+    },
   };
 }
 

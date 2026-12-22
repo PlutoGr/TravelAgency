@@ -26,6 +26,7 @@ type Options = {
   filter: Filter;
   seed: string | null;
   showAround: (seq: number) => Promise<string | null>;
+  cancelLocate: () => void;
   reload: () => void;
 };
 
@@ -35,7 +36,15 @@ function counterText(index: number, seqs: number[], total: number): string {
   return `${offset + index + 1} из ${total}`;
 }
 
-export function useDialogSearch({ conversationId, exists, filter, seed, showAround, reload }: Options): DialogSearch {
+export function useDialogSearch({
+  conversationId,
+  exists,
+  filter,
+  seed,
+  showAround,
+  cancelLocate,
+  reload,
+}: Options): DialogSearch {
   const [open, setOpen] = useState(false);
   const [query, setQueryState] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -48,12 +57,14 @@ export function useDialogSearch({ conversationId, exists, filter, seed, showArou
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [seenSeed, setSeenSeed] = useState('');
   const showAroundRef = useRef(showAround);
+  const cancelLocateRef = useRef(cancelLocate);
   const reloadRef = useRef(reload);
 
   useEffect(() => {
     showAroundRef.current = showAround;
+    cancelLocateRef.current = cancelLocate;
     reloadRef.current = reload;
-  }, [reload, showAround]);
+  }, [cancelLocate, reload, showAround]);
 
   const seedKey = seed && conversationId ? `${conversationId}:${seed}` : '';
   if (seed && seedKey && seedKey !== seenSeed) {
@@ -67,6 +78,7 @@ export function useDialogSearch({ conversationId, exists, filter, seed, showArou
     setCurrentId(null);
     setLoading(seed.trim() !== '');
     setError(false);
+    setAttempt((value) => value + 1);
   }
 
   useEffect(() => {
@@ -123,8 +135,9 @@ export function useDialogSearch({ conversationId, exists, filter, seed, showArou
       });
     return () => {
       stale = true;
+      cancelLocateRef.current();
     };
-  }, [currentSeq]);
+  }, [attempt, currentSeq]);
 
   function openSearch() {
     setOpen(true);
@@ -140,6 +153,7 @@ export function useDialogSearch({ conversationId, exists, filter, seed, showArou
     setCurrentId(null);
     setError(false);
     setLoading(false);
+    cancelLocateRef.current();
     reloadRef.current();
   }
 
@@ -149,6 +163,7 @@ export function useDialogSearch({ conversationId, exists, filter, seed, showArou
     setIndex(0);
     setSeqs([]);
     setCurrentId(null);
+    cancelLocateRef.current();
     if (next.trim() === '') {
       setSeqs([]);
       setTotal(0);

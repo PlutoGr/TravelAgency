@@ -174,6 +174,7 @@ export default function ConversationPane({
     },
     seed: seedSearch,
     showAround: session.showAround,
+    cancelLocate: session.cancelLocate,
     reload: session.reload,
   });
   const [highlight, setHighlight] = useState<FeedHighlight | null>(null);
