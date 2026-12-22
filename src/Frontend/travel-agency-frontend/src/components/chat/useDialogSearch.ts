@@ -128,7 +128,9 @@ export function useDialogSearch({
     void showAroundRef
       .current(currentSeq)
       .then((id) => {
-        if (!stale) setCurrentId(id);
+        if (stale) return;
+        setCurrentId(id);
+        setError(false);
       })
       .catch(() => {
         if (!stale) setError(true);

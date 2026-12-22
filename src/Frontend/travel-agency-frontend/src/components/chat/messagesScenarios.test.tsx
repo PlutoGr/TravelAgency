@@ -3296,4 +3296,92 @@ describe('файлы в переписке', () => {
     await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт'));
     expect(aroundCalls).toBe(2);
   });
+
+  it('успешный переход к следующему совпадению снимает ошибку поиска', async () => {
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.aroundSeq === 1) throw new Error('сеть');
+      if (query?.aroundSeq === 4) {
+        return {
+          messages: [threadMessage({ id: 'm-mid', seq: 4, text: 'средний паспорт' })],
+          hasMoreBefore: true,
+          hasMoreAfter: true,
+        };
+      }
+      return {
+        messages: [threadMessage({ id: 'm-new', seq: 8, text: 'новый паспорт' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      };
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1, 4], total: 2 });
+    renderPane();
+    expect(await screen.findByText('новый паспорт')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Поиск в диалоге' }), { target: { value: 'паспорт' } });
+    expect(await screen.findByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее совпадение' }));
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('средний паспорт'));
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+    expect(await screen.findByText('2 из 2')).toBeInTheDocument();
+  });
+
+  it('поиск в диалоге не отменяет переход к заявке', async () => {
+    const bookingId = 'booking-race';
+    const settled = vi.fn();
+    let releaseOlder: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void =
+      () => {};
+    let releaseAround: (page: { messages: ThreadMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean }) => void =
+      () => {};
+    vi.mocked(getConversationMessages).mockImplementation((_id, query) => {
+      if (query?.beforeSeq != null) {
+        return new Promise((resolve) => {
+          releaseOlder = resolve;
+        });
+      }
+      if (query?.aroundSeq === 1) {
+        return new Promise((resolve) => {
+          releaseAround = resolve;
+        });
+      }
+      return Promise.resolve({
+        messages: [threadMessage({ id: 'tail', seq: 20, text: 'Хвост ленты' })],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      });
+    });
+    vi.mocked(searchConversation).mockResolvedValue({ seqs: [1], total: 1 });
+    renderPane({
+      details: details({
+        bookings: [{ id: bookingId, status: 'InProgress', assignedManagerId: null, createdAt: '2026-03-01T12:00:00Z' }],
+      }),
+      jumpBookingId: bookingId,
+      onJumpSettled: settled,
+    });
+    expect(await screen.findByText('Хвост ленты')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ beforeSeq: 20 })),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Поиск в диалоге' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Поиск в диалоге' }), { target: { value: 'паспорт' } });
+    await waitFor(() =>
+      expect(getConversationMessages).toHaveBeenCalledWith('conv-1', expect.objectContaining({ aroundSeq: 1 })),
+    );
+    await act(async () => {
+      releaseOlder({
+        messages: [createdCard(bookingId, 5)],
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      });
+    });
+    await waitFor(() => expect(settled).toHaveBeenCalled());
+    await act(async () => {
+      releaseAround({
+        messages: [threadMessage({ id: 'm-old', seq: 1, text: 'старый паспорт' })],
+        hasMoreBefore: false,
+        hasMoreAfter: true,
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId('chat-message-list').textContent).toContain('старый паспорт'));
+    expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
+  });
 });

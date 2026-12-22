@@ -108,6 +108,7 @@ export function useConversationSession(options: SessionOptions) {
   const olderInFlight = useRef(0);
   const windowGen = useRef(0);
   const locateGen = useRef(0);
+  const aroundGen = useRef(0);
   const aroundAbort = useRef<AbortController | null>(null);
   const windowEndSeq = useRef(0);
 
@@ -250,7 +251,7 @@ export function useConversationSession(options: SessionOptions) {
     }
     const controller = new AbortController();
     let cancelled = false;
-    const locateAtStart = locateGen.current;
+    const aroundAtStart = aroundGen.current;
     const gen = bumpWindow();
     setReady(false);
     setLoading(messagesRef.current.length === 0);
@@ -258,7 +259,7 @@ export function useConversationSession(options: SessionOptions) {
     void getConversationMessages(id, queryOf(options, { signal: controller.signal }))
       .then((page) => {
         if (cancelled) return;
-        if (windowGen.current !== gen || locateGen.current !== locateAtStart) {
+        if (windowGen.current !== gen || aroundGen.current !== aroundAtStart) {
           setReady(true);
           return;
         }
@@ -328,6 +329,7 @@ export function useConversationSession(options: SessionOptions) {
     timers.current.forEach((timer) => window.clearTimeout(timer));
     if (typingTimer.current != null) window.clearTimeout(typingTimer.current);
     locateGen.current += 1;
+    aroundGen.current += 1;
     aroundAbort.current?.abort();
     if (joinedId.current) void leaveConversation(joinedId.current);
   }, []);
@@ -418,7 +420,7 @@ export function useConversationSession(options: SessionOptions) {
       const detached = hasMoreAfterRef.current && saved.seq > windowEndSeq.current;
       if (detached) {
         remember(messagesRef.current.filter((item) => item.clientMessageId !== clientMessageId));
-        locateGen.current += 1;
+        aroundGen.current += 1;
         aroundAbort.current?.abort();
         bumpWindow();
         setReloadToken((value) => value + 1);
@@ -519,7 +521,7 @@ export function useConversationSession(options: SessionOptions) {
   }, [remember]);
 
   const cancelLocate = useCallback(() => {
-    locateGen.current += 1;
+    aroundGen.current += 1;
     aroundAbort.current?.abort();
     aroundAbort.current = null;
   }, []);
@@ -528,13 +530,12 @@ export function useConversationSession(options: SessionOptions) {
     const loaded = messagesRef.current.find((message) => message.seq === seq);
     if (loaded) {
       aroundAbort.current?.abort();
-      locateGen.current += 1;
+      aroundGen.current += 1;
       return loaded.id;
     }
     const conversationId = optionsRef.current.conversationId;
     if (!conversationId) return null;
-    const gen = ++locateGen.current;
-    const windowAt = bumpWindow();
+    const gen = ++aroundGen.current;
     aroundAbort.current?.abort();
     const controller = new AbortController();
     aroundAbort.current = controller;
@@ -543,7 +544,8 @@ export function useConversationSession(options: SessionOptions) {
         conversationId,
         queryOf(optionsRef.current, { aroundSeq: seq, signal: controller.signal }),
       );
-      if (locateGen.current !== gen || windowGen.current !== windowAt) return null;
+      if (aroundGen.current !== gen) return null;
+      bumpWindow();
       const pending = messagesRef.current.filter((message) => message.id.startsWith('local:'));
       remember(upsertAll(page.messages, pending));
       hasMoreBeforeRef.current = page.hasMoreBefore;
@@ -553,7 +555,7 @@ export function useConversationSession(options: SessionOptions) {
       windowEndSeq.current = maxSeq(page.messages);
       return page.messages.find((message) => message.seq === seq)?.id ?? null;
     } catch (error) {
-      if (isCanceled(error) || locateGen.current !== gen) return null;
+      if (isCanceled(error) || aroundGen.current !== gen) return null;
       throw error;
     }
   }, [bumpWindow, remember]);
@@ -617,6 +619,7 @@ export function useConversationSession(options: SessionOptions) {
     presence,
     reload: () => {
       locateGen.current += 1;
+      aroundGen.current += 1;
       aroundAbort.current?.abort();
       bumpWindow();
       setReloadToken((value) => value + 1);
