@@ -300,7 +300,11 @@ export default function ConversationPane({
     const requestId = ++request.current;
     let cancelled = false;
     void locateBooking(bookingId).then((result) => {
-      if (cancelled || request.current !== requestId || result === undefined) return;
+      if (cancelled || request.current !== requestId) return;
+      if (result === undefined) {
+        setQueuedJump((current) => (current === bookingId ? null : current));
+        return;
+      }
       if (result) {
         setNotice(null);
         setHighlight((current) => ({ id: result, token: (current?.token ?? 0) + 1 }));

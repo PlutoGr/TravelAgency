@@ -112,7 +112,7 @@ export default function MessageFeed({
   const pinned = useRef(true);
   const seenIds = useRef<string[]>([]);
   const olderHeight = useRef<number | null>(null);
-  const revealedToken = useRef<number | null>(null);
+  const revealedToken = useRef<string | null>(null);
   const searchToken = useRef(0);
   const lastSearchId = useRef<string | null>(null);
   let lastDay = '';
@@ -151,18 +151,20 @@ export default function MessageFeed({
     if (!element) return;
     const reveal = () => {
       const find = (id: string) => element.querySelector<HTMLElement>(`[data-message-id="${cssEscape(id)}"]`);
+      let kind = highlight ? 'booking' : 'search';
       let target = highlight ?? (searchCurrentId ? { id: searchCurrentId, token: searchToken.current } : null);
       let node = target ? find(target.id) : null;
       if (highlight && !node && searchCurrentId) {
+        kind = 'search';
         target = { id: searchCurrentId, token: searchToken.current };
         node = find(searchCurrentId);
       }
-      if (!target || revealedToken.current === target.token) return;
+      if (!target || revealedToken.current === kind + ':' + target.token) return;
       if (!node) return;
       if (typeof node.scrollIntoView === 'function') {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });
       }
-      revealedToken.current = target.token;
+      revealedToken.current = kind + ':' + target.token;
       pinned.current = nearBottom(element);
     };
     const nextIds = messages.map((message) => message.id);

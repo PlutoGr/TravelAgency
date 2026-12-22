@@ -110,6 +110,7 @@ export function useConversationSession(options: SessionOptions) {
   const locateGen = useRef(0);
   const aroundGen = useRef(0);
   const aroundAbort = useRef<AbortController | null>(null);
+  const aroundPending = useRef(false);
   const windowEndSeq = useRef(0);
 
   const bumpWindow = useCallback(() => {
@@ -302,7 +303,7 @@ export function useConversationSession(options: SessionOptions) {
       })
       .catch((error: unknown) => {
         if (cancelled || isCanceled(error)) return;
-        if (windowGen.current !== gen) {
+        if (windowGen.current !== gen || aroundPending.current) {
           setReady(true);
           return;
         }
@@ -334,6 +335,7 @@ export function useConversationSession(options: SessionOptions) {
     locateGen.current += 1;
     aroundGen.current += 1;
     aroundAbort.current?.abort();
+    aroundPending.current = false;
     if (joinedId.current) void leaveConversation(joinedId.current);
   }, []);
 
@@ -425,6 +427,7 @@ export function useConversationSession(options: SessionOptions) {
         remember(messagesRef.current.filter((item) => item.clientMessageId !== clientMessageId));
         aroundGen.current += 1;
         aroundAbort.current?.abort();
+        aroundPending.current = false;
         bumpWindow();
         setReloadToken((value) => value + 1);
       } else if (timedOut && saved.seq > 0) {
@@ -526,6 +529,7 @@ export function useConversationSession(options: SessionOptions) {
   const cancelLocate = useCallback(() => {
     aroundGen.current += 1;
     aroundAbort.current?.abort();
+    aroundPending.current = false;
     aroundAbort.current = null;
   }, []);
 
@@ -533,6 +537,7 @@ export function useConversationSession(options: SessionOptions) {
     const loaded = messagesRef.current.find((message) => message.seq === seq);
     if (loaded) {
       aroundAbort.current?.abort();
+      aroundPending.current = false;
       aroundGen.current += 1;
       return loaded.id;
     }
@@ -540,8 +545,10 @@ export function useConversationSession(options: SessionOptions) {
     if (!conversationId) return null;
     const gen = ++aroundGen.current;
     aroundAbort.current?.abort();
+    aroundPending.current = false;
     const controller = new AbortController();
     aroundAbort.current = controller;
+    aroundPending.current = true;
     try {
       const page = await getConversationMessages(
         conversationId,
@@ -557,10 +564,16 @@ export function useConversationSession(options: SessionOptions) {
       hasMoreAfterRef.current = page.hasMoreAfter;
       setHasMoreAfter(page.hasMoreAfter);
       windowEndSeq.current = maxSeq(page.messages);
+      setError(null);
       return page.messages.find((message) => message.seq === seq)?.id ?? null;
     } catch (error) {
       if (isCanceled(error) || aroundGen.current !== gen) return null;
       throw error;
+    } finally {
+      if (aroundAbort.current === controller) {
+        aroundPending.current = false;
+        aroundAbort.current = null;
+      }
     }
   }, [bumpWindow, remember]);
 
@@ -634,6 +647,7 @@ export function useConversationSession(options: SessionOptions) {
       locateGen.current += 1;
       aroundGen.current += 1;
       aroundAbort.current?.abort();
+      aroundPending.current = false;
       bumpWindow();
       setReloadToken((value) => value + 1);
     },

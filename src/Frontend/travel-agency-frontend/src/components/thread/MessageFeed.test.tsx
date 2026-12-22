@@ -337,4 +337,30 @@ describe('лента сообщений', () => {
     );
     expect(scrollIntoView).toHaveBeenCalled();
   });
+  it('возврат к сообщению заявки прокручивает, даже если номер подсветки совпал с номером поиска', () => {
+    installScroll();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const scrolledTo = (id: string) =>
+      scrollIntoView.mock.instances.some(
+        (node) => node instanceof Element && node.getAttribute('data-message-id') === id,
+      );
+    const view = render(
+      feed([message('совпадение')], {
+        highlight: { id: 'карточка', token: 1 },
+        searchQuery: 'совпадение',
+        searchCurrentId: 'совпадение',
+      }),
+    );
+    expect(scrolledTo('совпадение')).toBe(true);
+    scrollIntoView.mockClear();
+    view.rerender(
+      feed([message('карточка'), message('совпадение')], {
+        highlight: { id: 'карточка', token: 1 },
+        searchQuery: 'совпадение',
+        searchCurrentId: 'совпадение',
+      }),
+    );
+    expect(scrolledTo('карточка')).toBe(true);
+  });
 });
