@@ -13,18 +13,21 @@ import {
 } from '@/api/sessionSignal';
 import type { User } from '@/types';
 
-const { mockLogin, mockRegister, mockLogout, mockGetMe, mockUpload, mockDelete } = vi.hoisted(() => ({
-  mockLogin: vi.fn(),
-  mockRegister: vi.fn(),
-  mockLogout: vi.fn(),
-  mockGetMe: vi.fn(),
-  mockUpload: vi.fn(),
-  mockDelete: vi.fn(),
-}));
+const { mockLoginRequest, mockRegisterRequest, mockLogout, mockGetMe, mockUpload, mockDelete } =
+  vi.hoisted(() => ({
+    mockLoginRequest: vi.fn(),
+    mockRegisterRequest: vi.fn(),
+    mockLogout: vi.fn(),
+    mockGetMe: vi.fn(),
+    mockUpload: vi.fn(),
+    mockDelete: vi.fn(),
+  }));
 
 vi.mock('@/api/auth', () => ({
-  login: (...args: unknown[]) => mockLogin(...args),
-  register: (...args: unknown[]) => mockRegister(...args),
+  loginRequest: (...args: unknown[]) => mockLoginRequest(...args),
+  registerRequest: (...args: unknown[]) => mockRegisterRequest(...args),
+  login: vi.fn(),
+  register: vi.fn(),
   logout: (...args: unknown[]) => mockLogout(...args),
   getMe: (...args: unknown[]) => mockGetMe(...args),
   updateProfile: vi.fn(),
@@ -73,28 +76,30 @@ describe('authStore', () => {
 
   describe('login', () => {
     it('calls authApi.login, sets user and isAuthenticated on success', async () => {
-      mockLogin.mockResolvedValue({ user: sampleUser });
+      mockLoginRequest.mockResolvedValue(undefined);
+      mockGetMe.mockResolvedValue(sampleUser);
 
       await useAuthStore.getState().login('a@b.com', 'secret');
 
-      expect(mockLogin).toHaveBeenCalledWith({ email: 'a@b.com', password: 'secret' });
+      expect(mockLoginRequest).toHaveBeenCalledWith({ email: 'a@b.com', password: 'secret' });
       expect(useAuthStore.getState().user).toEqual(sampleUser);
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
     });
 
     it('sets isLoading during request, clears on completion', async () => {
       let resolveLogin: (value: unknown) => void;
-      mockLogin.mockImplementation(
+      mockLoginRequest.mockImplementation(
         () =>
           new Promise((resolve) => {
             resolveLogin = resolve;
           }),
       );
+      mockGetMe.mockResolvedValue(sampleUser);
 
       const loginPromise = useAuthStore.getState().login('a@b.com', 'pass');
       expect(useAuthStore.getState().isLoading).toBe(true);
 
-      resolveLogin!({ user: sampleUser });
+      resolveLogin!(undefined);
       await loginPromise;
 
       expect(useAuthStore.getState().isLoading).toBe(false);
@@ -114,7 +119,8 @@ describe('authStore', () => {
             releaseDelete = resolve;
           }),
       );
-      mockLogin.mockResolvedValue({ user: sampleUser });
+      mockLoginRequest.mockResolvedValue(undefined);
+      mockGetMe.mockResolvedValue(sampleUser);
       writeComposerText('conv-1', 'чужой');
       enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
         clientId: null,
@@ -132,7 +138,7 @@ describe('authStore', () => {
     });
 
     it('clears isLoading when login fails', async () => {
-      mockLogin.mockRejectedValue(new Error('Invalid'));
+      mockLoginRequest.mockRejectedValue(new Error('Invalid'));
 
       await expect(
         useAuthStore.getState().login('bad@b.com', 'wrong'),
@@ -143,7 +149,8 @@ describe('authStore', () => {
 
   describe('register', () => {
     it('calls authApi.register, sets user and isAuthenticated on success', async () => {
-      mockRegister.mockResolvedValue({ user: sampleUser });
+      mockRegisterRequest.mockResolvedValue(undefined);
+      mockGetMe.mockResolvedValue(sampleUser);
 
       await useAuthStore.getState().register({
         email: 'new@b.com',
@@ -152,7 +159,7 @@ describe('authStore', () => {
         lastName: 'Smith',
       });
 
-      expect(mockRegister).toHaveBeenCalledWith({
+      expect(mockRegisterRequest).toHaveBeenCalledWith({
         email: 'new@b.com',
         password: 'pass',
         firstName: 'Jane',
@@ -324,13 +331,17 @@ describe('authStore', () => {
 
     it('does not apply a checkAuth result that arrives after login', async () => {
       let resolveMe: (user: User) => void = () => {};
-      mockGetMe.mockImplementation(
-        () =>
-          new Promise<User>((resolve) => {
+      let meCalls = 0;
+      mockGetMe.mockImplementation(() => {
+        meCalls += 1;
+        if (meCalls === 1) {
+          return new Promise<User>((resolve) => {
             resolveMe = resolve;
-          }),
-      );
-      mockLogin.mockResolvedValue({ user: sampleUser });
+          });
+        }
+        return Promise.resolve(sampleUser);
+      });
+      mockLoginRequest.mockResolvedValue(undefined);
 
       useAuthStore.getState().checkAuth();
       await useAuthStore.getState().login('a@b.com', 'secret');

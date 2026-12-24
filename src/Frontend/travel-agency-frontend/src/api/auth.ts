@@ -34,10 +34,18 @@ export function mapUserProfileDtoToUser(dto: UserProfileDto): User {
   };
 }
 
+export async function loginRequest(data: LoginRequest): Promise<void> {
+  await apiClient.post('/auth/login', data);
+}
+
+export async function registerRequest(data: RegisterRequest): Promise<void> {
+  await apiClient.post('/auth/register', data);
+}
+
 export async function login(
   data: LoginRequest,
 ): Promise<{ user: User }> {
-  await apiClient.post('/auth/login', data);
+  await loginRequest(data);
   const user = await getMe();
   return { user };
 }
@@ -45,7 +53,7 @@ export async function login(
 export async function register(
   data: RegisterRequest,
 ): Promise<{ user: User }> {
-  await apiClient.post('/auth/register', data);
+  await registerRequest(data);
   const user = await getMe();
   return { user };
 }

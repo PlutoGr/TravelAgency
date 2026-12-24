@@ -3,12 +3,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from '@/types';
-import { login, register } from '@/api/auth';
+import { getMe, loginRequest, registerRequest } from '@/api/auth';
 import AuthModal from './AuthModal';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
 
 vi.mock('@/api/auth', () => ({
+  loginRequest: vi.fn(),
+  registerRequest: vi.fn(),
   login: vi.fn(),
   register: vi.fn(),
   logout: vi.fn(),
@@ -50,10 +52,12 @@ function renderModal() {
 
 describe('AuthModal intent', () => {
   beforeEach(() => {
-    vi.mocked(login).mockReset();
-    vi.mocked(login).mockResolvedValue({ user: clientUser });
-    vi.mocked(register).mockReset();
-    vi.mocked(register).mockResolvedValue({ user: clientUser });
+    vi.mocked(loginRequest).mockReset();
+    vi.mocked(loginRequest).mockResolvedValue(undefined);
+    vi.mocked(registerRequest).mockReset();
+    vi.mocked(registerRequest).mockResolvedValue(undefined);
+    vi.mocked(getMe).mockReset();
+    vi.mocked(getMe).mockResolvedValue(clientUser);
     useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
     useUIStore.setState({
       isAuthModalOpen: false,
@@ -105,7 +109,7 @@ describe('AuthModal intent', () => {
     await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }));
 
     await waitFor(() => {
-      expect(register).toHaveBeenCalledOnce();
+      expect(registerRequest).toHaveBeenCalledOnce();
     });
     expect(screen.getByTestId('location')).toHaveTextContent('/tours/tour-1');
     expect(useUIStore.getState().isAuthModalOpen).toBe(false);

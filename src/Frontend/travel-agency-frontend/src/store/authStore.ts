@@ -17,13 +17,79 @@ type AuthState = {
   markSessionExpired: () => void;
 };
 
-// Latest login, register, or logout. checkAuth remembers the value at
-// start and writes its result only while the value is unchanged, so a
-// page-load auth/me that answers after login cannot clear the session.
+class ProfileUnreadError extends Error {
+  constructor() {
+    super('Не удалось прочитать профиль новой сессии.');
+    this.name = 'ProfileUnreadError';
+  }
+}
+
+// Latest login, register, or logout. A stale answer writes nothing: neither
+// the user, nor drafts, nor isLoading of a newer action.
 let authGeneration = 0;
 
-function bumpAuthGeneration(): void {
+function bumpAuthGeneration(): number {
   authGeneration += 1;
+  return authGeneration;
+}
+
+function isCurrent(generation: number): boolean {
+  return generation === authGeneration;
+}
+
+async function readProfile(generation: number): Promise<User | null> {
+  try {
+    return await authApi.getMe();
+  } catch {
+    if (!isCurrent(generation)) return null;
+    try {
+      return await authApi.getMe();
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function establishSession(
+  generation: number,
+  post: () => Promise<void>,
+  set: (partial: Partial<AuthState>) => void,
+): Promise<void> {
+  await post();
+  if (!isCurrent(generation)) return;
+
+  // Cookie already belongs to this attempt: the previous account is no
+  // longer the owner, and a guest is not shown as that owner either.
+  set({ user: null, isAuthenticated: false, isLoading: true });
+  void discardComposerDrafts();
+
+  const user = await readProfile(generation);
+  if (!isCurrent(generation)) return;
+  if (!user) {
+    set({ user: null, isAuthenticated: false, isLoading: true });
+    throw new ProfileUnreadError();
+  }
+
+  markSessionPresent();
+  set({ user, isAuthenticated: true, isLoading: false });
+}
+
+async function enterSession(
+  generation: number,
+  post: () => Promise<void>,
+  set: (partial: Partial<AuthState>) => void,
+): Promise<void> {
+  try {
+    await establishSession(generation, post, set);
+  } catch (error) {
+    if (!isCurrent(generation)) return;
+    if (error instanceof ProfileUnreadError) {
+      set({ user: null, isAuthenticated: false, isLoading: true });
+    } else {
+      set({ isLoading: false });
+    }
+    throw error;
+  }
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -35,41 +101,39 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     set({ isLoading: true });
-    try {
-      const { user } = await authApi.login({ email, password });
-      void discardComposerDrafts();
-      set({ user, isAuthenticated: true });
-    } finally {
-      set({ isLoading: false });
-    }
+    await enterSession(
+      generation,
+      () => authApi.loginRequest({ email, password }),
+      set,
+    );
   },
 
   register: async (data) => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     set({ isLoading: true });
-    try {
-      const { user } = await authApi.register(data);
-      void discardComposerDrafts();
-      set({ user, isAuthenticated: true });
-    } finally {
-      set({ isLoading: false });
-    }
+    await enterSession(generation, () => authApi.registerRequest(data), set);
   },
 
   logout: async () => {
-    bumpAuthGeneration();
+    const generation = bumpAuthGeneration();
     void discardComposerDrafts();
     try {
       await authApi.logout();
     } finally {
-      // The in-flight checkAuth will not clear isLoading: its generation
-      // is already stale. Logout leaves the store as a settled guest.
-      clearSessionSignal();
-      void discardComposerDrafts();
-      await disconnectChat();
-      set({ user: null, isAuthenticated: false, isLoading: false });
+      if (!isCurrent(generation)) {
+        // A newer login already owns the cookie. The logout response may
+        // have cleared the local session flag; restore it for that session.
+        if (useAuthStore.getState().isAuthenticated) markSessionPresent();
+      } else {
+        // The in-flight checkAuth will not clear isLoading: its generation
+        // is already stale. Logout leaves the store as a settled guest.
+        clearSessionSignal();
+        void discardComposerDrafts();
+        await disconnectChat();
+        set({ user: null, isAuthenticated: false, isLoading: false });
+      }
     }
   },
 

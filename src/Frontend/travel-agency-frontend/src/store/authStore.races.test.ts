@@ -1,0 +1,362 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  enqueueComposerFiles,
+  readComposerDraft,
+  resetComposerDraftsForTests,
+  writeComposerText,
+} from '@/store/composerDraft';
+import { useAuthStore } from './authStore';
+import { clearSessionSignal, hasSessionSignal } from '@/api/sessionSignal';
+import type { RegisterRequest, User } from '@/types';
+
+const {
+  mockLoginRequest,
+  mockRegisterRequest,
+  mockLogout,
+  mockGetMe,
+  mockUpload,
+  mockDelete,
+} = vi.hoisted(() => ({
+  mockLoginRequest: vi.fn(),
+  mockRegisterRequest: vi.fn(),
+  mockLogout: vi.fn(),
+  mockGetMe: vi.fn(),
+  mockUpload: vi.fn(),
+  mockDelete: vi.fn(),
+}));
+
+vi.mock('@/api/auth', () => ({
+  loginRequest: (...args: unknown[]) => mockLoginRequest(...args),
+  registerRequest: (...args: unknown[]) => mockRegisterRequest(...args),
+  login: vi.fn(),
+  register: vi.fn(),
+  logout: (...args: unknown[]) => mockLogout(...args),
+  getMe: (...args: unknown[]) => mockGetMe(...args),
+  updateProfile: vi.fn(),
+}));
+
+vi.mock('@/api/chatAttachment', () => ({
+  uploadChatAttachment: (...args: unknown[]) => mockUpload(...args),
+  deleteChatAttachment: (...args: unknown[]) => mockDelete(...args),
+  ChatUploadError: class ChatUploadError extends Error {
+    retry = true;
+    canceled = false;
+  },
+}));
+
+const userA: User = {
+  id: 'ua',
+  email: 'a@example.com',
+  firstName: 'Анна',
+  lastName: 'Первая',
+  phone: '',
+  role: 'client',
+  createdAt: '2025-01-01T00:00:00Z',
+};
+
+const userB: User = {
+  id: 'ub',
+  email: 'b@example.com',
+  firstName: 'Борис',
+  lastName: 'Второй',
+  phone: '',
+  role: 'client',
+  createdAt: '2025-01-02T00:00:00Z',
+};
+
+const registerA: RegisterRequest = {
+  email: 'a@example.com',
+  password: 'Secret1a',
+  firstName: 'Анна',
+  lastName: 'Первая',
+};
+
+const registerB: RegisterRequest = {
+  email: 'b@example.com',
+  password: 'Secret1b',
+  firstName: 'Борис',
+  lastName: 'Второй',
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function resetStore() {
+  useAuthStore.setState({
+    user: null,
+    isAuthenticated: false,
+    isLoading: false,
+  });
+}
+
+async function flushMicrotasks() {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe('гонки хранилища сессии', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearSessionSignal();
+    resetComposerDraftsForTests();
+    resetStore();
+    mockDelete.mockResolvedValue(undefined);
+    mockLogout.mockResolvedValue(undefined);
+    mockGetMe.mockImplementation(async () => userB);
+  });
+
+  afterEach(() => {
+    clearSessionSignal();
+    resetComposerDraftsForTests();
+    resetStore();
+  });
+
+  describe.each([
+    {
+      kind: 'login' as const,
+      startA: () => useAuthStore.getState().login('a@example.com', 'Secret1a'),
+      startB: () => useAuthStore.getState().login('b@example.com', 'Secret1b'),
+      mockPost: () => mockLoginRequest,
+    },
+    {
+      kind: 'register' as const,
+      startA: () => useAuthStore.getState().register(registerA),
+      startB: () => useAuthStore.getState().register(registerB),
+      mockPost: () => mockRegisterRequest,
+    },
+  ])('ТК-1 $kind', ({ startA, startB, mockPost }) => {
+    it('не публикует A, пока B ещё идёт, и открывает сессию B', async () => {
+      const pendingA = deferred<void>();
+      const pendingB = deferred<void>();
+      mockPost()
+        .mockImplementationOnce(() => pendingA.promise)
+        .mockImplementationOnce(() => pendingB.promise);
+      mockGetMe.mockImplementation(async () => userB);
+
+      const first = startA();
+      const second = startB();
+
+      pendingA.resolve();
+      await flushMicrotasks();
+
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+
+      mockGetMe.mockResolvedValue(userB);
+      pendingB.resolve();
+      await Promise.all([first, second]);
+
+      expect(useAuthStore.getState().user).toEqual(userB);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+
+      writeComposerText('conv-1', 'черновик B');
+      expect(readComposerDraft('conv-1').text).toBe('черновик B');
+    });
+  });
+
+  describe.each([
+    {
+      kind: 'login' as const,
+      startA: () => useAuthStore.getState().login('a@example.com', 'Secret1a'),
+      startB: () => useAuthStore.getState().login('b@example.com', 'Secret1b'),
+      mockPost: () => mockLoginRequest,
+    },
+    {
+      kind: 'register' as const,
+      startA: () => useAuthStore.getState().register(registerA),
+      startB: () => useAuthStore.getState().register(registerB),
+      mockPost: () => mockRegisterRequest,
+    },
+  ])('ТК-2 $kind', ({ startA, startB, mockPost }) => {
+    it('поздний успех A не стирает черновик и вложение сессии B', async () => {
+      const pendingA = deferred<void>();
+      mockPost()
+        .mockImplementationOnce(() => pendingA.promise)
+        .mockResolvedValueOnce(undefined);
+      mockGetMe.mockResolvedValue(userB);
+      mockUpload.mockResolvedValue({
+        id: 'media-b',
+        fileName: 'b.txt',
+        contentType: 'text/plain',
+        sizeBytes: 4,
+      });
+
+      const first = startA();
+      const second = startB();
+      await second;
+
+      expect(useAuthStore.getState().user).toEqual(userB);
+
+      writeComposerText('conv-1', 'черновик B');
+      enqueueComposerFiles('conv-1', [new File(['file'], 'b.txt', { type: 'text/plain' })], {
+        clientId: null,
+      });
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-b'));
+
+      pendingA.resolve();
+      await first;
+      await flushMicrotasks();
+
+      expect(useAuthStore.getState().user).toEqual(userB);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      expect(readComposerDraft('conv-1').text).toBe('черновик B');
+      expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-b');
+      expect(mockDelete).not.toHaveBeenCalledWith('media-b');
+    });
+  });
+
+  describe.each([
+    {
+      kind: 'login' as const,
+      start: () => useAuthStore.getState().login('a@example.com', 'Secret1a'),
+      mockPost: () => mockLoginRequest,
+    },
+    {
+      kind: 'register' as const,
+      start: () => useAuthStore.getState().register(registerA),
+      mockPost: () => mockRegisterRequest,
+    },
+  ])('ТК-6 $kind', ({ start, mockPost }) => {
+    it('поздний успех после выхода не возвращает сессию', async () => {
+      const pending = deferred<void>();
+      mockPost().mockImplementationOnce(() => pending.promise);
+      mockGetMe.mockResolvedValue(userA);
+      writeComposerText('conv-1', 'до выхода');
+
+      const entering = start();
+      await useAuthStore.getState().logout();
+
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+
+      pending.resolve();
+      await entering;
+      await flushMicrotasks();
+
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(hasSessionSignal()).toBe(false);
+      expect(readComposerDraft('conv-1').text).toBe('');
+    });
+  });
+
+  it('ТК-7: поздний вход A не подменяет B и не стирает черновик B', async () => {
+    const pendingA = deferred<void>();
+    mockLoginRequest.mockImplementationOnce(() => pendingA.promise);
+    mockLoginRequest.mockResolvedValueOnce(undefined);
+    mockGetMe.mockResolvedValue(userB);
+
+    const first = useAuthStore.getState().login('a@example.com', 'Secret1a');
+    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    writeComposerText('conv-1', 'черновик B');
+
+    pendingA.resolve();
+    await first;
+    await flushMicrotasks();
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    expect(readComposerDraft('conv-1').text).toBe('черновик B');
+  });
+
+  it('ТК-7: поздняя регистрация A не подменяет B и не стирает черновик B', async () => {
+    const pendingA = deferred<void>();
+    mockRegisterRequest.mockImplementationOnce(() => pendingA.promise);
+    mockLoginRequest.mockResolvedValueOnce(undefined);
+    mockGetMe.mockResolvedValue(userB);
+
+    const first = useAuthStore.getState().register(registerA);
+    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    writeComposerText('conv-1', 'черновик B');
+
+    pendingA.resolve();
+    await first;
+    await flushMicrotasks();
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    expect(readComposerDraft('conv-1').text).toBe('черновик B');
+  });
+
+  it('ТК-8: ответ выхода A не сбрасывает сессию B и не обрывает её загрузку', async () => {
+    useAuthStore.setState({ user: userA, isAuthenticated: true, isLoading: false });
+    const pendingLogout = deferred<void>();
+    mockLogout.mockImplementationOnce(() => pendingLogout.promise);
+    mockLoginRequest.mockResolvedValueOnce(undefined);
+    mockGetMe.mockResolvedValue(userB);
+
+    let signal: AbortSignal | undefined;
+    mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
+      signal = options?.signal;
+      return new Promise(() => undefined);
+    });
+
+    const leaving = useAuthStore.getState().logout();
+    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    writeComposerText('conv-1', 'черновик B');
+    enqueueComposerFiles('conv-1', [new File(['file'], 'b.txt', { type: 'text/plain' })], {
+      clientId: null,
+    });
+    expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
+
+    pendingLogout.resolve();
+    await leaving;
+    await flushMicrotasks();
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(readComposerDraft('conv-1').text).toBe('черновик B');
+    expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it('ТК-9: выход сразу обрывает загрузку и стирает черновик, не дожидаясь сервера', async () => {
+    useAuthStore.setState({ user: userA, isAuthenticated: true, isLoading: false });
+    mockUpload.mockResolvedValueOnce({
+      id: 'media-ready',
+      fileName: 'ready.txt',
+      contentType: 'text/plain',
+      sizeBytes: 4,
+    });
+    enqueueComposerFiles('conv-1', [new File(['file'], 'ready.txt', { type: 'text/plain' })], {
+      clientId: null,
+    });
+    await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.phase).toBe('ready'));
+
+    let signal: AbortSignal | undefined;
+    mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
+      signal = options?.signal;
+      return new Promise(() => undefined);
+    });
+    writeComposerText('conv-1', 'текст черновика');
+    enqueueComposerFiles('conv-1', [new File(['file'], 'live.txt', { type: 'text/plain' })], {
+      clientId: null,
+    });
+    expect(readComposerDraft('conv-1').files.some((file) => file.phase === 'uploading')).toBe(true);
+
+    const pendingLogout = deferred<void>();
+    mockLogout.mockImplementationOnce(() => pendingLogout.promise);
+
+    const leaving = useAuthStore.getState().logout();
+    await flushMicrotasks();
+
+    expect(signal?.aborted).toBe(true);
+    expect(readComposerDraft('conv-1').text).toBe('');
+    expect(readComposerDraft('conv-1').files).toEqual([]);
+
+    pendingLogout.resolve();
+    await leaving;
+  });
+});
