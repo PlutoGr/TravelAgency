@@ -9,11 +9,13 @@ type AuthState = {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  profileUnread: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (data: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   setUser: (user: User) => void;
   checkAuth: () => void;
+  retryProfile: () => void;
   markSessionExpired: () => void;
 };
 
@@ -21,6 +23,13 @@ class ProfileUnreadError extends Error {
   constructor() {
     super('Не удалось прочитать профиль новой сессии.');
     this.name = 'ProfileUnreadError';
+  }
+}
+
+class StaleSessionError extends Error {
+  constructor() {
+    super('Сессия уже сменилась.');
+    this.name = 'StaleSessionError';
   }
 }
 
@@ -35,6 +44,10 @@ function bumpAuthGeneration(): number {
 
 function isCurrent(generation: number): boolean {
   return generation === authGeneration;
+}
+
+function assertCurrent(generation: number): void {
+  if (!isCurrent(generation)) throw new StaleSessionError();
 }
 
 async function readProfile(generation: number): Promise<User | null> {
@@ -56,22 +69,22 @@ async function establishSession(
   set: (partial: Partial<AuthState>) => void,
 ): Promise<void> {
   await post();
-  if (!isCurrent(generation)) return;
+  assertCurrent(generation);
 
   // Cookie already belongs to this attempt: the previous account is no
   // longer the owner, and a guest is not shown as that owner either.
-  set({ user: null, isAuthenticated: false, isLoading: true });
+  set({ user: null, isAuthenticated: false, isLoading: true, profileUnread: true });
   void discardComposerDrafts();
 
   const user = await readProfile(generation);
-  if (!isCurrent(generation)) return;
+  assertCurrent(generation);
   if (!user) {
-    set({ user: null, isAuthenticated: false, isLoading: true });
+    set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
     throw new ProfileUnreadError();
   }
 
   markSessionPresent();
-  set({ user, isAuthenticated: true, isLoading: false });
+  set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
 }
 
 async function enterSession(
@@ -82,9 +95,11 @@ async function enterSession(
   try {
     await establishSession(generation, post, set);
   } catch (error) {
-    if (!isCurrent(generation)) return;
+    if (error instanceof StaleSessionError || !isCurrent(generation)) {
+      throw error instanceof StaleSessionError ? error : new StaleSessionError();
+    }
     if (error instanceof ProfileUnreadError) {
-      set({ user: null, isAuthenticated: false, isLoading: true });
+      set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
     } else {
       set({ isLoading: false });
     }
@@ -92,9 +107,40 @@ async function enterSession(
   }
 }
 
+function applyProfile(
+  generation: number,
+  set: (partial: Partial<AuthState>) => void,
+): void {
+  authApi
+    .getMe()
+    .then((user) => {
+      if (generation !== authGeneration) return;
+      markSessionPresent();
+      set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
+    })
+    .catch((error) => {
+      if (generation !== authGeneration) return;
+      const status = error?.response?.status;
+      if (useAuthStore.getState().profileUnread) {
+        if (status === 401 || status === 502) {
+          set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
+        } else {
+          set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+        }
+        return;
+      }
+      if (status === 401 || status === 502) {
+        set({ user: null, isAuthenticated: false, isLoading: false });
+      } else {
+        set({ isLoading: false });
+      }
+    });
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
+  profileUnread: false,
   // True until the first auth/me check finishes. A direct load or F5 of
   // /dashboard/* must not treat "user still null" as a guest: checkAuth()
   // runs in an effect, after the first render of ProtectedRoute.
@@ -132,7 +178,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         clearSessionSignal();
         void discardComposerDrafts();
         await disconnectChat();
-        set({ user: null, isAuthenticated: false, isLoading: false });
+        set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
       }
     }
   },
@@ -143,27 +189,18 @@ export const useAuthStore = create<AuthState>((set) => ({
     bumpAuthGeneration();
     void discardComposerDrafts();
     void disconnectChat();
-    set({ user: null, isAuthenticated: false, isLoading: false });
+    set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
   },
 
   checkAuth: () => {
     const generation = authGeneration;
     set({ isLoading: true });
-    authApi
-      .getMe()
-      .then((user) => {
-        if (generation !== authGeneration) return;
-        markSessionPresent();
-        set({ user, isAuthenticated: true, isLoading: false });
-      })
-      .catch((error) => {
-        if (generation !== authGeneration) return;
-        const status = error?.response?.status;
-        if (status === 401 || status === 502) {
-          set({ user: null, isAuthenticated: false, isLoading: false });
-        } else {
-          set({ isLoading: false });
-        }
-      });
+    applyProfile(generation, set);
+  },
+
+  retryProfile: () => {
+    const generation = authGeneration;
+    set({ isLoading: true, profileUnread: true });
+    applyProfile(generation, set);
   },
 }));

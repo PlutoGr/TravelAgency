@@ -93,6 +93,7 @@ function resetStore() {
     user: null,
     isAuthenticated: false,
     isLoading: false,
+    profileUnread: false,
   });
 }
 
@@ -151,7 +152,8 @@ describe('гонки хранилища сессии', () => {
 
       mockGetMe.mockResolvedValue(userB);
       pendingB.resolve();
-      await Promise.all([first, second]);
+      await expect(first).rejects.toThrow('Сессия уже сменилась.');
+      await second;
 
       expect(useAuthStore.getState().user).toEqual(userB);
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
@@ -201,7 +203,7 @@ describe('гонки хранилища сессии', () => {
       await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-b'));
 
       pendingA.resolve();
-      await first;
+      await expect(first).rejects.toThrow('Сессия уже сменилась.');
       await flushMicrotasks();
 
       expect(useAuthStore.getState().user).toEqual(userB);
@@ -238,7 +240,7 @@ describe('гонки хранилища сессии', () => {
       expect(readComposerDraft('conv-1').text).toBe('');
 
       pending.resolve();
-      await entering;
+      await expect(entering).rejects.toThrow('Сессия уже сменилась.');
       await flushMicrotasks();
 
       expect(useAuthStore.getState().user).toBeNull();
@@ -261,7 +263,7 @@ describe('гонки хранилища сессии', () => {
     writeComposerText('conv-1', 'черновик B');
 
     pendingA.resolve();
-    await first;
+    await expect(first).rejects.toThrow('Сессия уже сменилась.');
     await flushMicrotasks();
 
     expect(useAuthStore.getState().user).toEqual(userB);
@@ -281,7 +283,7 @@ describe('гонки хранилища сессии', () => {
     writeComposerText('conv-1', 'черновик B');
 
     pendingA.resolve();
-    await first;
+    await expect(first).rejects.toThrow('Сессия уже сменилась.');
     await flushMicrotasks();
 
     expect(useAuthStore.getState().user).toEqual(userB);
@@ -320,6 +322,34 @@ describe('гонки хранилища сессии', () => {
     expect(readComposerDraft('conv-1').text).toBe('черновик B');
     expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
     expect(signal?.aborted).toBe(false);
+  });
+
+  it('устаревший вход отклоняется и не считается успехом формы', async () => {
+    const pending = deferred<void>();
+    mockLoginRequest.mockImplementationOnce(() => pending.promise);
+    mockGetMe.mockResolvedValue(userB);
+
+    const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    await useAuthStore.getState().logout();
+    pending.resolve();
+
+    await expect(entering).rejects.toThrow('Сессия уже сменилась.');
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('устаревшая регистрация отклоняется и не считается успехом формы', async () => {
+    const pending = deferred<void>();
+    mockRegisterRequest.mockImplementationOnce(() => pending.promise);
+    mockGetMe.mockResolvedValue(userB);
+
+    const entering = useAuthStore.getState().register(registerB);
+    await useAuthStore.getState().logout();
+    pending.resolve();
+
+    await expect(entering).rejects.toThrow('Сессия уже сменилась.');
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
   it('ТК-9: выход сразу обрывает загрузку и стирает черновик, не дожидаясь сервера', async () => {

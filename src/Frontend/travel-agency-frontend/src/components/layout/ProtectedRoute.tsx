@@ -1,6 +1,6 @@
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
-import { Skeleton } from '@/components/ui';
+import { Button, Skeleton } from '@/components/ui';
 import { allowsRole, type AppRole } from '@/domain/roles';
 import { resolveReturnTo } from '@/utils/safeReturnTo';
 
@@ -25,12 +25,36 @@ function AuthLoadingFallback() {
   );
 }
 
+function ProfileUnreadFallback() {
+  const retryProfile = useAuthStore((state) => state.retryProfile);
+  return (
+    <div
+      role="alert"
+      className="mx-auto flex min-h-[40vh] max-w-lg flex-col items-center justify-center gap-4 px-4 py-16 text-center"
+    >
+      <h2 className="font-heading text-xl font-semibold text-dark">
+        Не удалось прочитать профиль
+      </h2>
+      <p className="text-sm text-warm-gray">
+        Вход уже выполнен, но данные пользователя не загрузились. Попробуйте ещё раз.
+      </p>
+      <Button type="button" onClick={() => retryProfile()}>
+        Повторить
+      </Button>
+    </div>
+  );
+}
+
 export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
   const location = useLocation();
-  const { isAuthenticated, isLoading, user } = useAuthStore();
+  const { isAuthenticated, isLoading, user, profileUnread } = useAuthStore();
 
   if (isLoading) {
     return <AuthLoadingFallback />;
+  }
+
+  if (profileUnread) {
+    return <ProfileUnreadFallback />;
   }
 
   if (!isAuthenticated) {

@@ -28,7 +28,7 @@ export default function Header() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, isAuthenticated, logout, profileUnread } = useAuthStore();
   useChatUnread(user?.role);
   const unread = useUnreadStore();
   const chrome = cabinetChrome(pathname, user?.role);
@@ -225,7 +225,7 @@ export default function Header() {
                 )}
               </AnimatePresence>
             </div>
-          ) : (
+          ) : profileUnread ? null : (
             <Button
               size="sm"
               onClick={() => openAuthModal('login')}
@@ -360,7 +360,7 @@ export default function Header() {
                     </button>
                   </div>
                 </>
-              ) : (
+              ) : profileUnread ? null : (
                 <Button
                   fullWidth
                   onClick={() => {

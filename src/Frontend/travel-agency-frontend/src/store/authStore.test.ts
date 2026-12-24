@@ -57,6 +57,7 @@ function resetStore() {
     user: null,
     isAuthenticated: false,
     isLoading: false,
+    profileUnread: false,
   });
 }
 

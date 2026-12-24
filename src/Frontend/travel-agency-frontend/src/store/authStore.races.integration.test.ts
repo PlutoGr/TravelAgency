@@ -72,12 +72,18 @@ function resetStore() {
     user: null,
     isAuthenticated: false,
     isLoading: false,
+    profileUnread: false,
   });
 }
 
 function settledGuest() {
   const state = useAuthStore.getState();
-  return state.user === null && !state.isAuthenticated && !state.isLoading;
+  return (
+    state.user === null &&
+    !state.isAuthenticated &&
+    !state.isLoading &&
+    !state.profileUnread
+  );
 }
 
 describe('гонки хранилища сессии: cookie и профиль', () => {
@@ -225,8 +231,18 @@ describe('гонки хранилища сессии: cookie и профиль',
     await vi.waitFor(() => expect(failNextMe).toBe(0));
 
     expect(useAuthStore.getState().user?.email).not.toBe('a@example.com');
+    expect(useAuthStore.getState().isLoading).toBe(false);
+    expect(useAuthStore.getState().profileUnread).toBe(true);
     expect(settledGuest()).toBe(false);
     expect(cookieOwner).toBe('b');
+
+    failNextMe = 0;
+    useAuthStore.getState().retryProfile();
+    await vi.waitFor(() => {
+      expect(useAuthStore.getState().user?.email).toBe('b@example.com');
+    });
+    expect(useAuthStore.getState().profileUnread).toBe(false);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
   });
 
   it('ТК-5: у гостя после ошибки чтения профиля гость не выдаётся за владельца новой cookie', async () => {
