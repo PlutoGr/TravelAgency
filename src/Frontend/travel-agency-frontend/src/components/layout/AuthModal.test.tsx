@@ -79,10 +79,11 @@ describe('AuthModal unavailable auth service', () => {
     vi.clearAllMocks();
     useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
     useUIStore.setState({ isAuthModalOpen: true, authModalTab: 'login', isMobileMenuOpen: false });
+    vi.spyOn(authApi, 'getMe').mockRejectedValue({ response: { status: 401 } });
   });
 
   it('keeps email and clears the password when login returns 502', async () => {
-    vi.spyOn(authApi, 'login').mockRejectedValue({ response: { status: 502 } });
+    vi.spyOn(authApi, 'loginRequest').mockRejectedValue({ response: { status: 502 } });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderLogin();
 
@@ -96,7 +97,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows a wrong password under the form, keeps the email and clears the password', async () => {
-    vi.spyOn(authApi, 'login').mockRejectedValue({
+    vi.spyOn(authApi, 'loginRequest').mockRejectedValue({
       response: { status: 401, data: { detail: 'Invalid credentials.' } },
     });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
@@ -114,7 +115,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows too many login attempts under the form on 429, keeps the email and clears the password', async () => {
-    const login = vi.spyOn(authApi, 'login').mockRejectedValue({
+    const login = vi.spyOn(authApi, 'loginRequest').mockRejectedValue({
       response: { status: 429, data: { detail: 'Too many requests.' } },
     });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
@@ -144,7 +145,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('keeps email and name and clears the password when register returns 502', async () => {
-    vi.spyOn(authApi, 'register').mockRejectedValue({ response: { status: 502 } });
+    vi.spyOn(authApi, 'registerRequest').mockRejectedValue({ response: { status: 502 } });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderRegister();
 
@@ -160,7 +161,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows a registration error under the form on 401, keeps the fields and clears the password', async () => {
-    vi.spyOn(authApi, 'register').mockRejectedValue({ response: { status: 401 } });
+    vi.spyOn(authApi, 'registerRequest').mockRejectedValue({ response: { status: 401 } });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderRegister();
 
@@ -174,7 +175,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows the taken-email text under the form on 409 and hides the English detail', async () => {
-    vi.spyOn(authApi, 'register').mockRejectedValue({
+    vi.spyOn(authApi, 'registerRequest').mockRejectedValue({
       response: { status: 409, data: { detail: 'A user with this email already exists.' } },
     });
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
@@ -193,7 +194,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows the registration fallback on an unknown error and hides the English detail', async () => {
-    vi.spyOn(authApi, 'register').mockRejectedValue({
+    vi.spyOn(authApi, 'registerRequest').mockRejectedValue({
       response: {
         status: 500,
         data: {
@@ -218,7 +219,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows one password sentence under the field for a 400 password code', async () => {
-    vi.spyOn(authApi, 'register').mockRejectedValue({
+    vi.spyOn(authApi, 'registerRequest').mockRejectedValue({
       response: {
         status: 400,
         data: {
@@ -250,7 +251,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows one password sentence under the field for password abc and keeps name and email', async () => {
-    const register = vi.spyOn(authApi, 'register');
+    const register = vi.spyOn(authApi, 'registerRequest');
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderRegister();
 
@@ -274,7 +275,7 @@ describe('AuthModal unavailable auth service', () => {
   });
 
   it('shows an empty-fields error under the form and does not toast', async () => {
-    const register = vi.spyOn(authApi, 'register');
+    const register = vi.spyOn(authApi, 'registerRequest');
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderRegister();
 

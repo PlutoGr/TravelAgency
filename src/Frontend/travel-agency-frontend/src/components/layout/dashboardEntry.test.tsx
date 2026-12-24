@@ -16,13 +16,15 @@ import MyBookingsPage from '@/pages/MyBookingsPage';
 // React 19 only flushes act() when the test runtime opts in.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mockGetMe, mockLogin } = vi.hoisted(() => ({
+const { mockGetMe, mockLoginRequest } = vi.hoisted(() => ({
   mockGetMe: vi.fn(),
-  mockLogin: vi.fn(),
+  mockLoginRequest: vi.fn(),
 }));
 
 vi.mock('@/api/auth', () => ({
-  login: (...args: unknown[]) => mockLogin(...args),
+  loginRequest: (...args: unknown[]) => mockLoginRequest(...args),
+  registerRequest: vi.fn(),
+  login: vi.fn(),
   register: vi.fn(),
   logout: vi.fn(),
   getMe: (...args: unknown[]) => mockGetMe(...args),
@@ -108,13 +110,17 @@ function locationText(): string {
 }
 
 function deferMe() {
-  mockGetMe.mockImplementation(
-    () =>
-      new Promise<User>((resolve, reject) => {
+  let calls = 0;
+  mockGetMe.mockImplementation(() => {
+    calls += 1;
+    if (calls === 1) {
+      return new Promise<User>((resolve, reject) => {
         resolveMe = resolve;
         rejectMe = reject;
-      }),
-  );
+      });
+    }
+    return Promise.resolve(clientUser);
+  });
 }
 
 function resetStores() {
@@ -172,7 +178,7 @@ describe('dashboard direct entry', () => {
     seenLocations.length = 0;
     resetStores();
     deferMe();
-    mockLogin.mockResolvedValue({ user: clientUser });
+    mockLoginRequest.mockResolvedValue(undefined);
 
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: false,
@@ -350,7 +356,7 @@ describe('dashboard direct entry', () => {
     await renderAt('/?auth=login&returnTo=%2Fdashboard%2Fbookings');
 
     await vi.waitFor(() => {
-      expect(mockGetMe).toHaveBeenCalledOnce();
+      expect(mockGetMe).toHaveBeenCalled();
       expect(locationText()).toBe('/?returnTo=%2Fdashboard%2Fbookings');
       expect(document.querySelector('form')).not.toBeNull();
     });

@@ -28,7 +28,7 @@ export default function Header() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, isAuthenticated, isLoading, logout, profileUnread, retryProfile } = useAuthStore();
   useChatUnread(user?.role);
   const unread = useUnreadStore();
   const chrome = cabinetChrome(pathname, user?.role);
@@ -225,6 +225,10 @@ export default function Header() {
                 )}
               </AnimatePresence>
             </div>
+          ) : profileUnread ? (
+            <Button size="sm" isLoading={isLoading} onClick={() => retryProfile()}>
+              Повторить
+            </Button>
           ) : (
             <Button
               size="sm"
@@ -360,6 +364,17 @@ export default function Header() {
                     </button>
                   </div>
                 </>
+              ) : profileUnread ? (
+                <Button
+                  fullWidth
+                  isLoading={isLoading}
+                  onClick={() => {
+                    closeMobileMenu();
+                    retryProfile();
+                  }}
+                >
+                  Повторить
+                </Button>
               ) : (
                 <Button
                   fullWidth

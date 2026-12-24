@@ -84,6 +84,19 @@ describe('authFormError', () => {
     ).toEqual({ place: 'form', text: AUTH_FORM_TEXT.loginRateLimited });
   });
 
+  it('does not describe an unread profile as a failed login', () => {
+    const error = new Error('Не удалось прочитать профиль новой сессии.');
+    error.name = 'ProfileUnreadError';
+    expect(authFormError(error, 'login')).toEqual({
+      place: 'form',
+      text: AUTH_FORM_TEXT.profileUnread,
+    });
+    expect(authFormError(error, 'register')).toEqual({
+      place: 'form',
+      text: AUTH_FORM_TEXT.profileUnread,
+    });
+  });
+
   it('uses the shared fallback on the profile form', () => {
     expect(
       authFormError(
