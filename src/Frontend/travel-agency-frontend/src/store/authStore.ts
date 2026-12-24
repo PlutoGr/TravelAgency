@@ -37,6 +37,27 @@ class StaleSessionError extends Error {
 // the user, nor drafts, nor isLoading of a newer action.
 let authGeneration = 0;
 
+// Cookie writes stay in start order: a later login cannot finish its POST
+// before an earlier login or logout, so a late Set-Cookie cannot replace
+// the newer session.
+let cookieBusy = false;
+const cookieWaiters: Array<() => void> = [];
+
+async function withCookieLock<T>(work: () => Promise<T>): Promise<T> {
+  if (cookieBusy) {
+    await new Promise<void>((resolve) => {
+      cookieWaiters.push(resolve);
+    });
+  }
+  cookieBusy = true;
+  try {
+    return await work();
+  } finally {
+    cookieBusy = false;
+    cookieWaiters.shift()?.();
+  }
+}
+
 function bumpAuthGeneration(): number {
   authGeneration += 1;
   return authGeneration;
@@ -68,20 +89,25 @@ async function establishSession(
   post: () => Promise<void>,
   set: (partial: Partial<AuthState>) => void,
 ): Promise<void> {
-  await post();
-  if (!isCurrent(generation)) {
-    const state = useAuthStore.getState();
-    // Поздний POST уже мог записать cookie. Если экран снова гость, cookie снимается повторным выходом.
-    if (!state.isAuthenticated && !state.profileUnread && !state.isLoading) {
-      try {
-        await authApi.logout();
-      } catch {
-        // Cookie могла уже исчезнуть: локальный признак всё равно снимается.
+  await withCookieLock(async () => {
+    await post();
+    if (!isCurrent(generation)) {
+      const state = useAuthStore.getState();
+      // Поздний POST уже мог записать cookie. Если более новая сессия ещё
+      // не записала свою cookie, устаревшая снимается повторным выходом.
+      if (!state.isAuthenticated && !state.profileUnread) {
+        try {
+          await authApi.logout();
+        } catch {
+          // Cookie могла уже исчезнуть: локальный признак всё равно снимается.
+        }
+        if (!isCurrent(generation) && !useAuthStore.getState().isAuthenticated) {
+          clearSessionSignal();
+        }
       }
-      clearSessionSignal();
+      throw new StaleSessionError();
     }
-    throw new StaleSessionError();
-  }
+  });
 
   // Cookie already belongs to this attempt: the previous account is no
   // longer the owner, and a guest is not shown as that owner either.
@@ -134,7 +160,7 @@ function applyProfile(
       if (generation !== authGeneration) return;
       const status = error?.response?.status;
       if (useAuthStore.getState().profileUnread) {
-        if (status === 401 || status === 502) {
+        if (status === 401) {
           set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
         } else {
           set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
@@ -181,7 +207,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     void disconnectChat();
     set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
     try {
-      await authApi.logout();
+      await withCookieLock(() => authApi.logout());
     } finally {
       if (!isCurrent(generation)) {
         // A newer login already owns the cookie. The logout response may

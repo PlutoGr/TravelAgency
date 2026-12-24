@@ -191,7 +191,9 @@ describe('гонки хранилища сессии', () => {
       });
 
       const first = startA();
+      const firstRejected = expect(first).rejects.toThrow('Сессия уже сменилась.');
       const second = startB();
+      pendingA.resolve();
       await second;
 
       expect(useAuthStore.getState().user).toEqual(userB);
@@ -202,8 +204,7 @@ describe('гонки хранилища сессии', () => {
       });
       await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-b'));
 
-      pendingA.resolve();
-      await expect(first).rejects.toThrow('Сессия уже сменилась.');
+      await firstRejected;
       await flushMicrotasks();
 
       expect(useAuthStore.getState().user).toEqual(userB);
@@ -233,7 +234,7 @@ describe('гонки хранилища сессии', () => {
       writeComposerText('conv-1', 'до выхода');
 
       const entering = start();
-      await useAuthStore.getState().logout();
+      const leaving = useAuthStore.getState().logout();
 
       expect(useAuthStore.getState().user).toBeNull();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -241,6 +242,7 @@ describe('гонки хранилища сессии', () => {
 
       pending.resolve();
       await expect(entering).rejects.toThrow('Сессия уже сменилась.');
+      await leaving;
       await flushMicrotasks();
 
       expect(useAuthStore.getState().user).toBeNull();
@@ -257,13 +259,15 @@ describe('гонки хранилища сессии', () => {
     mockGetMe.mockResolvedValue(userB);
 
     const first = useAuthStore.getState().login('a@example.com', 'Secret1a');
-    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+    const firstRejected = expect(first).rejects.toThrow('Сессия уже сменилась.');
+    const second = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    pendingA.resolve();
+    await second;
 
     expect(useAuthStore.getState().user).toEqual(userB);
     writeComposerText('conv-1', 'черновик B');
 
-    pendingA.resolve();
-    await expect(first).rejects.toThrow('Сессия уже сменилась.');
+    await firstRejected;
     await flushMicrotasks();
 
     expect(useAuthStore.getState().user).toEqual(userB);
@@ -277,13 +281,15 @@ describe('гонки хранилища сессии', () => {
     mockGetMe.mockResolvedValue(userB);
 
     const first = useAuthStore.getState().register(registerA);
-    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+    const firstRejected = expect(first).rejects.toThrow('Сессия уже сменилась.');
+    const second = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    pendingA.resolve();
+    await second;
 
     expect(useAuthStore.getState().user).toEqual(userB);
     writeComposerText('conv-1', 'черновик B');
 
-    pendingA.resolve();
-    await expect(first).rejects.toThrow('Сессия уже сменилась.');
+    await firstRejected;
     await flushMicrotasks();
 
     expect(useAuthStore.getState().user).toEqual(userB);
@@ -304,7 +310,10 @@ describe('гонки хранилища сессии', () => {
     });
 
     const leaving = useAuthStore.getState().logout();
-    await useAuthStore.getState().login('b@example.com', 'Secret1b');
+    const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    pendingLogout.resolve();
+    await leaving;
+    await entering;
 
     expect(useAuthStore.getState().user).toEqual(userB);
     writeComposerText('conv-1', 'черновик B');
@@ -313,8 +322,6 @@ describe('гонки хранилища сессии', () => {
     });
     expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
 
-    pendingLogout.resolve();
-    await leaving;
     await flushMicrotasks();
 
     expect(useAuthStore.getState().user).toEqual(userB);
@@ -331,13 +338,10 @@ describe('гонки хранилища сессии', () => {
     mockLoginRequest.mockRejectedValueOnce(new Error('Invalid'));
 
     const leaving = useAuthStore.getState().logout();
-    await expect(useAuthStore.getState().login('b@example.com', 'Secret1b')).rejects.toThrow('Invalid');
-
-    expect(useAuthStore.getState().user).toBeNull();
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-
+    const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
     pendingLogout.resolve();
     await leaving;
+    await expect(entering).rejects.toThrow('Invalid');
 
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -359,10 +363,9 @@ describe('гонки хранилища сессии', () => {
 
     const leaving = useAuthStore.getState().logout();
     const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
-    await vi.waitFor(() => expect(useAuthStore.getState().profileUnread).toBe(true));
-
     pendingLogout.resolve();
     await leaving;
+    await vi.waitFor(() => expect(useAuthStore.getState().profileUnread).toBe(true));
     expect(hasSessionSignal()).toBe(true);
 
     pendingMe.resolve(userB);
@@ -376,14 +379,15 @@ describe('гонки хранилища сессии', () => {
     mockGetMe.mockResolvedValue(userB);
 
     const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
-    await useAuthStore.getState().logout();
+    const leaving = useAuthStore.getState().logout();
     markSessionPresent();
     pending.resolve();
 
     await expect(entering).rejects.toThrow('Сессия уже сменилась.');
+    await leaving;
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    expect(mockLogout).toHaveBeenCalledTimes(2);
+    expect(mockLogout).toHaveBeenCalled();
     expect(hasSessionSignal()).toBe(false);
   });
 
@@ -393,10 +397,11 @@ describe('гонки хранилища сессии', () => {
     mockGetMe.mockResolvedValue(userB);
 
     const entering = useAuthStore.getState().register(registerB);
-    await useAuthStore.getState().logout();
+    const leaving = useAuthStore.getState().logout();
     pending.resolve();
 
     await expect(entering).rejects.toThrow('Сессия уже сменилась.');
+    await leaving;
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });

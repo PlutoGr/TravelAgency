@@ -236,6 +236,13 @@ describe('гонки хранилища сессии: cookie и профиль',
     expect(settledGuest()).toBe(false);
     expect(cookieOwner).toBe('b');
 
+    failNextMe = 1;
+    useAuthStore.getState().retryProfile();
+    await vi.waitFor(() => {
+      expect(useAuthStore.getState().profileUnread).toBe(true);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
     failNextMe = 0;
     useAuthStore.getState().retryProfile();
     await vi.waitFor(() => {
