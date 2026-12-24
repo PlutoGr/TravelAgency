@@ -96,29 +96,37 @@ async function reconcileFailedPost(
   generation: number,
   set: (partial: Partial<AuthState>) => void,
 ): Promise<void> {
-  const previous = useAuthStore.getState().user;
-  try {
-    const user = await authApi.getMe();
-    if (!isCurrent(generation)) return;
-    if (previous && user.id === previous.id) {
-      markSessionPresent();
-      set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
-      return;
-    }
-    if (previous) void discardComposerDrafts();
-    markSessionPresent();
-    set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
-  } catch (error) {
-    if (!isCurrent(generation)) return;
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    if (previous) void discardComposerDrafts();
-    if (status === 401) {
-      clearSessionSignal();
-      set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
-      return;
-    }
-    set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+  const state = useAuthStore.getState();
+  // Успешный чужой POST уже снял прежний аккаунт. Если он ещё на экране,
+  // отказ текущего POST cookie не менял: пользователь и черновик остаются.
+  if (state.user && state.isAuthenticated) {
+    set({ isLoading: false });
+    return;
   }
+
+  await withCookieLock(async () => {
+    if (!isCurrent(generation)) return;
+    try {
+      const user = await authApi.getMe();
+      if (!isCurrent(generation)) return;
+      markSessionPresent();
+      set({ user: null, isAuthenticated: false });
+      set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
+    } catch (error) {
+      if (!isCurrent(generation)) return;
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 401) {
+        clearSessionSignal();
+        set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
+        return;
+      }
+      if (useAuthStore.getState().profileUnread) {
+        set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+        return;
+      }
+      set({ isLoading: false });
+    }
+  });
 }
 
 async function establishSession(

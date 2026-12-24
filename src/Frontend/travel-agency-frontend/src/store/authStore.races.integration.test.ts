@@ -322,6 +322,31 @@ describe('гонки хранилища сессии: cookie и профиль',
     expect(readComposerDraft('conv-1').text).toBe('черновик A');
   });
 
+  it('ТК-10: отказ POST и ошибка чтения профиля не стирают черновик текущей cookie', async () => {
+    await openSessionA();
+    failLogin = true;
+    failNextMe = 1;
+
+    await expect(useAuthStore.getState().login('b@example.com', 'Secret1b')).rejects.toBeTruthy();
+
+    expect(cookieOwner).toBe('a');
+    expect(useAuthStore.getState().user).toEqual(userA);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().profileUnread).toBe(false);
+    expect(readComposerDraft('conv-1').text).toBe('черновик A');
+  });
+
+  it('отказ входа гостя при ошибке чтения профиля не ставит повтор вместо входа', async () => {
+    failLogin = true;
+    failNextMe = 1;
+
+    await expect(useAuthStore.getState().login('b@example.com', 'Secret1b')).rejects.toBeTruthy();
+
+    expect(cookieOwner).toBeNull();
+    expect(settledGuest()).toBe(true);
+    expect(useAuthStore.getState().profileUnread).toBe(false);
+  });
+
   it('ТК-11: после успешной регистрации B пользователь A не остаётся, пока профиль B не прочитан', async () => {
     await openSessionA();
     failNextMe = 1;
