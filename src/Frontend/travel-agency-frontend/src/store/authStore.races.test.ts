@@ -443,4 +443,60 @@ describe('гонки хранилища сессии', () => {
     pendingLogout.resolve();
     await leaving;
   });
+
+  it('повтор профиля во время чтения входа не даёт позднему отказу снять уже открытую сессию', async () => {
+    mockLoginRequest.mockResolvedValueOnce(undefined);
+    const loginMe = deferred<User>();
+    const retryMe = deferred<User>();
+    let meCalls = 0;
+    mockGetMe.mockImplementation(() => {
+      meCalls += 1;
+      if (meCalls === 1) return loginMe.promise;
+      if (meCalls === 2) return retryMe.promise;
+      return Promise.reject({ response: { status: 502 } });
+    });
+
+    const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    await vi.waitFor(() => expect(useAuthStore.getState().profileUnread).toBe(true));
+
+    useAuthStore.getState().retryProfile();
+    retryMe.resolve(userB);
+    await vi.waitFor(() => expect(useAuthStore.getState().user).toEqual(userB));
+
+    loginMe.reject({ response: { status: 502 } });
+    await entering.catch(() => undefined);
+    await flushMicrotasks();
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().profileUnread).toBe(false);
+  });
+
+  it('повторный retryProfile не ставит гостя, если первое чтение уже открыло сессию', async () => {
+    useAuthStore.setState({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      profileUnread: true,
+    });
+    const firstMe = deferred<User>();
+    const secondMe = deferred<User>();
+    let meCalls = 0;
+    mockGetMe.mockImplementation(() => {
+      meCalls += 1;
+      return meCalls === 1 ? firstMe.promise : secondMe.promise;
+    });
+
+    useAuthStore.getState().retryProfile();
+    useAuthStore.getState().retryProfile();
+    firstMe.resolve(userB);
+    await vi.waitFor(() => expect(useAuthStore.getState().user).toEqual(userB));
+
+    secondMe.reject({ response: { status: 502 } });
+    await flushMicrotasks();
+
+    expect(useAuthStore.getState().user).toEqual(userB);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().profileUnread).toBe(false);
+  });
 });

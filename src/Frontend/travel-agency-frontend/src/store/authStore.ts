@@ -117,6 +117,12 @@ async function establishSession(
   const user = await readProfile(generation);
   assertCurrent(generation);
   if (!user) {
+    // Повтор мог уже открыть эту же сессию. Поздний отказ чтения входа
+    // не снимает опубликованного пользователя.
+    if (useAuthStore.getState().isAuthenticated) {
+      set({ isLoading: false, profileUnread: false });
+      return;
+    }
     set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
     throw new ProfileUnreadError();
   }
@@ -137,7 +143,9 @@ async function enterSession(
       throw error instanceof StaleSessionError ? error : new StaleSessionError();
     }
     if (error instanceof ProfileUnreadError) {
-      set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+      if (!useAuthStore.getState().isAuthenticated) {
+        set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+      }
     } else {
       set({ isLoading: false });
     }
@@ -159,7 +167,14 @@ function applyProfile(
     .catch((error) => {
       if (generation !== authGeneration) return;
       const status = error?.response?.status;
-      if (useAuthStore.getState().profileUnread) {
+      const state = useAuthStore.getState();
+      // Уже открытая сессия этого поколения не снимается поздним отказом
+      // повторного чтения. 401 значит, что cookie больше нет.
+      if (state.isAuthenticated && status !== 401) {
+        set({ isLoading: false, profileUnread: false });
+        return;
+      }
+      if (state.profileUnread) {
         if (status === 401) {
           set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
         } else {
@@ -237,6 +252,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   retryProfile: () => {
+    const state = useAuthStore.getState();
+    if (state.isAuthenticated || !state.profileUnread) return;
     const generation = authGeneration;
     set({ isLoading: true, profileUnread: true });
     applyProfile(generation, set);

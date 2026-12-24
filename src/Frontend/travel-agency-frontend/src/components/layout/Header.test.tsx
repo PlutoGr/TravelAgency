@@ -76,11 +76,38 @@ describe('Header', () => {
       user: null,
       isAuthenticated: false,
       isLoading: false,
+      profileUnread: false,
     });
     useFavoritesStore.setState({ count: 0 });
     useSiteSettingsStore.setState({ settings: EMPTY_SITE_SETTINGS });
     window.history.pushState({}, '', '/');
     HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('keeps retry on an unread profile and does not offer guest login', () => {
+    useAuthStore.setState({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      profileUnread: true,
+    });
+    renderHeader();
+
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Войти' })).not.toBeInTheDocument();
+  });
+
+  it('disables retry while the unread profile is still being read', () => {
+    useAuthStore.setState({
+      user: null,
+      isAuthenticated: false,
+      isLoading: true,
+      profileUnread: true,
+    });
+    renderHeader();
+
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Войти' })).not.toBeInTheDocument();
   });
 
   it('does not show directions and keeps tours, reviews and contacts', async () => {
@@ -175,6 +202,7 @@ describe('Header pointer', () => {
       user: null,
       isAuthenticated: false,
       isLoading: false,
+      profileUnread: false,
     });
     useFavoritesStore.setState({ count: 3 });
     useSiteSettingsStore.setState({ settings: EMPTY_SITE_SETTINGS });
