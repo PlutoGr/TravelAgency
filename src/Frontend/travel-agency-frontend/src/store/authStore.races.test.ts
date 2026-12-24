@@ -336,6 +336,7 @@ describe('гонки хранилища сессии', () => {
     const pendingLogout = deferred<void>();
     mockLogout.mockImplementationOnce(() => pendingLogout.promise);
     mockLoginRequest.mockRejectedValueOnce(new Error('Invalid'));
+    mockGetMe.mockRejectedValue({ response: { status: 401 } });
 
     const leaving = useAuthStore.getState().logout();
     const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');

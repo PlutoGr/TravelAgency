@@ -84,6 +84,43 @@ async function readProfile(generation: number): Promise<User | null> {
   }
 }
 
+function dropReplacedAccount(set: (partial: Partial<AuthState>) => void): void {
+  const state = useAuthStore.getState();
+  if (!state.isAuthenticated && !state.user) return;
+  // Cookie уже принадлежит другому входу: прежний аккаунт на экране оставлять нельзя.
+  set({ user: null, isAuthenticated: false, isLoading: true, profileUnread: true });
+  void discardComposerDrafts();
+}
+
+async function reconcileFailedPost(
+  generation: number,
+  set: (partial: Partial<AuthState>) => void,
+): Promise<void> {
+  const previous = useAuthStore.getState().user;
+  try {
+    const user = await authApi.getMe();
+    if (!isCurrent(generation)) return;
+    if (previous && user.id === previous.id) {
+      markSessionPresent();
+      set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
+      return;
+    }
+    if (previous) void discardComposerDrafts();
+    markSessionPresent();
+    set({ user, isAuthenticated: true, isLoading: false, profileUnread: false });
+  } catch (error) {
+    if (!isCurrent(generation)) return;
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (previous) void discardComposerDrafts();
+    if (status === 401) {
+      clearSessionSignal();
+      set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
+      return;
+    }
+    set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
+  }
+}
+
 async function establishSession(
   generation: number,
   post: () => Promise<void>,
@@ -92,10 +129,11 @@ async function establishSession(
   await withCookieLock(async () => {
     await post();
     if (!isCurrent(generation)) {
+      dropReplacedAccount(set);
       const state = useAuthStore.getState();
-      // Поздний POST уже мог записать cookie. Если более новая сессия ещё
-      // не записала свою cookie, устаревшая снимается повторным выходом.
-      if (!state.isAuthenticated && !state.profileUnread) {
+      // Поздний POST уже мог записать cookie. Если экран уже гость и более
+      // новое действие не читает профиль, устаревшая cookie снимается выходом.
+      if (!state.isAuthenticated && !state.profileUnread && !state.isLoading) {
         try {
           await authApi.logout();
         } catch {
@@ -147,7 +185,7 @@ async function enterSession(
         set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: true });
       }
     } else {
-      set({ isLoading: false });
+      await reconcileFailedPost(generation, set);
     }
     throw error;
   }

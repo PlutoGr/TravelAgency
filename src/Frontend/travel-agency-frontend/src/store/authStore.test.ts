@@ -140,6 +140,7 @@ describe('authStore', () => {
 
     it('clears isLoading when login fails', async () => {
       mockLoginRequest.mockRejectedValue(new Error('Invalid'));
+      mockGetMe.mockRejectedValue({ response: { status: 401 } });
 
       await expect(
         useAuthStore.getState().login('bad@b.com', 'wrong'),

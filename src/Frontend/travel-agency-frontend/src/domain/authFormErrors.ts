@@ -6,6 +6,8 @@ export const AUTH_FORM_TEXT = {
   registerFallback: 'Ошибка регистрации. Попробуйте ещё раз.',
   registerUnavailable: 'Не удалось зарегистрироваться. Попробуйте ещё раз через минуту',
   requestFallback: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
+  profileUnread:
+    'Вход уже выполнен, но профиль не загрузился. Нажмите «Повторить».',
   passwordRule:
     'Пароль должен быть не короче 8 символов и содержать хотя бы одну заглавную букву и одну цифру.',
 } as const;
@@ -55,6 +57,10 @@ function readDetail(error: unknown): string | undefined {
  * `detail` и список `errors` сюда не попадают: неизвестный код даёт запасную фразу формы.
  */
 export function authFormError(error: unknown, form: AuthFormKind): AuthFormError {
+  if (error instanceof Error && error.name === 'ProfileUnreadError') {
+    return { place: 'form', text: AUTH_FORM_TEXT.profileUnread };
+  }
+
   const status = readStatus(error);
   const code = readCode(error);
 

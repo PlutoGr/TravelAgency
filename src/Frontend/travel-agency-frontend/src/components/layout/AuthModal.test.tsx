@@ -79,6 +79,7 @@ describe('AuthModal unavailable auth service', () => {
     vi.clearAllMocks();
     useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
     useUIStore.setState({ isAuthModalOpen: true, authModalTab: 'login', isMobileMenuOpen: false });
+    vi.spyOn(authApi, 'getMe').mockRejectedValue({ response: { status: 401 } });
   });
 
   it('keeps email and clears the password when login returns 502', async () => {

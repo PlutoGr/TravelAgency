@@ -39,6 +39,16 @@ const profileB = {
   createdAt: '2025-01-02T00:00:00Z',
 };
 
+const profileX = {
+  id: 'ux',
+  email: 'x@example.com',
+  firstName: 'Ксения',
+  lastName: 'Текущая',
+  phone: '',
+  role: 'Client',
+  createdAt: '2025-01-03T00:00:00Z',
+};
+
 const userA: User = {
   id: 'ua',
   email: 'a@example.com',
@@ -48,6 +58,26 @@ const userA: User = {
   role: 'client',
   createdAt: '2025-01-01T00:00:00Z',
 };
+
+const userX: User = {
+  id: 'ux',
+  email: 'x@example.com',
+  firstName: 'Ксения',
+  lastName: 'Текущая',
+  phone: '',
+  role: 'client',
+  createdAt: '2025-01-03T00:00:00Z',
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function httpResponse(
   config: InternalAxiosRequestConfig,
@@ -88,9 +118,12 @@ function settledGuest() {
 
 describe('гонки хранилища сессии: cookie и профиль', () => {
   const originalAdapter = apiClient.defaults.adapter;
-  let cookieOwner: 'a' | 'b' | null = null;
+  let cookieOwner: 'x' | 'a' | 'b' | null = null;
   let failNextMe = 0;
   let failLogin = false;
+  let failLoginB = false;
+  let holdA: Promise<void> | null = null;
+  let holdB: Promise<void> | null = null;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -100,6 +133,9 @@ describe('гонки хранилища сессии: cookie и профиль',
     cookieOwner = null;
     failNextMe = 0;
     failLogin = false;
+    failLoginB = false;
+    holdA = null;
+    holdB = null;
 
     apiClient.defaults.adapter = async (config) => {
       const url = config.url ?? '';
@@ -107,11 +143,16 @@ describe('гонки хранилища сессии: cookie и профиль',
       const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
 
       if (method === 'post' && url.includes('/auth/login')) {
-        if (failLogin) throw httpError(config, 401);
+        if (body?.email === 'a@example.com' && holdA) await holdA;
+        if (body?.email === 'b@example.com' && holdB) await holdB;
+        if (failLogin || (failLoginB && body?.email === 'b@example.com')) {
+          throw httpError(config, 401);
+        }
         cookieOwner = body?.email === 'b@example.com' ? 'b' : 'a';
         return httpResponse(config, 200, { success: true });
       }
       if (method === 'post' && url.includes('/auth/register')) {
+        if (body?.email === 'a@example.com' && holdA) await holdA;
         cookieOwner = body?.email === 'b@example.com' ? 'b' : 'a';
         return httpResponse(config, 200, { success: true });
       }
@@ -126,6 +167,7 @@ describe('гонки хранилища сессии: cookie и профиль',
         }
         if (cookieOwner === 'b') return httpResponse(config, 200, profileB);
         if (cookieOwner === 'a') return httpResponse(config, 200, profileA);
+        if (cookieOwner === 'x') return httpResponse(config, 200, profileX);
         throw httpError(config, 401);
       }
       throw httpError(config, 404);
@@ -133,6 +175,8 @@ describe('гонки хранилища сессии: cookie и профиль',
   });
 
   afterEach(() => {
+    holdA = null;
+    holdB = null;
     apiClient.defaults.adapter = originalAdapter;
     clearSessionSignal();
     resetComposerDraftsForTests();
@@ -300,4 +344,51 @@ describe('гонки хранилища сессии: cookie и профиль',
     });
     expect(cookieOwner).toBe('b');
   });
+
+  it.each(['login', 'register'] as const)(
+    'устаревший успешный %s A не оставляет сессию X, если вход B не записал cookie',
+    async (kind) => {
+      cookieOwner = 'x';
+      useAuthStore.setState({ user: userX, isAuthenticated: true, isLoading: false });
+      writeComposerText('conv-1', 'черновик X');
+
+      const pendingA = deferred<void>();
+      const pendingB = deferred<void>();
+      holdA = pendingA.promise;
+      holdB = pendingB.promise;
+      failLoginB = true;
+
+      const first =
+        kind === 'login'
+          ? useAuthStore.getState().login('a@example.com', 'Secret1a')
+          : useAuthStore.getState().register({
+              email: 'a@example.com',
+              password: 'Secret1a',
+              firstName: 'Анна',
+              lastName: 'Первая',
+            });
+      const second = useAuthStore.getState().login('b@example.com', 'Secret1b');
+
+      const firstRejected = expect(first).rejects.toThrow('Сессия уже сменилась.');
+      const secondRejected = expect(second).rejects.toBeTruthy();
+
+      pendingA.resolve();
+      await vi.waitFor(() => expect(cookieOwner).toBe('a'));
+      await vi.waitFor(() => {
+        expect(useAuthStore.getState().user?.email).not.toBe('x@example.com');
+        expect(readComposerDraft('conv-1').text).not.toBe('черновик X');
+      });
+
+      pendingB.resolve();
+      await firstRejected;
+      await secondRejected;
+
+      expect(cookieOwner).toBe('a');
+      expect(useAuthStore.getState().user?.email).not.toBe('x@example.com');
+      expect(readComposerDraft('conv-1').text).not.toBe('черновик X');
+      expect(settledGuest()).toBe(false);
+      const state = useAuthStore.getState();
+      expect(state.user?.email === 'a@example.com' || state.profileUnread).toBe(true);
+    },
+  );
 });
