@@ -69,7 +69,19 @@ async function establishSession(
   set: (partial: Partial<AuthState>) => void,
 ): Promise<void> {
   await post();
-  assertCurrent(generation);
+  if (!isCurrent(generation)) {
+    const state = useAuthStore.getState();
+    // Поздний POST уже мог записать cookie. Если экран снова гость, cookie снимается повторным выходом.
+    if (!state.isAuthenticated && !state.profileUnread && !state.isLoading) {
+      try {
+        await authApi.logout();
+      } catch {
+        // Cookie могла уже исчезнуть: локальный признак всё равно снимается.
+      }
+      clearSessionSignal();
+    }
+    throw new StaleSessionError();
+  }
 
   // Cookie already belongs to this attempt: the previous account is no
   // longer the owner, and a guest is not shown as that owner either.
@@ -165,20 +177,20 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: async () => {
     const generation = bumpAuthGeneration();
     void discardComposerDrafts();
+    clearSessionSignal();
+    void disconnectChat();
+    set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
     try {
       await authApi.logout();
     } finally {
       if (!isCurrent(generation)) {
         // A newer login already owns the cookie. The logout response may
-        // have cleared the local session flag; restore it for that session.
-        if (useAuthStore.getState().isAuthenticated) markSessionPresent();
-      } else {
-        // The in-flight checkAuth will not clear isLoading: its generation
-        // is already stale. Logout leaves the store as a settled guest.
-        clearSessionSignal();
-        void discardComposerDrafts();
-        await disconnectChat();
-        set({ user: null, isAuthenticated: false, isLoading: false, profileUnread: false });
+        // have cleared the local session flag; restore it while that login
+        // is still reading the profile or already published.
+        const state = useAuthStore.getState();
+        if (state.isAuthenticated || state.profileUnread || state.isLoading) {
+          markSessionPresent();
+        }
       }
     }
   },

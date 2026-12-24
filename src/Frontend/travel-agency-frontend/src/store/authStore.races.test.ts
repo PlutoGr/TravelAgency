@@ -6,7 +6,7 @@ import {
   writeComposerText,
 } from '@/store/composerDraft';
 import { useAuthStore } from './authStore';
-import { clearSessionSignal, hasSessionSignal } from '@/api/sessionSignal';
+import { clearSessionSignal, hasSessionSignal, markSessionPresent } from '@/api/sessionSignal';
 import type { RegisterRequest, User } from '@/types';
 
 const {
@@ -322,6 +322,52 @@ describe('гонки хранилища сессии', () => {
     expect(readComposerDraft('conv-1').text).toBe('черновик B');
     expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
     expect(signal?.aborted).toBe(false);
+  });
+
+  it('неудачный вход во время выхода не оставляет прежний аккаунт на экране', async () => {
+    useAuthStore.setState({ user: userA, isAuthenticated: true, isLoading: false });
+    const pendingLogout = deferred<void>();
+    mockLogout.mockImplementationOnce(() => pendingLogout.promise);
+    mockLoginRequest.mockRejectedValueOnce(new Error('Invalid'));
+
+    const leaving = useAuthStore.getState().logout();
+    await expect(useAuthStore.getState().login('b@example.com', 'Secret1b')).rejects.toThrow('Invalid');
+
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+
+    pendingLogout.resolve();
+    await leaving;
+
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('поздний выход не снимает признак сессии, пока новый вход читает профиль', async () => {
+    useAuthStore.setState({ user: userA, isAuthenticated: true, isLoading: false });
+    const pendingLogout = deferred<void>();
+    const pendingMe = deferred<User>();
+    mockLogout.mockImplementationOnce(() =>
+      pendingLogout.promise.then(() => {
+        clearSessionSignal();
+      }),
+    );
+    mockLoginRequest.mockImplementationOnce(async () => {
+      markSessionPresent();
+    });
+    mockGetMe.mockImplementationOnce(() => pendingMe.promise);
+
+    const leaving = useAuthStore.getState().logout();
+    const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
+    await vi.waitFor(() => expect(useAuthStore.getState().profileUnread).toBe(true));
+
+    pendingLogout.resolve();
+    await leaving;
+    expect(hasSessionSignal()).toBe(true);
+
+    pendingMe.resolve(userB);
+    await entering;
+    expect(useAuthStore.getState().user).toEqual(userB);
   });
 
   it('устаревший вход отклоняется и не считается успехом формы', async () => {
