@@ -377,11 +377,14 @@ describe('гонки хранилища сессии', () => {
 
     const entering = useAuthStore.getState().login('b@example.com', 'Secret1b');
     await useAuthStore.getState().logout();
+    markSessionPresent();
     pending.resolve();
 
     await expect(entering).rejects.toThrow('Сессия уже сменилась.');
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(mockLogout).toHaveBeenCalledTimes(2);
+    expect(hasSessionSignal()).toBe(false);
   });
 
   it('устаревшая регистрация отклоняется и не считается успехом формы', async () => {
