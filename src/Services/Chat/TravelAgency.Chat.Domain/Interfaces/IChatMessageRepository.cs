@@ -23,4 +23,9 @@ public interface IChatMessageRepository
     /// Повторный event_key не занимает новый seq.
     /// </summary>
     Task<AppendedChatMessage> AppendTrackedAsync(AppendChatMessage message, CancellationToken ct = default);
+
+    /// <summary>Какие из переданных файлов уже есть во вложениях сообщений.</summary>
+    Task<IReadOnlySet<Guid>> ListReferencedMediaIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default);
 }

@@ -41,6 +41,36 @@ public class MessageRepository : IChatMessageRepository
         return stored.Message;
     }
 
+    public async Task<IReadOnlySet<Guid>> ListReferencedMediaIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        var wanted = ids.Where(id => id != Guid.Empty).ToHashSet();
+        if (wanted.Count == 0)
+            return new HashSet<Guid>();
+
+        var texts = wanted.Select(id => id.ToString("D")).ToArray();
+        var rows = await _db.Database
+            .SqlQuery<string>($"""
+                SELECT DISTINCT attachment->>'mediaId' AS "Value"
+                FROM chat_messages
+                CROSS JOIN LATERAL jsonb_array_elements(attachments) AS attachment
+                WHERE attachments IS NOT NULL
+                  AND jsonb_typeof(attachments) = 'array'
+                  AND attachment->>'mediaId' = ANY({texts})
+                """)
+            .ToListAsync(ct);
+
+        var found = new HashSet<Guid>();
+        foreach (var row in rows)
+        {
+            if (Guid.TryParse(row, out var id) && wanted.Contains(id))
+                found.Add(id);
+        }
+
+        return found;
+    }
+
     public async Task<AppendedChatMessage> AppendTrackedAsync(AppendChatMessage message, CancellationToken ct = default)
     {
         var normalized = message with

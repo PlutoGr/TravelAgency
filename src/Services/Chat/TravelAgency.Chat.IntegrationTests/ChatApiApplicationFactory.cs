@@ -205,6 +205,9 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
         MediaGrpcClientMock
             .Setup(x => x.GetFilesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        MediaGrpcClientMock
+            .Setup(x => x.BindChatAttachmentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Distinct().ToArray());
 
         Clock.UtcNow = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
     }

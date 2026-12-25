@@ -28,6 +28,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public IImageProcessingService ImageProcessingService { get; } = Substitute.For<IImageProcessingService>();
     public IAntivirusScanner Antivirus { get; } = Substitute.For<IAntivirusScanner>();
     public IUserAccountLookup Accounts { get; } = Substitute.For<IUserAccountLookup>();
+    public IChatAttachmentLookup ChatAttachments { get; } = Substitute.For<IChatAttachmentLookup>();
     public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero));
 
     public CustomWebApplicationFactory()
@@ -93,6 +94,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         Accounts
             .FindAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new UserAccount(call.Arg<Guid>(), AppRoles.Client));
+
+        ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<Guid>());
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -127,6 +132,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Upload:ChatAttachmentUploadsPerHour"] = "30",
                 ["QuarantineScan:Enabled"] = "false",
                 ["QuarantineScan:RetryDelay"] = "00:01:00",
+                ["UnsentChatAttachmentCleanup:Enabled"] = "false",
+                ["UnsentChatAttachmentCleanup:Ttl"] = "1.00:00:00",
                 ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
             });
         });
@@ -173,6 +180,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IUserAccountLookup>();
             services.AddSingleton(Accounts);
+
+            services.RemoveAll<IChatAttachmentLookup>();
+            services.AddSingleton(ChatAttachments);
 
             // Override JWT validation so test-issued tokens are accepted
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>

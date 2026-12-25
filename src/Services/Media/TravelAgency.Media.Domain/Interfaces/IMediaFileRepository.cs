@@ -10,6 +10,9 @@ namespace TravelAgency.Media.Domain.Interfaces;
 public interface IMediaFileRepository
 {
     Task<MediaFile?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Читает строку из базы заново, без уже отслеживаемой сущности.</summary>
+    Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<MediaFile>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>
@@ -103,4 +106,38 @@ public interface IMediaFileRepository
 
     /// <summary>Удаляет строку, если байты так и не сохранились.</summary>
     Task RemoveAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Активные вложения чата, загруженные не позже <paramref name="uploadedAtOrBefore"/>.
+    /// Порядок — по времени загрузки.
+    /// </summary>
+    Task<IReadOnlyList<MediaFile>> ListExpiredChatAttachmentsAsync(
+        DateTimeOffset uploadedAtOrBefore,
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Ставит <see cref="MediaFile.ChatAttached"/> активным вложениям чата.
+    /// Возвращает идентификаторы, которые после вызова привязаны.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> BindChatAttachmentsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Помечает файл удалённым, только пока он активное непривязанное вложение чата
+    /// и загружен не позже <paramref name="uploadedAtOrBefore"/>.
+    /// </summary>
+    Task<bool> TryMarkUnattachedChatDeletedAsync(
+        Guid id,
+        DateTimeOffset uploadedAtOrBefore,
+        CancellationToken ct = default);
+
+    /// <summary>Удалённые непривязанные вложения чата, чьи байты ещё не стёрты из хранилища.</summary>
+    Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>Забывает ключ хранилища после повторного удаления байтов.</summary>
+    Task ForgetDeletedChatBytesAsync(Guid id, string purgedKey, CancellationToken ct = default);
 }

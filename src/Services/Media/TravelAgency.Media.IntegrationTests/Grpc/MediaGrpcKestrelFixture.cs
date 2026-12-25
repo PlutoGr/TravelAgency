@@ -65,7 +65,8 @@ public sealed class MediaGrpcKestrelFixture : IAsyncLifetime
             ["Storage:BucketName"] = "test-media",
             ["Storage:ForcePathStyle"] = "true",
             ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
-            ["QuarantineScan:Enabled"] = "false"
+            ["QuarantineScan:Enabled"] = "false",
+            ["UnsentChatAttachmentCleanup:Enabled"] = "false"
         });
 
         Program.ConfigureServices(builder.Services, builder.Configuration);
@@ -134,6 +135,13 @@ public sealed class MediaGrpcKestrelFixture : IAsyncLifetime
         await repo.AddAsync(file);
         await repo.SaveChangesAsync();
         return file;
+    }
+
+    public async Task<MediaFile> LoadAsync(Guid id)
+    {
+        await using var scope = _app!.Services.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
+        return (await repo.GetByIdAsync(id))!;
     }
 
     public async Task DisposeAsync()

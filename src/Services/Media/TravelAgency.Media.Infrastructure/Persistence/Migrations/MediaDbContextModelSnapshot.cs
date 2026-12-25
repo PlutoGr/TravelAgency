@@ -32,6 +32,11 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("ChatAttached")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid?>("ChatClientId")
                         .HasColumnType("uuid");
 

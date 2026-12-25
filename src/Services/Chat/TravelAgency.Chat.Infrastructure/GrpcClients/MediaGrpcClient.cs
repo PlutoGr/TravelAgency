@@ -53,4 +53,34 @@ public sealed class MediaGrpcClient(
             throw new ServiceUnavailableException("Сервис файлов недоступен.");
         }
     }
+
+    public async Task<IReadOnlyList<Guid>> BindChatAttachmentsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        try
+        {
+            var request = new BindChatAttachmentsRequest();
+            foreach (var id in ids.Distinct())
+                request.Ids.Add(id.ToString());
+
+            var response = await client.BindChatAttachmentsAsync(request, callOptions.Create(ct));
+            var bound = new List<Guid>(response.Ids.Count);
+            foreach (var raw in response.Ids)
+            {
+                if (Guid.TryParse(raw, out var id))
+                    bound.Add(id);
+            }
+
+            return bound;
+        }
+        catch (RpcException ex)
+        {
+            logger.LogWarning("BindChatAttachments завершился {StatusCode}", ex.StatusCode);
+            throw new ServiceUnavailableException("Сервис файлов недоступен.");
+        }
+    }
 }

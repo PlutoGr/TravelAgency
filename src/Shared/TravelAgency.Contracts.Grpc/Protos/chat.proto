@@ -10,6 +10,10 @@ service ChatInternalService {
   // Записывает системное сообщение в чат клиента. Повтор с тем же event_key
   // возвращает уже сохранённое сообщение и created = false.
   rpc AppendSystemMessage (AppendSystemMessageRequest) returns (AppendSystemMessageResponse);
+
+  // Какие из переданных файлов уже есть во вложениях сообщений.
+  // Неизвестные id пропускаются. Не больше 100 id за вызов.
+  rpc ListReferencedMediaIds (ListReferencedMediaIdsRequest) returns (ListReferencedMediaIdsResponse);
 }
 
 message AppendSystemMessageRequest {
@@ -26,4 +30,12 @@ message AppendSystemMessageResponse {
   string message_id = 1;
   int64 seq = 2;
   bool created = 3;
+}
+
+message ListReferencedMediaIdsRequest {
+  repeated string ids = 1;
+}
+
+message ListReferencedMediaIdsResponse {
+  repeated string ids = 1;
 }

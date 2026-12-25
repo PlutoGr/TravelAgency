@@ -51,6 +51,12 @@ public sealed class MediaFile
     /// </summary>
     public bool ChatAsFile { get; private set; }
 
+    /// <summary>
+    /// Вложение чата уже попало в сообщение. Уборка неотправленного файла такую строку не трогает.
+    /// У прочих файлов всегда false.
+    /// </summary>
+    public bool ChatAttached { get; private set; }
+
     public IReadOnlyList<MediaFileThumbnail> Thumbnails => _thumbnails.AsReadOnly();
 
     private MediaFile() { }
@@ -117,6 +123,15 @@ public sealed class MediaFile
     public void MarkAsDeleted()
     {
         Status = MediaFileStatus.Deleted;
+    }
+
+    /// <summary>Помечает вложение чата отправленным. Повтор безопасен. Другое назначение не меняется.</summary>
+    public void MarkChatAttached()
+    {
+        if (!MediaPurposes.IsChatAttachment(Purpose))
+            return;
+
+        ChatAttached = true;
     }
 
     /// <summary>Файл чистый: ключ указывает на обычное хранилище, не на карантин.</summary>

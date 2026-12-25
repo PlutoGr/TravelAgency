@@ -30,6 +30,29 @@ public class MediaFileTests
         file.Purpose.Should().Be(MediaPurposes.General);
         file.Width.Should().BeNull();
         file.Height.Should().BeNull();
+        file.ChatAttached.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MarkChatAttached_SetsFlagOnlyForChatAttachment()
+    {
+        var chat = MediaFile.Create(
+            "a.pdf",
+            "application/pdf",
+            10,
+            "quarantine/a.pdf",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            uploadedAt: new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero),
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+        var tour = MediaFile.Create("cover.jpg", "image/jpeg", 10, "tour.jpg", "owner", MediaPurposes.TourImage);
+
+        chat.MarkChatAttached();
+        tour.MarkChatAttached();
+
+        chat.ChatAttached.Should().BeTrue();
+        tour.ChatAttached.Should().BeFalse();
     }
 
     [Fact]

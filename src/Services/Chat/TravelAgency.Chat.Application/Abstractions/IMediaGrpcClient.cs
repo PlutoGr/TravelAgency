@@ -20,4 +20,12 @@ public interface IMediaGrpcClient
     Task<IReadOnlyList<MediaFileRecord>> GetFilesAsync(
         IReadOnlyCollection<Guid> ids,
         CancellationToken ct);
+
+    /// <summary>
+    /// Помечает вложения отправленными. Возвращает идентификаторы, которые Media принял.
+    /// Недоступность Media — ServiceUnavailableException.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> BindChatAttachmentsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct);
 }

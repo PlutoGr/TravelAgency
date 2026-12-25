@@ -54,6 +54,37 @@ public class SystemMessageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListReferencedMediaIds_ReturnsOnlyFilesInMessages()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubIdentity(clientId, "К1", AppRoles.Client);
+        _fixture.Factory.MediaGrpcClientMock
+            .Setup(client => client.GetFilesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TravelAgency.Chat.Application.Abstractions.MediaFileRecord(
+                    mediaId,
+                    clientId.ToString(),
+                    "application/pdf",
+                    "chat-attachment",
+                    "clean",
+                    clientId,
+                    "dogovor.pdf",
+                    12)
+            ]);
+        await SendOwn(clientId, "файл", "ref-1", attachmentId: mediaId);
+
+        var unused = Guid.NewGuid();
+        var config = _fixture.Factory.Services.GetRequiredService<IConfiguration>();
+        var response = await RawClient().ListReferencedMediaIdsAsync(
+            new ListReferencedMediaIdsRequest { Ids = { mediaId.ToString("D"), unused.ToString("D") } },
+            new GrpcAuthCallOptionsFactory(config).Create());
+
+        response.Ids.Should().Equal(mediaId.ToString("D"));
+    }
+
+    [Fact]
     public async Task Tk15_RealClient_RequiresTheInternalToken()
     {
         var clientId = Guid.NewGuid();
@@ -345,7 +376,12 @@ public class SystemMessageTests : IAsyncLifetime
     private static string DataJson() =>
         """{"tourId":"99999999-8888-7777-6666-555555555555","tourTitle":"Анталья, 7 ночей","durationDays":7,"createdAt":"2026-06-01T11:00:00.0000000Z"}""";
 
-    private async Task<ConversationMessageDto> SendOwn(Guid clientId, string text, string clientMessageId, Guid? bookingId = null)
+    private async Task<ConversationMessageDto> SendOwn(
+        Guid clientId,
+        string text,
+        string clientMessageId,
+        Guid? bookingId = null,
+        Guid? attachmentId = null)
     {
         StubIdentity(clientId, "Клиент", AppRoles.Client);
         if (bookingId is Guid owned)
@@ -357,9 +393,10 @@ public class SystemMessageTests : IAsyncLifetime
 
         SetUser(clientId, AppRoles.Client, "Клиент");
         using var http = Client(clientId, AppRoles.Client);
+        IReadOnlyList<Guid>? attachments = attachmentId is Guid id ? [id] : null;
         var response = await http.PostAsJsonAsync(
             "/chat/conversations/me/messages",
-            new SendConversationMessageBody(clientMessageId, text, bookingId));
+            new SendConversationMessageBody(clientMessageId, text, bookingId, attachments));
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ConversationMessageDto>(Json))!;
     }
@@ -447,7 +484,7 @@ public class SystemMessageFailureTests
             new ConversationSupport(new Mock<IBookingGrpcClient>().Object, identity.Object, conversations.Object),
             new Mock<IChatEventPublisher>().Object,
             NullLogger<AppendSystemMessageService>.Instance);
-        var grpc = new ChatInternalGrpcService(service);
+        var grpc = new ChatInternalGrpcService(service, messages.Object);
         var clientId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
 

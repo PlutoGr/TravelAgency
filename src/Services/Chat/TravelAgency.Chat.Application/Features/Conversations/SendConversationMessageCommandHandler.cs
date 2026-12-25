@@ -77,6 +77,15 @@ public sealed class SendConversationMessageCommandHandler(
             target.ClientId,
             cancellationToken);
 
+        if (attachments is { Count: > 0 })
+        {
+            var bound = await media.BindChatAttachmentsAsync(
+                attachments.Select(attachment => attachment.MediaId).ToArray(),
+                cancellationToken);
+            if (bound.Count != attachments.Count || attachments.Any(attachment => !bound.Contains(attachment.MediaId)))
+                throw new BadRequestException("Вложение нельзя отправить.");
+        }
+
         var (senderName, clientName) = await support.RequireNewMessageNamesAsync(
             userId,
             target.ClientId,

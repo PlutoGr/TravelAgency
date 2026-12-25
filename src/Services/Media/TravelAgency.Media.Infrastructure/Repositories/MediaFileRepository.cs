@@ -32,6 +32,19 @@ public sealed class MediaFileRepository : IMediaFileRepository
             .Include(f => f.Thumbnails)
             .FirstOrDefaultAsync(f => f.Id == id, ct);
 
+    public async Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default)
+    {
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFile>().Where(item => item.Entity.Id == id).ToList())
+            entry.State = EntityState.Detached;
+
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFileThumbnail>()
+                     .Where(item => EF.Property<Guid>(item.Entity, "MediaFileId") == id)
+                     .ToList())
+            entry.State = EntityState.Detached;
+
+        return await GetByIdAsync(id, ct);
+    }
+
     public async Task<IReadOnlyList<MediaFile>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
         if (ids.Count == 0)
@@ -298,6 +311,131 @@ public sealed class MediaFileRepository : IMediaFileRepository
         _db.MediaFiles.Remove(file);
         await _db.SaveChangesAsync(ct);
     }
+
+    public async Task<IReadOnlyList<MediaFile>> ListExpiredChatAttachmentsAsync(
+        DateTimeOffset uploadedAtOrBefore,
+        int limit,
+        CancellationToken ct = default)
+    {
+        if (limit <= 0)
+            return [];
+
+        return await _db.MediaFiles
+            .Include(file => file.Thumbnails)
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active
+                && !file.ChatAttached
+                && file.UploadedAt <= uploadedAtOrBefore)
+            .OrderBy(file => file.UploadedAt)
+            .ThenBy(file => file.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> BindChatAttachmentsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        var wanted = ids.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (wanted.Length == 0)
+            return [];
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var active = await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active)
+            .Select(file => file.Id)
+            .ToListAsync(ct);
+
+        if (active.Count != wanted.Length)
+        {
+            await tx.RollbackAsync(ct);
+            return [];
+        }
+
+        await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.ChatAttached, true),
+                ct);
+
+        var bound = await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active
+                && file.ChatAttached)
+            .Select(file => file.Id)
+            .ToListAsync(ct);
+
+        if (bound.Count != wanted.Length)
+        {
+            await tx.RollbackAsync(ct);
+            return [];
+        }
+
+        await tx.CommitAsync(ct);
+        return bound;
+    }
+
+    public async Task<bool> TryMarkUnattachedChatDeletedAsync(
+        Guid id,
+        DateTimeOffset uploadedAtOrBefore,
+        CancellationToken ct = default)
+    {
+        var file = await _db.MediaFiles.FirstOrDefaultAsync(row => row.Id == id, ct);
+        if (file is null
+            || file.Purpose != MediaPurposes.ChatAttachment
+            || file.Status != MediaFileStatus.Active
+            || file.ChatAttached
+            || file.UploadedAt > uploadedAtOrBefore)
+            return false;
+
+        var updated = await _db.MediaFiles
+            .Where(row => row.Id == id
+                && row.Purpose == MediaPurposes.ChatAttachment
+                && row.Status == MediaFileStatus.Active
+                && !row.ChatAttached)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(row => row.Status, MediaFileStatus.Deleted),
+                ct);
+
+        return updated == 1;
+    }
+
+    public async Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
+        int limit,
+        CancellationToken ct = default)
+    {
+        if (limit <= 0)
+            return [];
+
+        return await _db.MediaFiles
+            .Include(file => file.Thumbnails)
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Deleted
+                && !file.ChatAttached
+                && !file.StorageKey.StartsWith("purged/"))
+            .OrderBy(file => file.UploadedAt)
+            .ThenBy(file => file.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+    }
+
+    public Task ForgetDeletedChatBytesAsync(Guid id, string purgedKey, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Deleted
+                && !file.StorageKey.StartsWith("purged/"))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.StorageKey, purgedKey),
+                ct);
 
     internal static void FailReservationIfConflictPersists(int attempt, Exception exception)
     {

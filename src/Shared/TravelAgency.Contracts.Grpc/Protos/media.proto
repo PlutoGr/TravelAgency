@@ -13,6 +13,10 @@ service MediaService {
   // Sets IsPublic=true only for active files whose purpose is tour-image. Idempotent.
   // Never clears the flag. Unknown ids, other purposes and deleted files are left unchanged.
   rpc MarkMediaFilesPublic (MarkMediaFilesPublicRequest) returns (MarkMediaFilesPublicResponse);
+
+  // Помечает вложения чата отправленными. Повтор безопасен.
+  // Если хотя бы один id не активное вложение чата, не привязывается ни один.
+  rpc BindChatAttachments (BindChatAttachmentsRequest) returns (BindChatAttachmentsResponse);
 }
 
 message GetMediaFilesRequest {
@@ -49,4 +53,13 @@ message MarkMediaFilesPublicRequest {
 }
 
 message MarkMediaFilesPublicResponse {
+}
+
+message BindChatAttachmentsRequest {
+  repeated string ids = 1;
+}
+
+message BindChatAttachmentsResponse {
+  // Все запрошенные id, если каждый — активное вложение чата. Иначе пусто.
+  repeated string ids = 1;
 }
