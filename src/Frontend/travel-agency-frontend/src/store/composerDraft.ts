@@ -235,17 +235,41 @@ export function takeOutgoing(key: string): {
   };
 }
 
-/** Убирает из черновика файлы, которые уже есть в сохранённом сообщении. На сервере их не удаляет. */
-export function dropDeliveredComposerFiles(key: string, mediaIds: string[]): void {
-  if (mediaIds.length === 0) return;
+/** Снимает из черновика уже доставленное сообщение: файлы, подпись этого куска и пустой отказ. */
+export function settleDeliveredComposerMessage(
+  key: string,
+  message: { clientMessageId: string | null; text: string; attachments: { mediaId: string }[] },
+): void {
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   if (!bucket) return;
-  const drop = new Set(mediaIds.filter((id) => id !== ''));
-  const next = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
-  if (next.length === bucket.files.length) return;
-  bucket.files = next;
-  notify(name);
+  const beforeFiles = bucket.files;
+  const beforeText = bucket.text;
+  const beforeNotice = bucket.notice;
+  const beforeRetry = bucket.retry;
+  const drop = new Set(message.attachments.map((item) => item.mediaId).filter((id) => id !== ''));
+  if (drop.size > 0) {
+    bucket.files = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
+  }
+  if (bucket.retry && message.clientMessageId && bucket.retry.clientMessageId === message.clientMessageId) {
+    if (bucket.text === bucket.retry.text) bucket.text = '';
+    bucket.retry = null;
+  }
+  const pending = bucket.files.some(
+    (item) => item.phase === 'ready' || item.phase === 'queued' || item.phase === 'uploading',
+  );
+  if (!pending && bucket.text.trim() === '') {
+    bucket.notice = null;
+    bucket.retry = null;
+  }
+  if (
+    bucket.files !== beforeFiles ||
+    bucket.text !== beforeText ||
+    bucket.notice !== beforeNotice ||
+    bucket.retry !== beforeRetry
+  ) {
+    notify(name);
+  }
 }
 
 /** Возвращает уже загруженные файлы в черновик, сохраняя их порядок перед новыми строками. */

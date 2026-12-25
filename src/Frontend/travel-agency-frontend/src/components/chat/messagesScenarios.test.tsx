@@ -2636,6 +2636,7 @@ describe('файлы в переписке', () => {
     expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
     expect(sendMyMessage).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('не отправлено')).not.toBeInTheDocument();
+    expect(screen.queryByText('Не удалось отправить все файлы. Отправьте ещё раз.')).not.toBeInTheDocument();
   });
 
   it('готовые файлы уходят при ошибке 429, а неудавшиеся остаются с повтором', async () => {
@@ -3017,6 +3018,243 @@ describe('файлы в переписке', () => {
     expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
     expect(await screen.findByText('заявка-эхо-11.txt')).toBeInTheDocument();
     expect(screen.getAllByText('заявка-эхо-11.txt')).toHaveLength(1);
+  });
+
+  it('запоздалое эхо первого диалога рождает переписку и снимает сохранённые файлы', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `born-late-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(getClientConversation).mockResolvedValue(details({ id: null, exists: false }));
+    vi.mocked(sendToClient).mockRejectedValueOnce(new Error('сеть'));
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`заявка-поздно-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'К заявке' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendToClient).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('заявка-поздно-1.txt')).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('К заявке');
+    const failed = vi.mocked(sendToClient).mock.calls[0]?.[1];
+    vi.mocked(getClientConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: 'К заявке', bookingId: 'booking-1' }, 1),
+          conversationId: 'conv-born',
+          senderId: 'manager-1',
+          senderName: 'Тест Менеджер',
+          senderRole: 'manager',
+          attachments: (failed?.attachmentIds ?? []).map((id, index) => ({
+            mediaId: id,
+            fileName: `заявка-поздно-${index + 1}.txt`,
+            sizeBytes: 4,
+            contentType: 'text/plain',
+            kind: 'file' as const,
+            scanStatus: 'pending' as const,
+          })),
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    await act(async () => {
+      emit('onMessage', 'conv-born', {
+        ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: 'К заявке', bookingId: 'booking-1' }, 1),
+        conversationId: 'conv-born',
+        senderId: 'manager-1',
+        senderName: 'Тест Менеджер',
+        senderRole: 'manager',
+        attachments: (failed?.attachmentIds ?? []).map((id, index) => ({
+          mediaId: id,
+          fileName: `заявка-поздно-${index + 1}.txt`,
+          sizeBytes: 4,
+          contentType: 'text/plain',
+          kind: 'file' as const,
+          scanStatus: 'pending' as const,
+        })),
+      });
+    });
+    expect(await screen.findByText('заявка-поздно-11.txt')).toBeInTheDocument();
+    expect(screen.getAllByText(/готов к отправке/)).toHaveLength(1);
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
+    vi.mocked(sendConversationMessage).mockImplementation(async (_id, body) => ({
+      ...saved(body, 2),
+      conversationId: 'conv-born',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendConversationMessage).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(sendConversationMessage).mock.calls[0]?.[1]).toMatchObject({
+      bookingId: 'booking-1',
+      text: '',
+      attachmentIds: ['born-late-11'],
+    });
+    expect(sendToClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('запоздалое эхо первого куска снимает восстановленную подпись', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `caption-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage).mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`подпись-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Пачка' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('подпись-1.txt')).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('Пачка');
+    const failed = vi.mocked(sendMyMessage).mock.calls[0]?.[0];
+    await act(async () => {
+      emit('onMessage', 'conv-1', {
+        ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: 'Пачка' }, 1),
+        attachments: (failed?.attachmentIds ?? []).map((id, index) => ({
+          mediaId: id,
+          fileName: `подпись-${index + 1}.txt`,
+          sizeBytes: 4,
+          contentType: 'text/plain',
+          kind: 'file' as const,
+          scanStatus: 'pending' as const,
+        })),
+      });
+    });
+    expect(await screen.findByText('подпись-11.txt')).toBeInTheDocument();
+    expect(screen.getAllByText(/готов к отправке/)).toHaveLength(1);
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved(body, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(sendMyMessage).mock.calls[1]?.[0]).toMatchObject({
+      text: '',
+      attachmentIds: ['caption-11'],
+    });
+  });
+
+  it('догон после переподключения снимает уже сохранённые файлы из черновика', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `catch-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`догон-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('догон-11.txt')).toBeInTheDocument();
+    const failed = vi.mocked(sendMyMessage).mock.calls[1]?.[0];
+    vi.mocked(getConversationMessages).mockImplementation(async (_id, query) => {
+      if (query?.afterSeq != null) {
+        return {
+          messages: [
+            {
+              ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: '' }, 2),
+              attachments: [
+                {
+                  mediaId: 'catch-11',
+                  fileName: 'догон-11.txt',
+                  sizeBytes: 4,
+                  contentType: 'text/plain',
+                  kind: 'file',
+                  scanStatus: 'pending',
+                },
+              ],
+            },
+          ],
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        };
+      }
+      return { messages: [], hasMoreBefore: false, hasMoreAfter: false };
+    });
+    act(() => emit('onReconnected'));
+    await waitFor(() => expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument());
+    expect(screen.getByText('догон-11.txt')).toBeInTheDocument();
+    expect(screen.queryByText('Не удалось отправить все файлы. Отправьте ещё раз.')).not.toBeInTheDocument();
+  });
+
+  it('эхо вне окна ленты снимает уже сохранённые файлы из черновика', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `window-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [threadMessage({ id: 'old-window', seq: 5, text: 'старое окно' })],
+      hasMoreBefore: false,
+      hasMoreAfter: true,
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 6))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    expect(await screen.findByText('старое окно')).toBeInTheDocument();
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`окно-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('окно-11.txt')).toBeInTheDocument();
+    const failed = vi.mocked(sendMyMessage).mock.calls[1]?.[0];
+    await act(async () => {
+      emit('onMessage', 'conv-1', {
+        ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: '' }, 20),
+        attachments: [
+          {
+            mediaId: 'window-11',
+            fileName: 'окно-11.txt',
+            sizeBytes: 4,
+            contentType: 'text/plain',
+            kind: 'file',
+            scanStatus: 'pending',
+          },
+        ],
+      });
+    });
+    await waitFor(() => expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument());
+    expect(screen.queryByText('Не удалось отправить все файлы. Отправьте ещё раз.')).not.toBeInTheDocument();
   });
 
   it('первое сообщение из карточки заявки переносит неотправленный файл', async () => {

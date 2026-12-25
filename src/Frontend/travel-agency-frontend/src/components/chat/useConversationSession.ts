@@ -33,7 +33,7 @@ import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
 import {
   composerDraftEpoch,
   draftKey,
-  dropDeliveredComposerFiles,
+  settleDeliveredComposerMessage,
   enqueueComposerFiles,
   readComposerDraft,
   removeComposerFile,
@@ -145,6 +145,14 @@ export function useConversationSession(options: SessionOptions) {
   const joinedId = useRef<string | null>(null);
   const sendingBatch = useRef(false);
   const batchClientIds = useRef(new Set<string>());
+  const pendingBirthIds = useRef(new Set<string>());
+  const pendingBorn = useRef<ThreadMessage | null>(null);
+
+  const settleSaved = useCallback((messages: ThreadMessage[]) => {
+    const current = optionsRef.current;
+    const key = draftKey(current.conversationId, current.clientId);
+    for (const message of messages) settleDeliveredComposerMessage(key, message);
+  }, []);
 
   const apply = useCallback((list: ThreadMessage[]) => {
     const { viewerId, viewerIsClient } = optionsRef.current;
@@ -194,15 +202,18 @@ export function useConversationSession(options: SessionOptions) {
           !current.conversationId &&
           Boolean(message.clientMessageId) &&
           (batchClientIds.current.has(message.clientMessageId ?? '') ||
+            pendingBirthIds.current.has(message.clientMessageId ?? '') ||
             messagesRef.current.some((item) => item.clientMessageId === message.clientMessageId));
         if ((conversationId !== current.conversationId && !ownBirthEcho) || !visibleIn(current, message)) return;
-        if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) return;
+        if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) {
+          settleSaved([message]);
+          return;
+        }
         remember(upsertMessage(messagesRef.current, message));
-        if (message.attachments.length > 0) {
-          dropDeliveredComposerFiles(
-            draftKey(current.conversationId, current.clientId),
-            message.attachments.map((item) => item.mediaId),
-          );
+        settleSaved([message]);
+        if (ownBirthEcho) {
+          if (sendingBatch.current) pendingBorn.current = message;
+          else current.onConversationBorn?.(message);
         }
         if (fullThread(current) && otherSide(message, current.viewerIsClient, current.viewerId)) {
           markSeen(message.seq);
@@ -242,6 +253,7 @@ export function useConversationSession(options: SessionOptions) {
             const page = await getConversationMessages(conversationId, queryOf(optionsRef.current, { afterSeq }));
             if (optionsRef.current.conversationId !== conversationId) return;
             remember(upsertAll(messagesRef.current, page.messages));
+            settleSaved(page.messages);
             if (!page.hasMoreAfter) return;
             const nextSeq = maxSeq(messagesRef.current);
             if (nextSeq <= afterSeq) return;
@@ -250,7 +262,7 @@ export function useConversationSession(options: SessionOptions) {
         })().catch(() => {});
       },
     });
-  }, [markSeen, remember]);
+  }, [markSeen, remember, settleSaved]);
 
   useEffect(() => {
     const id = options.conversationId;
@@ -315,10 +327,7 @@ export function useConversationSession(options: SessionOptions) {
             !arrived.has(item.clientMessageId),
         );
         const stamped = remember(upsertAll(page.messages, keep));
-        dropDeliveredComposerFiles(
-          draftKey(current.conversationId, current.clientId),
-          page.messages.flatMap((item) => item.attachments.map((file) => file.mediaId)),
-        );
+        settleSaved(page.messages);
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
         hasMoreAfterRef.current = page.hasMoreAfter;
@@ -371,6 +380,7 @@ export function useConversationSession(options: SessionOptions) {
     reloadToken,
     bumpWindow,
     remember,
+    settleSaved,
   ]);
 
   useEffect(() => () => {
@@ -529,6 +539,7 @@ export function useConversationSession(options: SessionOptions) {
               ? outgoing.retry.clientMessageId
               : newClientMessageId();
           batchClientIds.current.add(clientMessageId);
+          pendingBirthIds.current.add(clientMessageId);
           const already = confirmedByClientId(messagesRef.current, clientMessageId);
           if (already) {
             sentAny = true;
@@ -578,7 +589,10 @@ export function useConversationSession(options: SessionOptions) {
           sentAny = true;
           if (bornLater && result.saved && !born) born = result.saved;
         }
+        if (!born && pendingBorn.current) born = pendingBorn.current;
+        pendingBorn.current = null;
         if (born && composerDraftEpoch() === started) optionsRef.current.onConversationBorn?.(born);
+        if (born) pendingBirthIds.current.clear();
       } finally {
         sendingBatch.current = false;
         batchClientIds.current.clear();
@@ -611,6 +625,7 @@ export function useConversationSession(options: SessionOptions) {
       .then((page) => {
         if (token !== windowGen.current) return page;
         remember(upsertAll(page.messages, messagesRef.current));
+        settleSaved(page.messages);
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
         return page;
@@ -622,7 +637,7 @@ export function useConversationSession(options: SessionOptions) {
       });
     inflightOlder.current.set(beforeSeq, promise);
     return promise;
-  }, [remember]);
+  }, [remember, settleSaved]);
 
   const loadOlder = useCallback(() => {
     const current = optionsRef.current;
@@ -646,6 +661,7 @@ export function useConversationSession(options: SessionOptions) {
       .then((page) => {
         if (token !== windowGen.current || optionsRef.current.conversationId !== conversationId) return;
         remember(upsertAll(messagesRef.current, page.messages));
+        settleSaved(page.messages);
         hasMoreAfterRef.current = page.hasMoreAfter;
         setHasMoreAfter(page.hasMoreAfter);
         windowEndSeq.current = Math.max(windowEndSeq.current, maxSeq(page.messages), afterSeq);
@@ -656,7 +672,7 @@ export function useConversationSession(options: SessionOptions) {
       });
     inflightNewer.current.set(afterSeq, promise);
     void promise.catch(() => {});
-  }, [remember]);
+  }, [remember, settleSaved]);
 
   const settleDeferredLoadError = useCallback(() => {
     if (!deferredLoadError.current) return;
@@ -699,6 +715,7 @@ export function useConversationSession(options: SessionOptions) {
       setLoading(false);
       const pending = messagesRef.current.filter((message) => message.id.startsWith('local:'));
       remember(upsertAll(page.messages, pending));
+      settleSaved(page.messages);
       hasMoreBeforeRef.current = page.hasMoreBefore;
       setHasMoreBefore(page.hasMoreBefore);
       hasMoreAfterRef.current = page.hasMoreAfter;
@@ -719,7 +736,7 @@ export function useConversationSession(options: SessionOptions) {
       }
       if (!aroundPending.current) settleDeferredLoadError();
     }
-  }, [bumpWindow, remember, settleDeferredLoadError]);
+  }, [bumpWindow, remember, settleDeferredLoadError, settleSaved]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;
