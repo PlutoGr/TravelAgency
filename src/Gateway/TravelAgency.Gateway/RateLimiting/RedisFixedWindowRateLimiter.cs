@@ -116,10 +116,13 @@ internal sealed class RedisFixedWindowRateLimiter : RateLimiter
 
         public override bool IsAcquired => _permitCount > 0;
         protected override void Dispose(bool disposing) { }
-        public override IEnumerable<string> MetadataNames => [];
+        public override IEnumerable<string> MetadataNames =>
+            _retryAfter.HasValue ? [MetadataName.RetryAfter.Name, "RateLimit.RetryAfter"] : [];
+
         public override bool TryGetMetadata(string metadataName, out object? metadata)
         {
-            if (metadataName == "RateLimit.RetryAfter" && _retryAfter.HasValue)
+            if (_retryAfter.HasValue
+                && (metadataName == MetadataName.RetryAfter.Name || metadataName == "RateLimit.RetryAfter"))
             {
                 metadata = _retryAfter.Value;
                 return true;

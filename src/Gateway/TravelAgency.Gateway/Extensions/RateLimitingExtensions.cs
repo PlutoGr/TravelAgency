@@ -29,6 +29,12 @@ public static class RateLimitingExtensions
         var authWindow = TimeSpan.FromSeconds(configuration.GetValue<int>("RateLimiting:Auth:PeriodSeconds", 1));
         var failOpen = configuration.GetValue<bool>("RateLimiting:FailOpen", true);
 
+        services.AddSingleton(_ => new GatewayRateLimitingEndpointLimiters(
+            configuration.GetValue<int>("RateLimiting:General:Limit", 100),
+            TimeSpan.FromSeconds(configuration.GetValue<int>("RateLimiting:General:PeriodSeconds", 1)),
+            authLimit,
+            authWindow));
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -103,7 +109,7 @@ public static class RateLimitingExtensions
 
     public static IApplicationBuilder UseGatewayRateLimiting(this IApplicationBuilder app)
     {
-        app.UseRateLimiter();
+        app.UseMiddleware<GatewayRateLimitingMiddleware>();
         return app;
     }
 }
