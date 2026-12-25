@@ -4680,6 +4680,22 @@ describe('файлы в переписке', () => {
     expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
   });
 
+  it('вставка текста с косой чертой не прикрепляет картинку из буфера', async () => {
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    expect(
+      pasteClipboard(field, {
+        files: [fileOf('image.png', 12, 'image/png')],
+        text: 'дата 25/12/2026',
+      }),
+    ).toBe(true);
+    fireEvent.change(field, { target: { value: 'дата 25/12/2026' } });
+
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('дата 25/12/2026');
+    expect(screen.queryByLabelText('Выбранные файлы')).not.toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+  });
+
   it('вставленный файл больше 25 МБ отклоняется до загрузки', async () => {
     renderPane();
     const field = await screen.findByLabelText('Сообщение');

@@ -42,8 +42,7 @@ function fileBaseName(path: string): string {
 function lineLooksLikeFileRef(line: string, files: File[]): boolean {
   if (/^(https?:|file:|blob:)\S+$/i.test(line)) return true;
   const names = new Set(files.map((file) => file.name));
-  if (names.has(line) || names.has(fileBaseName(line))) return true;
-  return /[\\/]/.test(line);
+  return names.has(line) || names.has(fileBaseName(line));
 }
 
 function textIsOnlyFileRefs(text: string, files: File[]): boolean {

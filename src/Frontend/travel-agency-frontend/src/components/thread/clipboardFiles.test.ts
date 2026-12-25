@@ -100,6 +100,13 @@ describe('filesToAttachFromClipboard', () => {
     ).toEqual([shot]);
   });
 
+  it('текст с косой чертой рядом с картинкой остаётся текстом', () => {
+    const shot = fileOf('image.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(clipboard({ files: [shot], text: 'дата 25/12/2026' })),
+    ).toEqual([]);
+  });
+
   it('несколько скопированных картинок остаются вложением', () => {
     const first = fileOf('снимок 1.png', 'image/png');
     const second = fileOf('снимок 2.png', 'image/png');
