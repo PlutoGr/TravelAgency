@@ -169,7 +169,7 @@ export async function compressChatPhoto(file: File): Promise<ChatPhotoPrepare> {
   }
 
   try {
-    const oriented = await decodeOriented(file, bytes);
+    const oriented = await decodeOriented(file);
     const fitted = fitChatPhotoSize(oriented.width, oriented.height);
     const blob = await encodeCanvas(oriented, fitted, outputType(file));
     oriented.close();
@@ -207,29 +207,14 @@ function orientedBitmap(
   };
 }
 
-async function decodeOriented(file: File, bytes: Uint8Array): Promise<OrientedBitmap> {
-  const orientation = readJpegOrientation(bytes);
-
+async function decodeOriented(file: File): Promise<OrientedBitmap> {
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
       return orientedBitmap(bitmap, bitmap.width, bitmap.height, 1, () => bitmap.close());
     } catch {
-      // Дальше сырой кадр.
-    }
-    try {
-      // none даёт пиксели без EXIF: поворот делается один раз при отрисовке.
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'none' });
-      const swap = orientation >= 5 && orientation <= 8;
-      return orientedBitmap(
-        bitmap,
-        swap ? bitmap.height : bitmap.width,
-        swap ? bitmap.width : bitmap.height,
-        orientation,
-        () => bitmap.close(),
-      );
-    } catch {
-      // Дальше Image: браузер уже отдаёт кадр с учётом EXIF.
+      // from-image недоступен: Image уже отдаёт кадр с учётом EXIF.
+      // Повторный поворот по метке здесь нельзя: none в таком браузере может вернуть уже ориентированные пиксели.
     }
   }
 
