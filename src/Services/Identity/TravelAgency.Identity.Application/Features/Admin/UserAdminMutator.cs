@@ -57,6 +57,15 @@ public sealed class UserAdminMutator(
         return ExecuteAsync(targetId, ct => UnblockCore(targetId, ct), cancellationToken);
     }
 
+    public Task<AdminUserMutationResponse> ChangeRightsAsync(
+        Guid targetId,
+        IReadOnlyList<string>? rights,
+        CancellationToken cancellationToken)
+    {
+        EnsureSignedIn();
+        return ExecuteAsync(targetId, ct => ChangeRightsCore(targetId, rights, ct), cancellationToken);
+    }
+
     private async Task<AdminUserMutationResponse> ExecuteAsync(
         Guid targetId,
         Func<CancellationToken, Task<MutationOutcome>> action,
@@ -73,16 +82,17 @@ public sealed class UserAdminMutator(
     {
         var target = await RequireTargetAsync(targetId, cancellationToken);
         if (target.Role == newRole)
-            return MutationOutcome.Quiet(AdminUserMapper.ToDto(target), UserAdminText.RoleUnchanged);
+            return MutationOutcome.Quiet(await MapAsync(target, cancellationToken), UserAdminText.RoleUnchanged);
 
         if (currentUser.UserId == target.Id && target.Role.IsDowngradeTo(newRole))
             throw new BadRequestException(UserAdminText.SelfDowngrade);
 
+        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
+        EnsureStaffTarget(actor, target, newRole);
+
         if (RemovesActiveAdmin(target, newRole, blocking: false)
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)
             throw new BadRequestException(UserAdminText.LastAdmin);
-
-        await EnsureActorStillAdminAsync(cancellationToken);
 
         var oldRole = target.Role;
         var downgrade = oldRole.IsDowngradeTo(newRole);
@@ -104,7 +114,7 @@ public sealed class UserAdminMutator(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return new MutationOutcome(
-            AdminUserMapper.ToDto(target),
+            await MapAsync(target, cancellationToken),
             UserAdminText.RoleChanged,
             Publish: downgrade,
             target.SessionVersion,
@@ -119,11 +129,12 @@ public sealed class UserAdminMutator(
         if (target.IsBlocked)
             throw new ConflictException(UserAdminText.AlreadyBlocked);
 
+        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
+        EnsureStaffTarget(actor, target, newRole: null);
+
         if (RemovesActiveAdmin(target, newRole: null, blocking: true)
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)
             throw new BadRequestException(UserAdminText.LastAdmin);
-
-        await EnsureActorStillAdminAsync(cancellationToken);
 
         var now = DateTime.UtcNow;
         target.Block(reason, currentUser.UserId, now);
@@ -132,7 +143,7 @@ public sealed class UserAdminMutator(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return new MutationOutcome(
-            AdminUserMapper.ToDto(target),
+            await MapAsync(target, cancellationToken),
             UserAdminText.UserBlocked,
             Publish: true,
             target.SessionVersion,
@@ -145,7 +156,8 @@ public sealed class UserAdminMutator(
         if (!target.IsBlocked)
             throw new ConflictException(UserAdminText.NotBlocked);
 
-        await EnsureActorStillAdminAsync(cancellationToken);
+        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
+        EnsureStaffTarget(actor, target, newRole: null);
 
         var now = DateTime.UtcNow;
         target.Unblock(now);
@@ -153,11 +165,67 @@ public sealed class UserAdminMutator(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return new MutationOutcome(
-            AdminUserMapper.ToDto(target),
+            await MapAsync(target, cancellationToken),
             UserAdminText.UserUnblocked,
             Publish: true,
             target.SessionVersion,
             Blocked: false);
+    }
+
+    private async Task<MutationOutcome> ChangeRightsCore(
+        Guid targetId,
+        IReadOnlyList<string>? rights,
+        CancellationToken cancellationToken)
+    {
+        var target = await RequireTargetAsync(targetId, cancellationToken);
+        var actor = await LoadActorAsync(cancellationToken);
+        var current = target.Role == UserRole.Manager
+            ? rightsStore.ReadEnabledCodes(target.Id)
+            : [];
+        var next = ManagerRightsDelegation.Resolve(
+            actor.Role,
+            actor.Rights,
+            actor.User.Id,
+            target.Id,
+            target.Role,
+            current,
+            rights);
+
+        if (current.SequenceEqual(next, StringComparer.Ordinal))
+            return MutationOutcome.Quiet(AdminUserMapper.ToDto(target, current), UserAdminText.RightsUnchanged);
+
+        var granted = next.Except(current, StringComparer.Ordinal).ToArray();
+        var revoked = current.Except(next, StringComparer.Ordinal).ToArray();
+        var row = await rightsStore.GetAsync(target.Id, cancellationToken);
+        if (row is null)
+        {
+            rightsStore.EnsureEmpty(target.Id);
+            row = await rightsStore.GetAsync(target.Id, cancellationToken)
+                ?? throw new NotFoundException(UserAdminText.UserNotFound);
+        }
+
+        row.ReplaceCodes(next);
+        var revokeSession = revoked.Length > 0;
+        if (revokeSession)
+            target.RevokeSessions();
+
+        auditRepository.Stage(UserAdminAudit.RightsChanged(
+            target.Id,
+            actor.User.Id,
+            granted,
+            revoked,
+            DateTime.UtcNow));
+
+        if (revokeSession)
+            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return new MutationOutcome(
+            AdminUserMapper.ToDto(target, next),
+            UserAdminText.RightsChanged,
+            Publish: revokeSession,
+            target.SessionVersion,
+            target.IsBlocked);
     }
 
     private void ApplyRightsRow(Guid userId, UserRole oldRole, UserRole newRole)
@@ -182,11 +250,50 @@ public sealed class UserAdminMutator(
         return target;
     }
 
-    private async Task EnsureActorStillAdminAsync(CancellationToken cancellationToken)
+    private async Task<ActorSnapshot> EnsureActorCanManageStaffAsync(CancellationToken cancellationToken)
+    {
+        var actor = await LoadActorAsync(cancellationToken);
+        if (actor.Role == UserRole.Admin)
+            return actor;
+        if (actor.Role == UserRole.Manager && actor.Rights.Contains(ManagerRights.ManageStaff))
+            return actor;
+        throw new ForbiddenException(UserAdminText.ActorNotAdmin);
+    }
+
+    private async Task<ActorSnapshot> LoadActorAsync(CancellationToken cancellationToken)
     {
         var actor = await userRepository.GetByIdAsync(currentUser.UserId, cancellationToken);
-        if (actor is null || actor.IsBlocked || actor.Role != UserRole.Admin)
+        if (actor is null || actor.IsBlocked)
             throw new ForbiddenException(UserAdminText.ActorNotAdmin);
+
+        var rights = actor.Role == UserRole.Admin
+            ? ManagerRights.All
+            : actor.Role == UserRole.Manager
+                ? rightsStore.ReadEnabledCodes(actor.Id)
+                : [];
+        return new ActorSnapshot(actor, rights);
+    }
+
+    private void EnsureStaffTarget(ActorSnapshot actor, User target, UserRole? newRole)
+    {
+        if (actor.Role == UserRole.Admin)
+            return;
+
+        if (target.Role == UserRole.Admin || newRole == UserRole.Admin)
+            throw new ForbiddenException(UserAdminText.ActorNotAdmin);
+
+        if (target.Role == UserRole.Manager
+            && ManagerRightsDelegation.IsSenior(rightsStore.ReadEnabledCodes(target.Id)))
+            throw new ForbiddenException(UserAdminText.ActorNotAdmin);
+    }
+
+    private async Task<AdminUserDto> MapAsync(User user, CancellationToken cancellationToken)
+    {
+        var rights = user.Role == UserRole.Manager
+            ? rightsStore.ReadEnabledCodes(user.Id)
+            : [];
+        await Task.CompletedTask;
+        return AdminUserMapper.ToDto(user, rights);
     }
 
     private void EnsureSignedIn()
@@ -249,6 +356,11 @@ public sealed class UserAdminMutator(
             parsed = default;
             return false;
         }
+    }
+
+    private sealed record ActorSnapshot(User User, IReadOnlyList<string> Rights)
+    {
+        public UserRole Role => User.Role;
     }
 
     private sealed record MutationOutcome(

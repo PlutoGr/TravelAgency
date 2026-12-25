@@ -37,11 +37,11 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
         return client;
     }
 
-    private HttpClient CreateClientForRole(string role)
+    private HttpClient CreateClientForRole(string role, params string[] rights)
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", Helpers.JwtTokenHelper.GenerateToken(role: role));
+            new AuthenticationHeaderValue("Bearer", Helpers.JwtTokenHelper.GenerateToken(role: role, rights: rights));
         return client;
     }
 
@@ -639,6 +639,17 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
+    public async Task SiteSettings_ManageAsManagerWithSiteSettingsRight_ProxiesToIdentity()
+    {
+        var client = CreateClientForRole(AppRoles.Manager, ManagerRights.SiteSettings);
+
+        var read = await client.GetAsync("/api/v1/site-settings/manage");
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal("/identity/site-settings/manage", (await ReadEchoAsync(read)).Path);
+    }
+
+    [Fact]
     public async Task SiteSettings_ManageAsAdmin_ProxiesToIdentity()
     {
         var client = CreateClientForRole(AppRoles.Admin);
@@ -691,6 +702,19 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
         Assert.Equal(HttpStatusCode.Forbidden, roleChange.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, block.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, unblock.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(ManagerRights.ManageManagerRights)]
+    [InlineData(ManagerRights.ManageStaff)]
+    public async Task AdminUsers_AsManagerWithUsersRight_ProxiesToIdentity(string right)
+    {
+        var client = CreateClientForRole(AppRoles.Manager, right);
+
+        var list = await client.GetAsync("/api/v1/admin/users");
+
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal("admin-users-route", (await ReadEchoAsync(list)).RouteId);
     }
 
     [Fact]

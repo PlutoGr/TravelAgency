@@ -4,6 +4,7 @@ using TravelAgency.Identity.Domain.Entities;
 using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
 using TravelAgency.Identity.Infrastructure.Persistence;
+using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Identity.Infrastructure.Repositories;
 
@@ -46,7 +47,9 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
         bool? blocked,
         int page,
         int pageSize,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool seniorOnly = false,
+        bool managersOnly = false)
     {
         var query = dbContext.Users.AsNoTracking().AsQueryable();
 
@@ -82,6 +85,18 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
 
         if (role is not null)
             query = query.Where(user => user.Role == role);
+
+        if (managersOnly)
+            query = query.Where(user => user.Role == UserRole.Manager);
+
+        if (seniorOnly)
+        {
+            query = query.Where(user =>
+                user.Role == UserRole.Manager
+                && dbContext.ManagerRights.Any(row =>
+                    row.UserId == user.Id
+                    && row.CodesJson.Contains("\"" + ManagerRights.ManageManagerRights + "\"")));
+        }
 
         if (blocked is true)
             query = query.Where(user => user.BlockedAt != null);

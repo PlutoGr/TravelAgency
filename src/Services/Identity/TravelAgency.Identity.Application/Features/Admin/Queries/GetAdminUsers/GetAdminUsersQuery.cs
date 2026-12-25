@@ -3,11 +3,12 @@ using MediatR;
 using TravelAgency.Identity.Application.DTOs;
 using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
+using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Identity.Application.Features.Admin.Queries.GetAdminUsers;
 
-public sealed record GetAdminUsersQuery(string? Query, string? Role, string? Status, int Page)
+public sealed record GetAdminUsersQuery(string? Query, string? Role, string? Status, int Page, bool Senior)
     : IRequest<AdminUserListDto>;
 
 public sealed class GetAdminUsersQueryValidator : AbstractValidator<GetAdminUsersQuery>
@@ -35,17 +36,28 @@ public sealed class GetAdminUsersQueryValidator : AbstractValidator<GetAdminUser
     }
 }
 
-public sealed class GetAdminUsersQueryHandler(IUserRepository userRepository)
+public sealed class GetAdminUsersQueryHandler(
+    IUserRepository userRepository,
+    IManagerRightsStore rightsStore,
+    ICurrentUserService currentUser)
     : IRequestHandler<GetAdminUsersQuery, AdminUserListDto>
 {
     public async Task<AdminUserListDto> Handle(GetAdminUsersQuery query, CancellationToken cancellationToken)
     {
+        var actor = await AdminActorAccess.LoadAsync(currentUser, userRepository, rightsStore, cancellationToken);
+
         UserRole? role = string.IsNullOrWhiteSpace(query.Role)
             ? null
             : UserRoleExtensions.FromString(query.Role);
         bool? blocked = string.IsNullOrWhiteSpace(query.Status)
             ? null
             : query.Status.Equals(UserAdminText.BlockedStatus, StringComparison.OrdinalIgnoreCase);
+
+        var managersOnly = !actor.SeesFullUserList;
+        if (managersOnly && role is not null && role != UserRole.Manager)
+        {
+            return new AdminUserListDto([], 0, query.Page, UserAdminText.PageSize);
+        }
 
         var term = string.IsNullOrWhiteSpace(query.Query) ? null : query.Query.Trim();
         var (items, total) = await userRepository.SearchAsync(
@@ -54,10 +66,15 @@ public sealed class GetAdminUsersQueryHandler(IUserRepository userRepository)
             blocked,
             query.Page,
             UserAdminText.PageSize,
-            cancellationToken);
+            cancellationToken,
+            seniorOnly: query.Senior,
+            managersOnly: managersOnly);
 
+        var rights = await rightsStore.ReadManyAsync(items.Select(item => item.Id).ToList(), cancellationToken);
         return new AdminUserListDto(
-            items.Select(AdminUserMapper.ToDto).ToList(),
+            items.Select(item => AdminUserMapper.ToDto(
+                item,
+                rights.TryGetValue(item.Id, out var codes) ? codes : [])).ToList(),
             total,
             query.Page,
             UserAdminText.PageSize);

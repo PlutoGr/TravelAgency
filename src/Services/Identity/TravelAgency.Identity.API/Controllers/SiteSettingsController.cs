@@ -25,7 +25,7 @@ public class SiteSettingsController(IMediator mediator) : ControllerBase
     }
 
     [HttpGet("manage")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireSiteSettings)]
     [ProducesResponseType(typeof(SiteSettingsAdminDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -37,7 +37,7 @@ public class SiteSettingsController(IMediator mediator) : ControllerBase
     }
 
     [HttpPut("manage")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireSiteSettings)]
     [ProducesResponseType(typeof(SiteSettingsAdminDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -50,7 +50,7 @@ public class SiteSettingsController(IMediator mediator) : ControllerBase
     }
 
     [HttpGet("manage/audit")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireSiteSettings)]
     [ProducesResponseType(typeof(IReadOnlyList<SiteSettingsAuditItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

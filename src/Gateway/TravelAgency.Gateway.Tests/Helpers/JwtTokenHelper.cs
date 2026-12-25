@@ -15,15 +15,17 @@ public static class JwtTokenHelper
     /// <summary>
     /// Generates a valid JWT for the Gateway with Client role.
     /// </summary>
-    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client)
+    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client, params string[] rights)
     {
         var id = userId ?? Guid.NewGuid();
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, id.ToString()),
             new Claim(ClaimTypes.Role, role),
             new Claim(JwtRegisteredClaimNames.Sub, id.ToString()),
         };
+        foreach (var code in rights)
+            claims.Add(new Claim(ManagerRights.ClaimType, code));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GatewayWebApplicationFactory.JwtSigningKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

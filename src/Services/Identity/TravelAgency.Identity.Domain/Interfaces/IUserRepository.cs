@@ -18,7 +18,9 @@ public interface IUserRepository
         bool? blocked,
         int page,
         int pageSize,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool seniorOnly = false,
+        bool managersOnly = false);
 
     Task<int> CountActiveAdminsAsync(CancellationToken ct = default);
 
