@@ -11,7 +11,7 @@ export type ComposerFile = {
   name: string;
   sizeBytes: number;
   contentType: string;
-  phase: 'uploading' | 'ready' | 'error';
+  phase: 'queued' | 'uploading' | 'ready' | 'error';
   progress: number;
   error: string | null;
   canRetry: boolean;
@@ -31,11 +31,22 @@ type Bucket = {
 
 const EMPTY_FILES: ComposerFile[] = [];
 const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
+/** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
+export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
+
+type UploadJob = {
+  key: string;
+  fileKey: string;
+  file: File;
+  target: { clientId: string | null };
+  started: number;
+};
 
 const buckets = new Map<string, Bucket>();
 const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
+const waiting: UploadJob[] = [];
 let epoch = 0;
 let sequence = 0;
 
@@ -109,7 +120,7 @@ export function enqueueComposerFiles(
       name: file.name || 'Файл',
       sizeBytes: file.size,
       contentType: file.type,
-      phase: problem ? 'error' : 'uploading',
+      phase: problem ? 'error' : 'queued',
       progress: 0,
       error: problem,
       canRetry: false,
@@ -119,12 +130,13 @@ export function enqueueComposerFiles(
     added.push(row);
   }
   bucket.files = [...bucket.files, ...added];
-  notify(name);
   for (const row of added) {
-    if (row.phase === 'uploading' && row.file) {
-      void runUpload(name, row.key, row.file, target, started);
+    if (row.phase === 'queued' && row.file) {
+      waiting.push({ key: name, fileKey: row.key, file: row.file, target, started });
     }
   }
+  pumpUploads();
+  notify(name);
   return overflow ? 'В одном сообщении не больше 10 файлов. Лишние не добавлены.' : null;
 }
 
@@ -136,9 +148,10 @@ export function retryComposerFile(
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   const row = bucket?.files.find((item) => item.key === fileKey);
-  if (!row?.file || !row.canRetry || row.phase === 'uploading') return;
-  updateFile(name, fileKey, { phase: 'uploading', progress: 0, error: null, canRetry: false });
-  void runUpload(name, fileKey, row.file, target, epoch);
+  if (!row?.file || !row.canRetry || row.phase === 'uploading' || row.phase === 'queued') return;
+  updateFile(name, fileKey, { phase: 'queued', progress: 0, error: null, canRetry: false });
+  waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
+  pumpUploads();
 }
 
 export function removeComposerFile(key: string, fileKey: string): void {
@@ -147,11 +160,13 @@ export function removeComposerFile(key: string, fileKey: string): void {
   if (!bucket) return;
   const row = bucket.files.find((item) => item.key === fileKey);
   if (!row) return;
+  dropWaiting(fileKey);
   stops.get(fileKey)?.abort();
   stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
   notify(name);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
+  pumpUploads();
 }
 
 /** Забирает текст и готовые файлы. Неготовые остаются в черновике. */
@@ -161,7 +176,7 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
   if (!bucket) {
     return null;
   }
-  if (bucket.files.some((item) => item.phase === 'uploading')) return null;
+  if (bucket.files.some((item) => item.phase === 'uploading' || item.phase === 'queued')) return null;
   const ready = bucket.files.filter((item) => item.phase === 'ready' && item.mediaId);
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
@@ -206,6 +221,7 @@ export function adoptComposerDraft(from: string, to: string): void {
  */
 export function discardComposerDrafts(): Promise<void> {
   epoch += 1;
+  waiting.length = 0;
   for (const controller of stops.values()) controller.abort();
   stops.clear();
   const ids: string[] = [];
@@ -224,6 +240,7 @@ export function discardComposerDrafts(): Promise<void> {
 
 export function resetComposerDraftsForTests(): void {
   epoch += 1;
+  waiting.length = 0;
   for (const controller of stops.values()) controller.abort();
   stops.clear();
   buckets.clear();
@@ -272,6 +289,35 @@ function updateFile(key: string, fileKey: string, patch: Partial<ComposerFile>):
   if (touched) notify(found.name);
 }
 
+function dropWaiting(fileKey: string): void {
+  for (let index = waiting.length - 1; index >= 0; index -= 1) {
+    if (waiting[index]?.fileKey === fileKey) waiting.splice(index, 1);
+  }
+}
+
+function activeUploads(): number {
+  let count = 0;
+  for (const bucket of buckets.values()) {
+    for (const file of bucket.files) {
+      if (file.phase === 'uploading') count += 1;
+    }
+  }
+  return count;
+}
+
+function pumpUploads(): void {
+  while (activeUploads() < CHAT_ATTACHMENT_UPLOAD_CONCURRENCY && waiting.length > 0) {
+    const job = waiting.shift();
+    if (!job) return;
+    if (job.started !== epoch) continue;
+    const found = locate(job.key, job.fileKey);
+    const row = found?.bucket.files.find((item) => item.key === job.fileKey);
+    if (!found || !row || row.phase !== 'queued' || !row.file) continue;
+    updateFile(found.name, job.fileKey, { phase: 'uploading', progress: 0, error: null, canRetry: false });
+    runUpload(found.name, job.fileKey, row.file, job.target, job.started);
+  }
+}
+
 function runUpload(
   key: string,
   fileKey: string,
@@ -283,6 +329,7 @@ function runUpload(
   stops.set(fileKey, controller);
   void finishUpload(key, fileKey, file, target, started, controller).finally(() => {
     if (stops.get(fileKey) === controller) stops.delete(fileKey);
+    pumpUploads();
   });
 }
 
