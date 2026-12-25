@@ -311,6 +311,7 @@ public sealed class MediaFileRepository : IMediaFileRepository
             .Include(file => file.Thumbnails)
             .Where(file => file.Purpose == MediaPurposes.ChatAttachment
                 && file.Status == MediaFileStatus.Active
+                && !file.ChatAttached
                 && file.UploadedAt <= uploadedAtOrBefore)
             .OrderBy(file => file.UploadedAt)
             .ThenBy(file => file.Id)
@@ -364,6 +365,35 @@ public sealed class MediaFileRepository : IMediaFileRepository
 
         return updated == 1;
     }
+
+    public async Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
+        int limit,
+        CancellationToken ct = default)
+    {
+        if (limit <= 0)
+            return [];
+
+        return await _db.MediaFiles
+            .Include(file => file.Thumbnails)
+            .Where(file => file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Deleted
+                && !file.ChatAttached
+                && !file.StorageKey.StartsWith("purged/"))
+            .OrderBy(file => file.UploadedAt)
+            .ThenBy(file => file.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+    }
+
+    public Task ForgetDeletedChatBytesAsync(Guid id, string purgedKey, CancellationToken ct = default) =>
+        _db.MediaFiles
+            .Where(file => file.Id == id
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Deleted
+                && !file.StorageKey.StartsWith("purged/"))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.StorageKey, purgedKey),
+                ct);
 
     internal static void FailReservationIfConflictPersists(int attempt, Exception exception)
     {

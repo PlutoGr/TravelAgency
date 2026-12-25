@@ -129,4 +129,12 @@ public interface IMediaFileRepository
         Guid id,
         DateTimeOffset uploadedAtOrBefore,
         CancellationToken ct = default);
+
+    /// <summary>Удалённые непривязанные вложения чата, чьи байты ещё не стёрты из хранилища.</summary>
+    Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>Забывает ключ хранилища после повторного удаления байтов.</summary>
+    Task ForgetDeletedChatBytesAsync(Guid id, string purgedKey, CancellationToken ct = default);
 }

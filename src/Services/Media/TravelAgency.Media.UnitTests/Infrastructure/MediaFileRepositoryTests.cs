@@ -143,6 +143,8 @@ public class MediaFileRepositoryTests
 
         var repository = new MediaFileRepository(db);
         (await repository.BindChatAttachmentsAsync([sent.Id])).Should().Equal(sent.Id);
+        (await repository.ListExpiredChatAttachmentsAsync(cutoff, 32)).Select(file => file.Id)
+            .Should().Equal(expired.Id);
         (await repository.TryMarkUnattachedChatDeletedAsync(sent.Id, cutoff)).Should().BeFalse();
         (await repository.TryMarkUnattachedChatDeletedAsync(expired.Id, uploadedAt.AddHours(-1))).Should().BeFalse();
         (await repository.TryMarkUnattachedChatDeletedAsync(expired.Id, cutoff)).Should().BeTrue();

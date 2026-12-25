@@ -21,6 +21,8 @@ public class UnsentChatAttachmentCleanupTests
     {
         var file = ChatFile("quarantine/a.pdf");
         var repository = Substitute.For<IMediaFileRepository>();
+        repository.ListDeletedUnpurgedChatAttachmentsAsync(32, Arg.Any<CancellationToken>())
+            .Returns([]);
         repository.ListExpiredChatAttachmentsAsync(UploadedAt, 32, Arg.Any<CancellationToken>())
             .Returns([file]);
         repository.TryMarkUnattachedChatDeletedAsync(file.Id, UploadedAt, Arg.Any<CancellationToken>())
@@ -43,6 +45,8 @@ public class UnsentChatAttachmentCleanupTests
     {
         var file = ChatFile("quarantine/a.pdf");
         var repository = Substitute.For<IMediaFileRepository>();
+        repository.ListDeletedUnpurgedChatAttachmentsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([]);
         repository.ListExpiredChatAttachmentsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns([file]);
         var storage = Substitute.For<IStorageService>();

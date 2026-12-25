@@ -647,6 +647,40 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Cleanup_BoundOlderFiles_DoNotBlockUnsentDeletion()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var referenced = new HashSet<Guid>();
+        for (var i = 0; i < 32; i++)
+        {
+            var sent = await SeedChatFileAsync(
+                uploadedAt.AddMinutes(i),
+                $"quarantine/owner/sent-{i}.pdf",
+                ScanStatuses.Pending);
+            referenced.Add(sent.Id);
+        }
+
+        var unsent = await SeedChatFileAsync(
+            uploadedAt.AddHours(1),
+            "quarantine/owner/unsent.pdf",
+            ScanStatuses.Pending);
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Where(referenced.Contains).ToHashSet());
+            });
+
+        _factory.Clock.UtcNow = uploadedAt.AddDays(2);
+        await CleanupAsync();
+
+        (await LoadAsync(unsent.Id)).Status.Should().Be(MediaFileStatus.Deleted);
+        foreach (var id in referenced)
+            (await LoadAsync(id)).ChatAttached.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Cleanup_ChatUnavailable_DoesNotDelete()
     {
         var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);

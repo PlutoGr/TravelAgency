@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Application.Settings;
-using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Interfaces;
 
@@ -27,39 +26,54 @@ public sealed class UnsentChatAttachmentCleanup(
         var ttl = settings.Ttl <= TimeSpan.Zero ? TimeSpan.FromHours(24) : settings.Ttl;
         var batch = settings.BatchSize <= 0 ? 1 : settings.BatchSize;
         var cutoff = time.GetUtcNow() - ttl;
-        var files = await repository.ListExpiredChatAttachmentsAsync(cutoff, batch, ct);
-        if (files.Count == 0)
-            return;
 
-        IReadOnlySet<Guid> referenced;
-        try
-        {
-            referenced = await chat.ListReferencedAsync(files.Select(file => file.Id).ToArray(), ct);
-        }
-        catch (ChatDirectoryUnavailableException ex)
-        {
-            logger.LogWarning(ex, "Уборка вложений чата отложена: Chat недоступен");
-            return;
-        }
+        await RetryUnpurgedAsync(batch, ct);
 
-        var stale = new List<MediaFile>();
-        foreach (var file in files)
+        for (var round = 0; round < 32; round++)
         {
             ct.ThrowIfCancellationRequested();
-            if (file.ChatAttached || referenced.Contains(file.Id))
+            var files = await repository.ListExpiredChatAttachmentsAsync(cutoff, batch, ct);
+            if (files.Count == 0)
+                return;
+
+            IReadOnlySet<Guid> referenced;
+            try
             {
-                if (!file.ChatAttached)
-                    await repository.BindChatAttachmentsAsync([file.Id], ct);
-                continue;
+                referenced = await chat.ListReferencedAsync(files.Select(file => file.Id).ToArray(), ct);
+            }
+            catch (ChatDirectoryUnavailableException ex)
+            {
+                logger.LogWarning(ex, "Уборка вложений чата отложена: Chat недоступен");
+                return;
             }
 
-            stale.Add(file);
-        }
+            var stale = new List<MediaFile>();
+            var bound = 0;
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (file.ChatAttached || referenced.Contains(file.Id))
+                {
+                    if (!file.ChatAttached)
+                    {
+                        await repository.BindChatAttachmentsAsync([file.Id], ct);
+                        bound++;
+                    }
 
-        foreach (var file in stale)
-        {
-            ct.ThrowIfCancellationRequested();
-            await TryDeleteAsync(file, cutoff, ct);
+                    continue;
+                }
+
+                stale.Add(file);
+            }
+
+            foreach (var file in stale)
+            {
+                ct.ThrowIfCancellationRequested();
+                await TryDeleteAsync(file, cutoff, ct);
+            }
+
+            if (bound == 0 || files.Count < batch)
+                return;
         }
     }
 
@@ -85,6 +99,22 @@ public sealed class UnsentChatAttachmentCleanup(
         if (!await repository.TryMarkUnattachedChatDeletedAsync(file.Id, cutoff, ct))
             return;
 
+        await PurgeBytesAsync(file, ct);
+    }
+
+    private async Task RetryUnpurgedAsync(int batch, CancellationToken ct)
+    {
+        var leftover = await repository.ListDeletedUnpurgedChatAttachmentsAsync(batch, ct);
+        foreach (var file in leftover)
+        {
+            ct.ThrowIfCancellationRequested();
+            await PurgeBytesAsync(file, ct);
+        }
+    }
+
+    private async Task PurgeBytesAsync(MediaFile file, CancellationToken ct)
+    {
+        var failed = false;
         foreach (var key in StorageKeys(file))
         {
             try
@@ -97,9 +127,13 @@ public sealed class UnsentChatAttachmentCleanup(
             }
             catch (Exception ex)
             {
+                failed = true;
                 logger.LogWarning(ex, "Объект {StorageKey} вложения {MediaId} не удалён", key, file.Id);
             }
         }
+
+        if (!failed)
+            await repository.ForgetDeletedChatBytesAsync(file.Id, $"purged/{file.Id:N}", ct);
     }
 
     internal static IReadOnlyList<string> StorageKeys(MediaFile file)
