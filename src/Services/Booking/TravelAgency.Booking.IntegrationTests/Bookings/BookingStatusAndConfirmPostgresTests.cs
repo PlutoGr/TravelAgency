@@ -36,6 +36,8 @@ public class BookingStatusAndConfirmPostgresTests
 
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", JwtTokenHelper.GenerateToken(_managerId, AppRoles.Manager));
+        var taken = await _client.PostAsJsonAsync($"/bookings/{booking!.Id}/take", new TakeBookingRequest(null));
+        taken.StatusCode.Should().Be(HttpStatusCode.OK, await taken.Content.ReadAsStringAsync());
         var inProgress = await _client.PatchAsJsonAsync(
             $"/bookings/{booking!.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));

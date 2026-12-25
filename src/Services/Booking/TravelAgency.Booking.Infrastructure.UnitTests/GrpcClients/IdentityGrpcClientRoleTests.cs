@@ -27,6 +27,19 @@ public class IdentityGrpcClientRoleTests
 
         result.UserFound.Should().BeTrue();
         result.Role.Should().Be(AppRoles.Manager);
+        result.IsBlocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetUserRoleAsync_WhenUserIsBlocked_ReturnsBlockedFlag()
+    {
+        using var host = await CreateTestServerAsync(new CallPlan(Role: AppRoles.Manager, IsBlocked: true));
+        var client = CreateClient(host);
+
+        var result = await client.GetUserRoleAsync(Guid.NewGuid(), CancellationToken.None);
+
+        result.UserFound.Should().BeTrue();
+        result.IsBlocked.Should().BeTrue();
     }
 
     [Fact]
@@ -164,7 +177,8 @@ public class IdentityGrpcClientRoleTests
         string Role = AppRoles.Manager,
         string Phone = "+79991234567",
         string DisplayName = "Test Manager",
-        string AvatarUrl = "");
+        string AvatarUrl = "",
+        bool IsBlocked = false);
 
     private sealed class MockIdentityGrpcService : IdentityGrpc.IdentityGrpcBase
     {
@@ -190,7 +204,8 @@ public class IdentityGrpcClientRoleTests
                 LastName = "Manager",
                 Role = _plan.Role,
                 DisplayName = _plan.DisplayName,
-                AvatarUrl = _plan.AvatarUrl
+                AvatarUrl = _plan.AvatarUrl,
+                IsBlocked = _plan.IsBlocked
             });
         }
 

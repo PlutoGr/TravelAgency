@@ -122,18 +122,17 @@ public class AssignManagerCommandHandlerTests
             .Setup(c => c.GetUserSummaryAsync(ClientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserSummary?)null);
 
-        var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null);
+        var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null, ActorId);
         _bookingRepoMock
             .Setup(r => r.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
         var result = await _handler.Handle(
-            new AssignManagerCommand(booking.Id, new AssignManagerRequest(TargetManagerId, null, "передача")),
+            new AssignManagerCommand(booking.Id, new AssignManagerRequest(TargetManagerId, ActorId, "передача")),
             CancellationToken.None);
 
         result.AssignedManagerId.Should().Be(TargetManagerId);
-        result.AssignmentHistory.Should().ContainSingle();
-        result.AssignmentHistory![0].Comment.Should().Be("передача");
+        result.AssignmentHistory.Should().Contain(item => item.Comment == "передача" && item.NewManagerId == TargetManagerId);
         result.AssignedManagerName.Should().Be("Test Manager");
     }
 }

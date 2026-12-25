@@ -3,6 +3,7 @@ using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.Exceptions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Interfaces;
 
@@ -23,12 +24,15 @@ public sealed class GetManagerBookingsQueryHandler(
         if (assigned is not ("me" or "queue" or "all"))
             throw new BadRequestException("assigned must be me, queue, or all.");
 
+        if (assigned == "queue")
+            BookingAccessPolicy.EnsureCanListQueue(currentUser);
+
         var bookings = await bookingRepository.GetAllForManagersAsync(cancellationToken);
         IReadOnlyList<Domain.Entities.Booking> filtered = assigned switch
         {
             "me" => bookings.Where(b => b.AssignedManagerId == currentUser.UserId).ToList(),
             "queue" => bookings.Where(b => b.AssignedManagerId is null).ToList(),
-            _ => bookings
+            _ => bookings.Where(b => BookingAccessPolicy.CanView(currentUser, b)).ToList()
         };
 
         return await BookingView.ForStaffListAsync(filtered, identityGrpcClient, cancellationToken);

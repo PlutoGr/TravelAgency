@@ -4,6 +4,7 @@ using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.Exceptions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Entities;
 using TravelAgency.Booking.Domain.Enums;
@@ -28,6 +29,8 @@ public sealed class ChangeBookingStatusCommandHandler(
             ?? throw new NotFoundException($"Booking '{command.BookingId}' was not found.");
 
         EnforceAuthorizationPolicy(booking, command.Request.NewStatus);
+        if (currentUser.Role is AppRoles.Manager or AppRoles.Admin)
+            BookingAccessPolicy.EnsureCanManage(currentUser, booking);
 
         var oldStatus = booking.Status;
         booking.TransitionTo(command.Request.NewStatus, currentUser.UserId);

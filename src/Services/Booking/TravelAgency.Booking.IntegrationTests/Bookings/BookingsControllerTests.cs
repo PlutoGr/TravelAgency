@@ -35,6 +35,12 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     private void ClearAuthorization() =>
         _client.DefaultRequestHeaders.Authorization = null;
 
+    private async Task TakeCreatedAsync(Guid bookingId)
+    {
+        var taken = await _client.PostAsJsonAsync($"/bookings/{bookingId}/take", new TakeBookingRequest(null));
+        taken.EnsureSuccessStatusCode();
+    }
+
     private async Task<BookingDto> CreateBookingAsClientAsync(Guid? tourId = null, string? comment = null)
     {
         AuthorizeAsClient();
@@ -197,6 +203,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         var statusRequest = new ChangeBookingStatusRequest(BookingStatus.InProgress);
         var response = await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status", statusRequest);
 
@@ -254,6 +261,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         var statusRequest = new ChangeBookingStatusRequest(BookingStatus.Closed);
         var response = await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status", statusRequest);
 
@@ -279,6 +287,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         var statusRequest = new ChangeBookingStatusRequest(BookingStatus.InProgress);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status", statusRequest);
 
@@ -328,6 +337,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
             .ThrowsAsync(new TourUnavailableException());
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 
@@ -343,6 +353,9 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     public async Task CreateProposal_OnCancelledBooking_ShouldReturn422()
     {
         var created = await CreateBookingAsClientAsync();
+
+        AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
 
         // Cancel the booking as client
         AuthorizeAsClient();
@@ -363,6 +376,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 
@@ -386,6 +400,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 
@@ -414,6 +429,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 
@@ -451,6 +467,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
         await _client.PostAsJsonAsync($"/bookings/{created.Id}/proposal",
@@ -469,6 +486,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var created = await CreateBookingAsClientAsync();
 
         AuthorizeAsManager();
+        await TakeCreatedAsync(created.Id);
         await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 

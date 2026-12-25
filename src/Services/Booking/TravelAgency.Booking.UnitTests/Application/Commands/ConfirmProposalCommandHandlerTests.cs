@@ -32,7 +32,7 @@ public class ConfirmProposalCommandHandlerTests
 
     private BookingEntity CreateBookingWithProposal(Guid? clientId = null)
     {
-        var booking = BookingEntity.Create(clientId ?? ClientId, Guid.NewGuid(), null);
+        var booking = BookingEntity.Create(clientId ?? ClientId, Guid.NewGuid(), null, ManagerId);
         booking.TransitionTo(BookingStatus.InProgress, ManagerId);
         booking.AddProposal(ManagerId, CreateTourSnapshot(), "notes");
         booking.TransitionTo(BookingStatus.ProposalSent, ManagerId);

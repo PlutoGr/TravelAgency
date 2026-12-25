@@ -3,6 +3,7 @@ using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.Exceptions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -21,6 +22,8 @@ public sealed class ConfirmProposalCommandHandler(
             ?? throw new NotFoundException($"Booking '{command.BookingId}' was not found.");
 
         EnforceAuthorizationPolicy(booking);
+        if (currentUser.Role is AppRoles.Manager or AppRoles.Admin)
+            BookingAccessPolicy.EnsureCanManage(currentUser, booking);
 
         booking.ConfirmProposal(command.Request.ProposalId);
         await unitOfWork.SaveChangesAsync(cancellationToken);

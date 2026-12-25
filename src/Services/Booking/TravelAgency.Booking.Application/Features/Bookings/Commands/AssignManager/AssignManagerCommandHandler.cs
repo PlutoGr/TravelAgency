@@ -26,9 +26,13 @@ public sealed class AssignManagerCommandHandler(
         var target = await identityGrpcClient.GetUserRoleAsync(command.Request.ManagerId, cancellationToken);
         if (!target.UserFound || target.Role != AppRoles.Manager)
             throw new BadRequestException("Указанный пользователь не менеджер.");
+        if (target.IsBlocked)
+            throw new BadRequestException("Указанный менеджер заблокирован.");
 
         var booking = await bookingRepository.GetByIdAsync(command.BookingId, cancellationToken)
             ?? throw new NotFoundException($"Booking '{command.BookingId}' was not found.");
+
+        BookingAccessPolicy.EnsureCanManage(currentUser, booking);
 
         var previousManagerId = booking.AssignedManagerId;
         var changed = booking.AssignManager(

@@ -31,7 +31,7 @@ public class ChangeBookingStatusCommandHandlerTests
     }
 
     private BookingEntity CreateNewBooking(Guid? clientId = null) =>
-        BookingEntity.Create(clientId ?? ClientId, Guid.NewGuid(), null);
+        BookingEntity.Create(clientId ?? ClientId, Guid.NewGuid(), null, clientId is null ? ManagerId : null);
 
     [Fact]
     public async Task Handle_Manager_CanTransitionNewToInProgress()

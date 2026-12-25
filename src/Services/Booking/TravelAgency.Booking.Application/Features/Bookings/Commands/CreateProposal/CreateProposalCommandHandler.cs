@@ -3,6 +3,7 @@ using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.Exceptions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Booking.Domain.ValueObjects;
@@ -25,6 +26,8 @@ public sealed class CreateProposalCommandHandler(
 
         var booking = await bookingRepository.GetByIdAsync(command.BookingId, cancellationToken)
             ?? throw new NotFoundException($"Booking '{command.BookingId}' was not found.");
+
+        BookingAccessPolicy.EnsureCanManage(currentUser, booking);
 
         var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
             booking.TourId, cancellationToken);

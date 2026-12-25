@@ -36,7 +36,7 @@ public class IdentityGrpcServiceTests
         UserSummaryResponse.Descriptor.Fields.InDeclarationOrder()
             .Select(field => field.Name)
             .Should()
-            .Equal("user_id", "email", "first_name", "last_name", "role", "avatar_url", "display_name");
+            .Equal("user_id", "email", "first_name", "last_name", "role", "avatar_url", "display_name", "is_blocked");
 
         response.UserId.Should().Be(user.Id.ToString());
         response.Email.Should().Be("marina.private@example.com");
@@ -45,10 +45,29 @@ public class IdentityGrpcServiceTests
         response.Role.Should().Be("Manager");
         response.AvatarUrl.Should().Be(ProfileMapper.BuildAvatarUrl(avatarId));
         response.DisplayName.Should().Be("Марина Иванова");
+        response.IsBlocked.Should().BeFalse();
         response.ToString().Should().NotContain("+79995550001");
         response.ToString().Should().NotContain("city");
         response.ToString().Should().NotContain("about");
         response.ToString().Should().NotContain("phone");
+    }
+
+    [Fact]
+    public async Task GetUserSummary_ReportsBlockedFlag()
+    {
+        var user = User.Create("blocked@example.com", "hash", "Иван", "Петров", null, UserRole.Manager);
+        user.Block("спам", Guid.NewGuid(), new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc));
+        var repository = new Mock<IUserRepository>();
+        repository
+            .Setup(repo => repo.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        var response = await new IdentityGrpcService(repository.Object).GetUserSummary(
+            new GetUserSummaryRequest { UserId = user.Id.ToString() },
+            new TestServerCallContext());
+
+        response.IsBlocked.Should().BeTrue();
+        response.Role.Should().Be("Manager");
     }
 
     [Fact]
