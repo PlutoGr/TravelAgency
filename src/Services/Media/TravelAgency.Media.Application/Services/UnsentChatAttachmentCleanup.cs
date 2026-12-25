@@ -99,7 +99,8 @@ public sealed class UnsentChatAttachmentCleanup(
         if (!await repository.TryMarkUnattachedChatDeletedAsync(file.Id, cutoff, ct))
             return;
 
-        await PurgeBytesAsync(file, ct);
+        var current = await repository.GetByIdAsync(file.Id, ct) ?? file;
+        await PurgeBytesAsync(current, file, ct);
     }
 
     private async Task RetryUnpurgedAsync(int batch, CancellationToken ct)
@@ -108,14 +109,15 @@ public sealed class UnsentChatAttachmentCleanup(
         foreach (var file in leftover)
         {
             ct.ThrowIfCancellationRequested();
-            await PurgeBytesAsync(file, ct);
+            var current = await repository.GetByIdAsync(file.Id, ct) ?? file;
+            await PurgeBytesAsync(current, file, ct);
         }
     }
 
-    private async Task PurgeBytesAsync(MediaFile file, CancellationToken ct)
+    private async Task PurgeBytesAsync(MediaFile current, MediaFile snapshot, CancellationToken ct)
     {
         var failed = false;
-        foreach (var key in StorageKeys(file))
+        foreach (var key in StorageKeys(current).Concat(StorageKeys(snapshot)).Distinct(StringComparer.Ordinal))
         {
             try
             {
@@ -128,12 +130,12 @@ public sealed class UnsentChatAttachmentCleanup(
             catch (Exception ex)
             {
                 failed = true;
-                logger.LogWarning(ex, "Объект {StorageKey} вложения {MediaId} не удалён", key, file.Id);
+                logger.LogWarning(ex, "Объект {StorageKey} вложения {MediaId} не удалён", key, current.Id);
             }
         }
 
         if (!failed)
-            await repository.ForgetDeletedChatBytesAsync(file.Id, $"purged/{file.Id:N}", ct);
+            await repository.ForgetDeletedChatBytesAsync(current.Id, $"purged/{current.Id:N}", ct);
     }
 
     internal static IReadOnlyList<string> StorageKeys(MediaFile file)

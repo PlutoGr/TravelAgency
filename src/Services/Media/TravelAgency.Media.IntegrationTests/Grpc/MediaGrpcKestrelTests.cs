@@ -162,8 +162,14 @@ public sealed class MediaGrpcKestrelTests : IClassFixture<MediaGrpcKestrelFixtur
         var tour = await _fixture.SeedTourImageAsync(ownerId.ToString());
         var (client, _) = CreateClient();
 
-        var response = await client.BindChatAttachmentsAsync(
+        var mixed = await client.BindChatAttachmentsAsync(
             new BindChatAttachmentsRequest { Ids = { file.Id.ToString(), tour.Id.ToString() } },
+            AuthHeaders());
+        mixed.Ids.Should().BeEmpty();
+        (await _fixture.LoadAsync(file.Id)).ChatAttached.Should().BeFalse();
+
+        var response = await client.BindChatAttachmentsAsync(
+            new BindChatAttachmentsRequest { Ids = { file.Id.ToString() } },
             AuthHeaders());
 
         response.Ids.Should().Equal(file.Id.ToString());

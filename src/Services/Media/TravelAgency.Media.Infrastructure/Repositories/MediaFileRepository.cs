@@ -326,19 +326,48 @@ public sealed class MediaFileRepository : IMediaFileRepository
         if (ids.Count == 0)
             return [];
 
-        var files = await _db.MediaFiles
-            .Where(file => ids.Contains(file.Id)
+        var wanted = ids.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (wanted.Length == 0)
+            return [];
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var active = await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
                 && file.Purpose == MediaPurposes.ChatAttachment
                 && file.Status == MediaFileStatus.Active)
+            .Select(file => file.Id)
             .ToListAsync(ct);
 
-        foreach (var file in files)
-            file.MarkChatAttached();
+        if (active.Count != wanted.Length)
+        {
+            await tx.RollbackAsync(ct);
+            return [];
+        }
 
-        if (files.Count > 0)
-            await _db.SaveChangesAsync(ct);
+        await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.ChatAttached, true),
+                ct);
 
-        return files.Select(file => file.Id).ToArray();
+        var bound = await _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Active
+                && file.ChatAttached)
+            .Select(file => file.Id)
+            .ToListAsync(ct);
+
+        if (bound.Count != wanted.Length)
+        {
+            await tx.RollbackAsync(ct);
+            return [];
+        }
+
+        await tx.CommitAsync(ct);
+        return bound;
     }
 
     public async Task<bool> TryMarkUnattachedChatDeletedAsync(

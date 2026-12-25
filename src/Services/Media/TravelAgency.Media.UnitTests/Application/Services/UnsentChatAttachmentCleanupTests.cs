@@ -27,6 +27,7 @@ public class UnsentChatAttachmentCleanupTests
             .Returns([file]);
         repository.TryMarkUnattachedChatDeletedAsync(file.Id, UploadedAt, Arg.Any<CancellationToken>())
             .Returns(true);
+        repository.GetByIdAsync(file.Id, Arg.Any<CancellationToken>()).Returns(file);
         var storage = Substitute.For<IStorageService>();
         var chat = Substitute.For<IChatAttachmentLookup>();
         chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
@@ -38,6 +39,45 @@ public class UnsentChatAttachmentCleanupTests
 
         await repository.Received(1).ListExpiredChatAttachmentsAsync(UploadedAt, 32, Arg.Any<CancellationToken>());
         await storage.Received(1).DeleteAsync("quarantine/a.pdf", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cleanup_ReloadsKeysAfterScanMovesTheFile()
+    {
+        var pending = ChatFile("quarantine/owner/a.jpg");
+        var clean = MediaFile.Create(
+            "a.jpg",
+            "image/jpeg",
+            10,
+            "owner/a.jpg",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            id: pending.Id,
+            uploadedAt: UploadedAt,
+            chatClientId: pending.ChatClientId,
+            scanStatus: ScanStatuses.Clean);
+        clean.AddThumbnail("owner/a.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize);
+        clean.MarkAsDeleted();
+
+        var repository = Substitute.For<IMediaFileRepository>();
+        repository.ListDeletedUnpurgedChatAttachmentsAsync(32, Arg.Any<CancellationToken>())
+            .Returns([]);
+        repository.ListExpiredChatAttachmentsAsync(UploadedAt, 32, Arg.Any<CancellationToken>())
+            .Returns([pending]);
+        repository.TryMarkUnattachedChatDeletedAsync(pending.Id, UploadedAt, Arg.Any<CancellationToken>())
+            .Returns(true);
+        repository.GetByIdAsync(pending.Id, Arg.Any<CancellationToken>()).Returns(clean);
+        var storage = Substitute.For<IStorageService>();
+        var chat = Substitute.For<IChatAttachmentLookup>();
+        chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<Guid>());
+        var cleanup = Create(repository, storage, chat, new FixedClock(UploadedAt.AddHours(24)));
+
+        await cleanup.CleanupExpiredAsync(CancellationToken.None);
+
+        await storage.Received(1).DeleteAsync("quarantine/owner/a.jpg", Arg.Any<CancellationToken>());
+        await storage.Received(1).DeleteAsync("owner/a.jpg", Arg.Any<CancellationToken>());
+        await storage.Received(1).DeleteAsync("owner/a.jpg-preview-feed", Arg.Any<CancellationToken>());
     }
 
     [Fact]
