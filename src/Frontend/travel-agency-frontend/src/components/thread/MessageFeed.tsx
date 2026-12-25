@@ -1,6 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
+import {
+  collectChatGalleryImages,
+  galleryMessageKey,
+  resolveGalleryOpenKey,
+  type GalleryOpenTarget,
+} from './chatGallery';
+import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
 
@@ -8,6 +15,7 @@ export type { ThreadFileView };
 
 export type FeedMessage = {
   id: string;
+  clientMessageId?: string | null;
   authorId: string;
   authorName: string;
   text: string;
@@ -115,6 +123,18 @@ export default function MessageFeed({
   const revealedToken = useRef<string | null>(null);
   const searchToken = useRef(0);
   const lastSearchId = useRef<string | null>(null);
+  const savedScroll = useRef<number | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const openerTargetRef = useRef<GalleryOpenTarget | null>(null);
+  const [failed, setFailed] = useState<Record<string, true>>({});
+  const [openTarget, setOpenTarget] = useState<GalleryOpenTarget | null>(null);
+  const gallery = useMemo(() => collectChatGalleryImages(messages, failed), [failed, messages]);
+  const openKey = openTarget ? resolveGalleryOpenKey(messages, openTarget, failed) : null;
+  const openIndex = openKey ? gallery.findIndex((image) => image.key === openKey) : -1;
+  const viewing = openIndex >= 0;
+  if (openTarget && !openKey) {
+    setOpenTarget(null);
+  }
   let lastDay = '';
 
   useLayoutEffect(() => {
@@ -183,6 +203,7 @@ export default function MessageFeed({
       pinned.current = nearBottom(element);
       seenIds.current = nextIds;
       reveal();
+      if (savedScroll.current != null) savedScroll.current = element.scrollTop;
       return;
     }
     const confirmed = dropped.filter((id) => id.startsWith('local:')).length;
@@ -203,6 +224,7 @@ export default function MessageFeed({
     }
     seenIds.current = nextIds;
     reveal();
+    if (savedScroll.current != null) savedScroll.current = element.scrollTop;
   }, [highlight, loadingOlder, messages, searchCurrentId]);
 
   useEffect(() => {
@@ -215,6 +237,7 @@ export default function MessageFeed({
       if (gap <= 1) return;
       element.scrollTop = element.scrollHeight;
       pinned.current = nearBottom(element);
+      if (savedScroll.current != null) savedScroll.current = element.scrollTop;
     };
     stick();
     const frame = window.requestAnimationFrame(stick);
@@ -226,6 +249,43 @@ export default function MessageFeed({
       observer.disconnect();
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (viewing || savedScroll.current == null) return;
+    const element = scrollerRef.current;
+    const top = savedScroll.current;
+    if (element) element.scrollTop = top;
+    savedScroll.current = null;
+    const opener = openerRef.current;
+    const target = openerTargetRef.current;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else if (target) {
+      const row = element?.querySelector<HTMLElement>(`[data-gallery-message="${cssEscape(target.messageKey)}"]`);
+      const button = row?.querySelector<HTMLElement>(
+        `[data-gallery-file="${cssEscape(target.fileId)}"][data-gallery-index="${target.fileIndex}"]`,
+      );
+      button?.focus({ preventScroll: true });
+    }
+    if (element) element.scrollTop = top;
+    openerRef.current = null;
+  }, [viewing]);
+
+  function openImage(message: FeedMessage, file: ThreadFileView, opener: HTMLElement, fileIndex: number) {
+    const element = scrollerRef.current;
+    savedScroll.current = element ? element.scrollTop : 0;
+    openerRef.current = opener;
+    const target = {
+      messageKey: galleryMessageKey(message),
+      fileId: file.id,
+      fileIndex,
+    };
+    openerTargetRef.current = target;
+    setOpenTarget(target);
+  }
+
+  function closeImage() {
+    setOpenTarget(null);
+  }
 
   return (
     <div
@@ -268,7 +328,12 @@ export default function MessageFeed({
           : '';
         const searchable = !message.content;
         return (
-          <div key={message.id} data-message-id={message.id} className="space-y-2">
+          <div
+            key={message.id}
+            data-message-id={message.id}
+            data-gallery-message={galleryMessageKey(message)}
+            className="space-y-2"
+          >
             {showDay && (
               <div className="flex justify-center pt-1">
                 <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium text-warm-gray">{day}</span>
@@ -336,6 +401,10 @@ export default function MessageFeed({
                     <MessageAttachments
                       files={message.files}
                       own={message.own}
+                      messageKey={galleryMessageKey(message)}
+                      failed={failed}
+                      onFail={(key) => setFailed((prev) => ({ ...prev, [key]: true }))}
+                      onOpen={(file, opener, fileIndex) => openImage(message, file, opener, fileIndex)}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
                       caption={
@@ -350,7 +419,10 @@ export default function MessageFeed({
                       }
                       onLayout={() => {
                         const element = scrollerRef.current;
-                        if (element && pinned.current) element.scrollTop = element.scrollHeight;
+                        if (element && pinned.current) {
+                          element.scrollTop = element.scrollHeight;
+                          if (savedScroll.current != null) savedScroll.current = element.scrollTop;
+                        }
                       }}
                     />
                   ) : (
@@ -408,6 +480,22 @@ export default function MessageFeed({
         </p>
       )}
       </div>
+      {viewing && (
+        <ImagePreview
+          images={gallery}
+          index={openIndex}
+          onIndexChange={(next) => {
+            const image = gallery[next];
+            if (!image) return;
+            setOpenTarget({
+              messageKey: image.messageKey,
+              fileId: image.id,
+              fileIndex: image.fileIndex,
+            });
+          }}
+          onClose={closeImage}
+        />
+      )}
     </div>
   );
 }
