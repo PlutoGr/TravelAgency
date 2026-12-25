@@ -40,12 +40,14 @@ import {
   retryComposerFile,
   subscribeComposerDraft,
   takeOutgoing,
+  writeComposerNotice,
   writeComposerText,
   type ComposerFile,
 } from '@/store/composerDraft';
 import { CHAT_ATTACHMENTS_PER_MESSAGE } from '@/utils/media';
 
 const SEND_TIMEOUT_MS = 15_000;
+const BATCH_SEND_FAILED = 'Не удалось отправить все файлы. Отправьте ещё раз.';
 const TYPING_HIDE_MS = 5_000;
 const CATCH_UP_PAGES = 20;
 
@@ -99,7 +101,7 @@ export function useConversationSession(options: SessionOptions) {
   const bucket = draftKey(options.conversationId, options.clientId);
   const [draft, setDraft] = useState(() => readComposerDraft(bucket).text);
   const [files, setFiles] = useState<ComposerFile[]>(() => readComposerDraft(bucket).files);
-  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(() => readComposerDraft(bucket).notice);
   const [sending, setSending] = useState(false);
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
@@ -355,6 +357,7 @@ export function useConversationSession(options: SessionOptions) {
       const next = readComposerDraft(bucket);
       setDraft((prev) => (prev === next.text ? prev : next.text));
       setFiles((prev) => (prev === next.files ? prev : next.files));
+      setFileNotice((prev) => (prev === next.notice ? prev : next.notice));
     };
     sync();
     return subscribeComposerDraft(bucket, sync);
@@ -377,12 +380,9 @@ export function useConversationSession(options: SessionOptions) {
 
   const addFiles = useCallback((list: File[]) => {
     const current = optionsRef.current;
-    const notice = enqueueComposerFiles(
-      draftKey(current.conversationId, current.clientId),
-      list,
-      uploadTarget(),
-    );
-    setFileNotice(notice);
+    const key = draftKey(current.conversationId, current.clientId);
+    const notice = enqueueComposerFiles(key, list, uploadTarget());
+    if (notice) writeComposerNotice(key, notice);
   }, [uploadTarget]);
 
   const removeFile = useCallback((fileKey: string) => {
@@ -471,7 +471,7 @@ export function useConversationSession(options: SessionOptions) {
     const key = draftKey(current.conversationId, current.clientId);
     const outgoing = takeOutgoing(key);
     if (!outgoing) return;
-    setFileNotice(null);
+    writeComposerNotice(key, null);
     const chunks: ThreadAttachment[][] = [];
     for (let offset = 0; offset < outgoing.attachments.length; offset += CHAT_ATTACHMENTS_PER_MESSAGE) {
       chunks.push(outgoing.attachments.slice(offset, offset + CHAT_ATTACHMENTS_PER_MESSAGE));
@@ -488,15 +488,24 @@ export function useConversationSession(options: SessionOptions) {
         for (let index = 0; index < chunks.length; index += 1) {
           if (composerDraftEpoch() !== started) return;
           const text = index === 0 ? outgoing.text : '';
-          const result = await deliver(newClientMessageId(), text, chunks[index] ?? [], false);
+          const clientMessageId = newClientMessageId();
+          const result = await deliver(clientMessageId, text, chunks[index] ?? [], false);
           if (composerDraftEpoch() !== started) return;
           if (!result.ok) {
             const leftover = chunks.slice(index + 1).flat();
             const failedChunk = chunks[index] ?? [];
-            restoreOutgoingAttachments(
-              draftKey(optionsRef.current.conversationId, optionsRef.current.clientId),
-              bornLater && sentAny ? [...failedChunk, ...leftover] : leftover,
-            );
+            const restoreKey = draftKey(optionsRef.current.conversationId, optionsRef.current.clientId);
+            if (chunks.length > 1) {
+              // Неудавшийся кусок и остаток возвращаются в черновик в порядке выбора.
+              // Пузырь «не отправлено» снимается: иначе в карточке заявки те же файлы
+              // остаются и в ленте, и в черновике, а отправка остатка ломает порядок.
+              restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover]);
+              if (index === 0 && outgoing.text !== '') writeComposerText(restoreKey, outgoing.text);
+              writeComposerNotice(restoreKey, BATCH_SEND_FAILED);
+              remember(messagesRef.current.filter((item) => item.clientMessageId !== clientMessageId));
+            } else {
+              restoreOutgoingAttachments(restoreKey, leftover);
+            }
             break;
           }
           sentAny = true;

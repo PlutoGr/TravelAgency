@@ -18,15 +18,17 @@ export type ComposerFile = {
 export type ComposerSnapshot = {
   text: string;
   files: ComposerFile[];
+  notice: string | null;
 };
 
 type Bucket = {
   text: string;
   files: ComposerFile[];
+  notice: string | null;
 };
 
 const EMPTY_FILES: ComposerFile[] = [];
-const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
+const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null };
 /** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
 export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
 
@@ -90,6 +92,14 @@ export function writeComposerText(key: string, text: string): void {
   const bucket = ensure(name);
   if (bucket.text === text) return;
   bucket.text = text;
+  notify(name);
+}
+
+export function writeComposerNotice(key: string, notice: string | null): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  if (bucket.notice === notice) return;
+  bucket.notice = notice;
   notify(name);
 }
 
@@ -224,6 +234,7 @@ export function adoptComposerDraft(from: string, to: string): void {
   if (!source) return;
   const target = ensure(targetKey);
   if (target.text === '') target.text = source.text;
+  if (target.notice == null) target.notice = source.notice;
   const present = new Set(target.files.map((item) => item.key));
   target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
   buckets.delete(sourceKey);
@@ -268,7 +279,7 @@ export function resetComposerDraftsForTests(): void {
 function ensure(key: string): Bucket {
   const existing = buckets.get(key);
   if (existing) return existing;
-  const created: Bucket = { text: '', files: [] };
+  const created: Bucket = { text: '', files: [], notice: null };
   buckets.set(key, created);
   return created;
 }
