@@ -13,7 +13,7 @@ import {
 import clsx from 'clsx';
 import type { Booking, BookingStatus } from '@/types';
 import { getAllBookings } from '@/api/bookings';
-import { Card, Select, Skeleton } from '@/components/ui';
+import { Button, Card, Select, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
 import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
@@ -47,6 +47,7 @@ export default function ManagerBookingsPage() {
     !hasRight(user.role, user.rights, RIGHT.manageForeignBookings);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [createdFrom, setCreatedFrom] = useState('');
@@ -57,6 +58,7 @@ export default function ManagerBookingsPage() {
 
   const loadBookings = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const data = await getAllBookings({
         status: (statusFilter || undefined) as BookingStatus | undefined,
@@ -65,6 +67,7 @@ export default function ManagerBookingsPage() {
     } catch {
       toast.error('Не удалось загрузить бронирования');
       setBookings([]);
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -109,6 +112,13 @@ export default function ManagerBookingsPage() {
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+  const showRightsEmpty =
+    !loadError &&
+    hidesQueueAndForeign &&
+    !searchQuery.trim() &&
+    !statusFilter &&
+    !createdFrom &&
+    !createdTo;
 
   return (
     <PageTransition>
@@ -169,6 +179,15 @@ export default function ManagerBookingsPage() {
           </div>
         </Card>
 
+        {loadError && !isLoading && (
+          <Card className="flex flex-col items-center justify-center gap-4 p-8">
+            <p className="text-center text-warm-gray">Не удалось загрузить бронирования</p>
+            <Button type="button" variant="secondary" onClick={() => void loadBookings()}>
+              Повторить
+            </Button>
+          </Card>
+        )}
+
         {/* Loading */}
         {isLoading && (
           <Card className="divide-y divide-sand">
@@ -185,7 +204,7 @@ export default function ManagerBookingsPage() {
         )}
 
         {/* Desktop table */}
-        {!isLoading && (
+        {!isLoading && !loadError && (
           <>
             <Card className="hidden overflow-hidden lg:block">
               <div className="overflow-x-auto">
@@ -268,7 +287,7 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  {hidesQueueAndForeign && !searchQuery.trim() && !statusFilter && !createdFrom && !createdTo ? (
+                  {showRightsEmpty ? (
                     <>
                       <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
                       <p className="mx-auto mt-2 max-w-xl text-sm">
@@ -331,7 +350,7 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  {hidesQueueAndForeign && !searchQuery.trim() && !statusFilter && !createdFrom && !createdTo ? (
+                  {showRightsEmpty ? (
                     <>
                       <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
                       <p className="mx-auto mt-2 max-w-xl text-sm">

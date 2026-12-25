@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import ManagerDashboardPage from './ManagerDashboardPage';
 import ManagerBookingsPage from './ManagerBookingsPage';
 import MessagesSection from '@/components/chat/MessagesSection';
+import { getAllBookings } from '@/api/bookings';
 
 vi.mock('@/api/bookings', () => ({
   getAllBookings: vi.fn().mockResolvedValue([]),
@@ -61,6 +62,7 @@ function renderWithQuery(ui: React.ReactElement) {
 describe('менеджер без прав видит пояснение', () => {
   beforeEach(() => {
     signIn(manager([]));
+    vi.mocked(getAllBookings).mockResolvedValue([]);
   });
 
   it('дашборд говорит, что доступно, что не включено и кто выдаёт права', async () => {
@@ -97,6 +99,19 @@ describe('менеджер без прав видит пояснение', () =>
       screen.getAllByText(/Очередь заявок без менеджера и заявки других менеджеров вам не показываются/)
         .length,
     ).toBeGreaterThan(0);
+  });
+
+  it('ошибка загрузки бронирований не выдаёт себя за пустой список без прав', async () => {
+    vi.mocked(getAllBookings).mockRejectedValueOnce(new Error('network'));
+    render(
+      <MemoryRouter>
+        <ManagerBookingsPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Не удалось загрузить бронирования')).toBeInTheDocument();
+    expect(screen.queryByText('У вас пока нет заявок')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
   });
 
   it('сообщения без права 1 поясняют, что в «Общих» только новые клиенты без заявки', async () => {
