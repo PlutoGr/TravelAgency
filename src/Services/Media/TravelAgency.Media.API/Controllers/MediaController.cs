@@ -35,6 +35,7 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
         IFormFile file,
         [FromQuery] string? purpose,
         [FromQuery] Guid? clientId,
+        [FromQuery] bool asFile,
         CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -44,7 +45,8 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
             file.ContentType,
             file.Length,
             purpose,
-            clientId);
+            clientId,
+            asFile);
 
         var result = await mediator.Send(command, ct);
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);

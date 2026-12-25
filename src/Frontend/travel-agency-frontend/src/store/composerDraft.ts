@@ -1,6 +1,9 @@
 import { ChatUploadError, deleteChatAttachment, uploadChatAttachment } from '@/api/chatAttachment';
 import { type ThreadAttachment } from '@/api/chatModel';
+import { canSendChatPhoto, compressChatPhoto } from '@/utils/compressChatPhoto';
 import { guessAttachmentKind, localAttachmentProblem } from '@/utils/media';
+
+export type ChatSendAs = 'photo' | 'file';
 
 export type ComposerFile = {
   key: string;
@@ -13,6 +16,7 @@ export type ComposerFile = {
   canRetry: boolean;
   mediaId: string | null;
   file: File | null;
+  sendAs: ChatSendAs;
 };
 
 export type ComposerRetry = {
@@ -154,6 +158,7 @@ export function enqueueComposerFiles(
       canRetry: false,
       mediaId: null,
       file: problem ? null : file,
+      sendAs: canSendChatPhoto(file) ? 'photo' : 'file',
     };
     added.push(row);
   }
@@ -166,6 +171,36 @@ export function enqueueComposerFiles(
   pumpUploads();
   notify(name);
   return null;
+}
+
+export function setComposerSendMode(
+  key: string,
+  fileKey: string,
+  sendAs: ChatSendAs,
+  target: { clientId: string | null },
+): void {
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
+  const row = bucket?.files.find((item) => item.key === fileKey);
+  if (!row?.file || !canSendChatPhoto(row.file) || row.sendAs === sendAs) return;
+  dropWaiting(fileKey);
+  stops.get(fileKey)?.abort();
+  stops.delete(fileKey);
+  const previousId = row.mediaId;
+  updateFile(name, fileKey, {
+    sendAs,
+    phase: 'queued',
+    progress: 0,
+    error: null,
+    canRetry: false,
+    mediaId: null,
+    sizeBytes: row.file.size,
+    contentType: row.file.type,
+    name: row.file.name || row.name,
+  });
+  waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
+  if (previousId) void deleteChatAttachment(previousId);
+  pumpUploads();
 }
 
 export function retryComposerFile(
@@ -229,7 +264,7 @@ export function takeOutgoing(key: string): {
       fileName: item.name,
       sizeBytes: item.sizeBytes,
       contentType: item.contentType,
-      kind: guessAttachmentKind(item.contentType),
+      kind: outgoingKind(item),
       scanStatus: 'pending' as const,
     })),
   };
@@ -288,6 +323,7 @@ export function restoreOutgoingAttachments(key: string, attachments: ThreadAttac
     canRetry: false,
     mediaId: item.mediaId,
     file: null,
+    sendAs: item.kind === 'image' ? 'photo' : 'file',
   }));
   bucket.files = [...rows, ...bucket.files];
   notify(name);
@@ -371,6 +407,15 @@ function notify(key: string): void {
   }
 }
 
+function outgoingKind(item: ComposerFile): 'image' | 'file' {
+  const photo = item.file
+    ? canSendChatPhoto(item.file)
+    : canSendChatPhoto({ type: item.contentType, name: item.name });
+  if (item.sendAs === 'photo') return 'image';
+  if (item.sendAs === 'file' && photo) return 'file';
+  return guessAttachmentKind(item.contentType);
+}
+
 function nextKey(): string {
   sequence += 1;
   return `file-${sequence}`;
@@ -441,8 +486,19 @@ async function finishUpload(
   controller: AbortController,
 ): Promise<void> {
   try {
-    const uploaded = await uploadChatAttachment(file, {
+    const current = locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey);
+    const sendAs = current?.sendAs ?? 'file';
+    const prepared = sendAs === 'photo' ? (await compressChatPhoto(file)).file : file;
+    if (started !== epoch || controller.signal.aborted || !locate(key, fileKey)) return;
+    if (prepared !== file) {
+      updateFile(key, fileKey, {
+        sizeBytes: prepared.size,
+        contentType: prepared.type || file.type,
+      });
+    }
+    const uploaded = await uploadChatAttachment(prepared, {
       clientId: target.clientId,
+      asFile: sendAs === 'file' && canSendChatPhoto(file),
       signal: controller.signal,
       onProgress: (ratio) => {
         if (started !== epoch || controller.signal.aborted) return;
@@ -464,7 +520,7 @@ async function finishUpload(
       mediaId: uploaded.id,
       name: uploaded.fileName || file.name,
       contentType: uploaded.contentType || file.type,
-      sizeBytes: uploaded.sizeBytes > 0 ? uploaded.sizeBytes : file.size,
+      sizeBytes: uploaded.sizeBytes > 0 ? uploaded.sizeBytes : prepared.size,
     });
     if (started !== epoch || !locate(key, fileKey)) await deleteChatAttachment(uploaded.id);
   } catch (error) {

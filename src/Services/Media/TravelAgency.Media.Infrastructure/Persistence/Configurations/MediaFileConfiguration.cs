@@ -67,6 +67,10 @@ public sealed class MediaFileConfiguration : IEntityTypeConfiguration<MediaFile>
             .IsRequired()
             .HasDefaultValue(0);
 
+        builder.Property(f => f.ChatAsFile)
+            .IsRequired()
+            .HasDefaultValue(false);
+
         builder.Navigation(f => f.Thumbnails).HasField("_thumbnails");
 
         builder.OwnsMany(f => f.Thumbnails, tb =>

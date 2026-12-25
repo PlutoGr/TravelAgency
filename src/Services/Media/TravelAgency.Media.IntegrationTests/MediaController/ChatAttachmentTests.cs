@@ -56,6 +56,32 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         file.ChatClientId.Should().Be(clientId);
         file.IsPublic.Should().BeFalse();
         file.OwnerId.Should().Be(clientId.ToString());
+        file.ChatAsFile.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ChatUpload_AsFile_StoresFlag_AndScanStillCleansJpeg()
+    {
+        var clientId = Guid.NewGuid();
+        var uploaded = await UploadRawAsync(
+            clientId,
+            AppRoles.Client,
+            Jpeg(),
+            "исходник.jpg",
+            "image/jpeg",
+            "/media/upload?purpose=chat-attachment&asFile=true");
+
+        uploaded.StatusCode.Should().Be(HttpStatusCode.Created);
+        var id = await ReadId(uploaded);
+        var pending = await LoadAsync(id);
+        pending.ChatAsFile.Should().BeTrue();
+        pending.ScanStatus.Should().Be(ScanStatuses.Pending);
+
+        await ScanAsync();
+        var clean = await LoadAsync(id);
+        clean.ScanStatus.Should().Be(ScanStatuses.Clean);
+        clean.ChatAsFile.Should().BeTrue();
+        clean.SizeBytes.Should().Be(Jpeg().Length);
     }
 
     [Fact]

@@ -46,6 +46,7 @@ export async function uploadChatAttachment(
   file: File,
   options: {
     clientId?: string | null;
+    asFile?: boolean;
     signal?: AbortSignal;
     onProgress?: (ratio: number) => void;
   } = {},
@@ -54,6 +55,7 @@ export async function uploadChatAttachment(
   body.append('file', file);
   const params: Record<string, string> = { purpose: 'chat-attachment' };
   if (options.clientId) params.clientId = options.clientId;
+  if (options.asFile) params.asFile = 'true';
   try {
     const { data } = await apiClient.postForm<unknown>('/media/upload', body, {
       params,

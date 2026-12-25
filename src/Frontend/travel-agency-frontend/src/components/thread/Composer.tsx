@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
+import { canSendChatPhoto } from '@/utils/compressChatPhoto';
 import { formatByteSize, guessAttachmentKind } from '@/utils/media';
 import { filesToAttachFromClipboard } from './clipboardFiles';
 
@@ -14,6 +15,7 @@ export type ComposerAttachment = {
   progress: number;
   error: string | null;
   canRetry: boolean;
+  sendAs?: 'photo' | 'file';
 };
 
 type ComposerProps = {
@@ -28,6 +30,7 @@ type ComposerProps = {
   onPickFiles?: (files: File[]) => void;
   onRemoveAttachment?: (key: string) => void;
   onRetryAttachment?: (key: string) => void;
+  onChangeSendMode?: (key: string, sendAs: 'photo' | 'file') => void;
 };
 
 export default function Composer({
@@ -42,6 +45,7 @@ export default function Composer({
   onPickFiles,
   onRemoveAttachment,
   onRetryAttachment,
+  onChangeSendMode,
 }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -68,13 +72,14 @@ export default function Composer({
         </p>
       )}
       {attachments.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2" aria-label="Выбранные файлы">
+        <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap" aria-label="Выбранные файлы">
           {attachments.map((item) => (
             <AttachmentChip
               key={item.key}
               item={item}
               onRemove={onRemoveAttachment}
               onRetry={onRetryAttachment}
+              onChangeSendMode={onChangeSendMode}
             />
           ))}
         </div>
@@ -172,14 +177,22 @@ function AttachmentChip({
   item,
   onRemove,
   onRetry,
+  onChangeSendMode,
 }: {
   item: ComposerAttachment;
   onRemove?: (key: string) => void;
   onRetry?: (key: string) => void;
+  onChangeSendMode?: (key: string, sendAs: 'photo' | 'file') => void;
 }) {
   const preview = useLocalImagePreview(item.file, item.contentType);
   const failed = item.phase === 'error';
   const waiting = item.phase === 'queued';
+  const sendAs = item.sendAs ?? 'file';
+  const canChoose =
+    Boolean(item.file) &&
+    canSendChatPhoto(item.file ?? { type: item.contentType, name: item.name }) &&
+    Boolean(onChangeSendMode);
+  const modeLabel = sendAs === 'photo' ? 'как фото' : 'как файл';
   const status = failed
     ? item.error || 'Не удалось загрузить файл.'
     : waiting
@@ -190,7 +203,7 @@ function AttachmentChip({
   return (
     <div
       className={clsx(
-        'flex w-56 max-w-full shrink-0 items-start gap-2 rounded-xl border p-2',
+        'flex w-full max-w-full shrink-0 items-start gap-2 rounded-xl border p-2 sm:w-80',
         failed ? 'border-terracotta/40 bg-terracotta/10' : 'border-sand bg-cream',
       )}
     >
@@ -210,8 +223,36 @@ function AttachmentChip({
           title={status}
           aria-label={waiting ? `Ожидает загрузки ${item.name}` : undefined}
         >
-          {status}
+          {canChoose ? `${status} · ${modeLabel}` : status}
         </span>
+        {canChoose && (
+          <span className="mt-1 flex flex-nowrap gap-1" role="group" aria-label={`Режим отправки ${item.name}`}>
+            <button
+              type="button"
+              aria-pressed={sendAs === 'photo'}
+              aria-label={`Отправить ${item.name} как фото`}
+              onClick={() => onChangeSendMode?.(item.key, 'photo')}
+              className={clsx(
+                'inline-flex min-h-10 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[12px] px-2.5 text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                sendAs === 'photo' ? 'bg-primary text-white' : 'bg-white text-dark hover:bg-sand',
+              )}
+            >
+              Как фото
+            </button>
+            <button
+              type="button"
+              aria-pressed={sendAs === 'file'}
+              aria-label={`Отправить ${item.name} как файл`}
+              onClick={() => onChangeSendMode?.(item.key, 'file')}
+              className={clsx(
+                'inline-flex min-h-10 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[12px] px-2.5 text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                sendAs === 'file' ? 'bg-primary text-white' : 'bg-white text-dark hover:bg-sand',
+              )}
+            >
+              Как файл
+            </button>
+          </span>
+        )}
         {item.phase === 'uploading' && (
           <span
             className="mt-1 block h-1 overflow-hidden rounded-full bg-sand"

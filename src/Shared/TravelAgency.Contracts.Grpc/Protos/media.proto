@@ -40,6 +40,8 @@ message MediaFileInfo {
   string chat_client_id = 10;
   string original_file_name = 11;
   int64 size_bytes = 12;
+  // Вложение чата отправлено «как файл». Ложь, если поле не передано.
+  bool chat_as_file = 13;
 }
 
 message MarkMediaFilesPublicRequest {
