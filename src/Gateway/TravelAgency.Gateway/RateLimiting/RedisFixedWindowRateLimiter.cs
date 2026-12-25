@@ -37,10 +37,23 @@ internal sealed class RedisFixedWindowRateLimiter : RateLimiter
         _failOpen = failOpen;
     }
 
-    protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
+    protected override async ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
     {
-        var lease = TryAcquireCore(permitCount);
-        return new ValueTask<RateLimitLease>(lease);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var db = _redis.GetDatabase();
+            var key = BuildWindowKey();
+            var result = await db.ScriptEvaluateAsync(LuaScript, [key], [(int)_window.TotalSeconds])
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return CreateLeaseFromScriptResult(permitCount, result);
+        }
+        catch (Exception ex) when (IsRedisUnavailable(ex))
+        {
+            // Redis unavailable: fail-open allows request; fail-closed denies (IsAcquired=false)
+            return CreateRedisUnavailableLease(permitCount);
+        }
     }
 
     protected override RateLimitLease AttemptAcquireCore(int permitCount)
@@ -51,23 +64,40 @@ internal sealed class RedisFixedWindowRateLimiter : RateLimiter
         try
         {
             var db = _redis.GetDatabase();
-            var windowStart = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() / (long)_window.TotalSeconds) * (long)_window.TotalSeconds;
-            var key = $"{_keyPrefix}:{windowStart}";
+            var key = BuildWindowKey();
             var result = db.ScriptEvaluate(LuaScript, [key], [(int)_window.TotalSeconds]);
-            var current = result.IsNull ? 0L : (long)result;
-            var allowed = current <= _permitLimit;
-            return allowed
-                ? new RedisRateLimitLease(permitCount, null)
-                : new RedisRateLimitLease(0, _window);
+            return CreateLeaseFromScriptResult(permitCount, result);
         }
-        catch (RedisException)
+        catch (Exception ex) when (IsRedisUnavailable(ex))
         {
             // Redis unavailable: fail-open allows request; fail-closed denies (IsAcquired=false)
-            return _failOpen
-                ? new RedisRateLimitLease(permitCount, null)
-                : new RedisRateLimitLease(0, _window);
+            return CreateRedisUnavailableLease(permitCount);
         }
     }
+
+    // RedisTimeoutException наследует TimeoutException, а не RedisException.
+    private static bool IsRedisUnavailable(Exception exception)
+        => exception is RedisException or RedisTimeoutException;
+
+    private string BuildWindowKey()
+    {
+        var windowStart = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() / (long)_window.TotalSeconds) * (long)_window.TotalSeconds;
+        return $"{_keyPrefix}:{windowStart}";
+    }
+
+    private RateLimitLease CreateLeaseFromScriptResult(int permitCount, RedisResult result)
+    {
+        var current = result.IsNull ? 0L : (long)result;
+        var allowed = current <= _permitLimit;
+        return allowed
+            ? new RedisRateLimitLease(permitCount, null)
+            : new RedisRateLimitLease(0, _window);
+    }
+
+    private RateLimitLease CreateRedisUnavailableLease(int permitCount)
+        => _failOpen
+            ? new RedisRateLimitLease(permitCount, null)
+            : new RedisRateLimitLease(0, _window);
 
     public override TimeSpan? IdleDuration => null;
 
