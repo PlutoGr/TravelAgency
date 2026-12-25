@@ -38,8 +38,12 @@ export function galleryImageKey(messageKey: string, fileId: string, fileIndex: n
 }
 
 /** Картинка, которую можно открыть в галерее: проверенный растр с живой миниатюрой. */
-export function isGalleryImage(file: ThreadFileView, failed: Record<string, true> = {}): boolean {
-  return showsRasterPreview(file) && !failed[file.id];
+export function isGalleryImage(
+  file: ThreadFileView,
+  failed: Record<string, true> = {},
+  occurrenceKey = file.id,
+): boolean {
+  return showsRasterPreview(file) && !failed[occurrenceKey];
 }
 
 /** Картинки диалога в порядке ленты: сообщения сверху вниз, внутри сообщения — порядок файлов. */
@@ -51,9 +55,10 @@ export function collectChatGalleryImages(
   for (const message of messages) {
     const messageKey = galleryMessageKey(message);
     (message.files ?? []).forEach((file, fileIndex) => {
-      if (!isGalleryImage(file, failed)) return;
+      const key = galleryImageKey(messageKey, file.id, fileIndex);
+      if (!isGalleryImage(file, failed, key)) return;
       images.push({
-        key: galleryImageKey(messageKey, file.id, fileIndex),
+        key,
         id: file.id,
         messageId: message.id,
         messageKey,

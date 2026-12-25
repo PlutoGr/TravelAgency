@@ -401,8 +401,9 @@ export default function MessageFeed({
                     <MessageAttachments
                       files={message.files}
                       own={message.own}
+                      messageKey={galleryMessageKey(message)}
                       failed={failed}
-                      onFail={(id) => setFailed((prev) => ({ ...prev, [id]: true }))}
+                      onFail={(key) => setFailed((prev) => ({ ...prev, [key]: true }))}
                       onOpen={(file, opener, fileIndex) => openImage(message, file, opener, fileIndex)}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}

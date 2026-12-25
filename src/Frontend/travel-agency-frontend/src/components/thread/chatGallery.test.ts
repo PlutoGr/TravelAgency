@@ -51,9 +51,17 @@ describe('галерея картинок диалога', () => {
   it('не включает картинку без миниатюры', () => {
     const images = collectChatGalleryImages(
       [{ id: 'm1', files: [image('live', 'Живая.jpg'), image('gone', 'Битая.jpg')] }],
-      { gone: true },
+      { 'm1:1:gone': true },
     );
     expect(images.map((item) => item.id)).toEqual(['live']);
+    const copies = collectChatGalleryImages(
+      [
+        { id: 'm1', files: [image('same', 'Раз.jpg')] },
+        { id: 'm2', files: [image('same', 'Раз.jpg')] },
+      ],
+      { 'm1:0:same': true },
+    );
+    expect(copies.map((item) => item.key)).toEqual(['m2:0:same']);
   });
 
   it('различает повтор одного файла и держит ключ при смене id локального сообщения', () => {

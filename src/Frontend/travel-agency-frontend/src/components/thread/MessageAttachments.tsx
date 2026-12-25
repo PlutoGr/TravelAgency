@@ -26,8 +26,9 @@ export type ThreadFileView = {
 type MessageAttachmentsProps = {
   files: ThreadFileView[];
   own: boolean;
+  messageKey: string;
   failed: Record<string, true>;
-  onFail: (id: string) => void;
+  onFail: (key: string) => void;
   onOpen: (file: ThreadFileView, opener: HTMLElement, fileIndex: number) => void;
   onLayout?: () => void;
   query?: string;
@@ -68,10 +69,19 @@ function isAlbumRaster(file: ThreadFileView): boolean {
   return type === 'image/jpeg' || type === 'image/png' || type === 'image/webp' || type === 'image/gif';
 }
 
-function isAlbumTile(file: ThreadFileView, failed: Record<string, true>): boolean {
+function previewKey(messageKey: string, file: ThreadFileView, fileIndex: number): string {
+  return `${messageKey}:${fileIndex}:${file.id}`;
+}
+
+function isAlbumTile(
+  file: ThreadFileView,
+  failed: Record<string, true>,
+  messageKey: string,
+  fileIndex: number,
+): boolean {
   if (!isAlbumRaster(file)) return false;
   if (file.scanStatus === 'pending' || file.scanStatus === 'blocked') return true;
-  return showsRasterPreview(file) && !failed[file.id];
+  return showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
 }
 
 function albumGridClass(count: number): string {
@@ -92,6 +102,7 @@ function albumTileClass(count: number, index: number): string {
 export default function MessageAttachments({
   files,
   own,
+  messageKey,
   failed,
   onFail,
   onOpen,
@@ -101,9 +112,11 @@ export default function MessageAttachments({
   caption,
 }: MessageAttachmentsProps) {
   const muted = own ? 'text-white/75' : 'text-warm-gray';
-  const album = files.filter((file) => isAlbumTile(file, failed));
+  const album = files.filter((file, fileIndex) => isAlbumTile(file, failed, messageKey, fileIndex));
   const grouped = album.length >= 2;
-  const rest = grouped ? files.filter((file) => !isAlbumTile(file, failed)) : files;
+  const rest = grouped
+    ? files.filter((file, fileIndex) => !isAlbumTile(file, failed, messageKey, fileIndex))
+    : files;
 
   const rows = grouped ? rest : files;
 
@@ -130,7 +143,7 @@ export default function MessageAttachments({
               square={!(album.length === 3 && index === 0)}
               onOpen={(opener) => onOpen(file, opener, files.indexOf(file))}
               onLayout={onLayout}
-              onFail={() => onFail(file.id)}
+              onFail={() => onFail(previewKey(messageKey, file, files.indexOf(file)))}
             />
           ))}
         </div>
@@ -139,7 +152,8 @@ export default function MessageAttachments({
         <div className="mt-1 flex min-w-0 flex-col gap-2">
           {rows.map((file) => {
             const name = displayName(file);
-            const preview = !grouped && showsRasterPreview(file) && !failed[file.id];
+            const fileIndex = files.indexOf(file);
+            const preview = !grouped && showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
             if (preview) {
               return (
                 <button
@@ -151,15 +165,15 @@ export default function MessageAttachments({
                   )}
                   aria-label={`Открыть фото ${name}`}
                   data-gallery-file={file.id}
-                  data-gallery-index={files.indexOf(file)}
-                  onClick={(event) => onOpen(file, event.currentTarget, files.indexOf(file))}
+                  data-gallery-index={fileIndex}
+                  onClick={(event) => onOpen(file, event.currentTarget, fileIndex)}
                 >
                   <img
                     src={mediaFeedPreviewUrl(file.id)}
                     alt=""
                     className="max-h-48 w-full object-cover"
                     onLoad={onLayout}
-                    onError={() => onFail(file.id)}
+                    onError={() => onFail(previewKey(messageKey, file, fileIndex))}
                   />
                 </button>
               );

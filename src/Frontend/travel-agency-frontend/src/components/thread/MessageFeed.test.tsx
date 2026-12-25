@@ -218,6 +218,20 @@ describe('лента сообщений', () => {
     fireEvent.error(preview!);
     expect(screen.queryByRole('button', { name: 'Открыть фото Отель.jpg' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Скачать Отель.jpg' })).toHaveAttribute('href', '/api/v1/media/pic');
+
+    const copy: ThreadFileView = { ...image, id: 'same', name: 'Повтор.jpg' };
+    const copies = render(
+      feed([
+        { ...message('копия-1'), text: '', files: [copy] },
+        { ...message('копия-2'), text: '', files: [copy] },
+      ]),
+    );
+    const firstPreview = copies.container.querySelector('img');
+    fireEvent.error(firstPreview!);
+    expect(screen.getAllByRole('button', { name: 'Открыть фото Повтор.jpg' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Повтор.jpg' }));
+    expect(screen.getByText('1 из 1')).toBeInTheDocument();
+    copies.unmount();
     expect(screen.getByText('<img src=x onerror=alert(1)>.svg')).toBeInTheDocument();
     expect(document.querySelector('img[src="x"]')).toBeNull();
     expect(document.querySelector('iframe')).toBeNull();
