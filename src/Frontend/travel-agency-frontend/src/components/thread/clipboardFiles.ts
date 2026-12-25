@@ -34,12 +34,25 @@ function htmlHasPlainText(html: string): boolean {
   return text !== '';
 }
 
-function isSingleUrl(text: string): boolean {
-  return /^(https?:|file:|blob:)\S+$/i.test(text);
+function fileBaseName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] ?? path;
 }
 
-function isSingleFilePath(text: string): boolean {
-  return !/\s/.test(text) && (/[\\/]/.test(text) || /\.[a-z0-9]{1,8}$/i.test(text));
+function lineLooksLikeFileRef(line: string, files: File[]): boolean {
+  if (/^(https?:|file:|blob:)\S+$/i.test(line)) return true;
+  const names = new Set(files.map((file) => file.name));
+  if (names.has(line) || names.has(fileBaseName(line))) return true;
+  return /[\\/]/.test(line);
+}
+
+function textIsOnlyFileRefs(text: string, files: File[]): boolean {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return true;
+  return lines.every((line) => lineLooksLikeFileRef(line, files));
 }
 
 /**
@@ -57,6 +70,6 @@ export function filesToAttachFromClipboard(data: DataTransfer | null | undefined
   const rtf = clipboardText(data, 'text/rtf').trim();
   if (rtf !== '') return [];
   if (html.trim() !== '' && htmlHasPlainText(html)) return [];
-  if (plain !== '' && !isSingleUrl(plain) && !isSingleFilePath(plain)) return [];
+  if (plain !== '' && !textIsOnlyFileRefs(plain, files)) return [];
   return files;
 }

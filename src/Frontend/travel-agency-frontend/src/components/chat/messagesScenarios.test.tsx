@@ -4662,6 +4662,24 @@ describe('файлы в переписке', () => {
     expect(uploadChatAttachment).not.toHaveBeenCalled();
   });
 
+  it('вставка скопированной картинки с пробелом в имени добавляет файл', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-space',
+      fileName: 'Мой снимок.png',
+      contentType: 'image/png',
+      sizeBytes: 12,
+    });
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    pasteClipboard(field, {
+      files: [fileOf('Мой снимок.png', 12, 'image/png')],
+      text: 'C:\\Users\\Public\\Мой снимок.png',
+    });
+
+    expect(await screen.findByText('Мой снимок.png')).toBeInTheDocument();
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+  });
+
   it('вставленный файл больше 25 МБ отклоняется до загрузки', async () => {
     renderPane();
     const field = await screen.findByLabelText('Сообщение');

@@ -90,4 +90,23 @@ describe('filesToAttachFromClipboard', () => {
       ),
     ).toEqual([shot]);
   });
+
+  it('скопированная картинка с пробелом в имени остаётся вложением', () => {
+    const shot = fileOf('Мой снимок.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(
+        clipboard({ files: [shot], text: 'C:\\Users\\Public\\Мой снимок.png' }),
+      ),
+    ).toEqual([shot]);
+  });
+
+  it('несколько скопированных картинок остаются вложением', () => {
+    const first = fileOf('снимок 1.png', 'image/png');
+    const second = fileOf('снимок 2.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(
+        clipboard({ files: [first, second], text: 'снимок 1.png\nснимок 2.png' }),
+      ),
+    ).toEqual([first, second]);
+  });
 });
