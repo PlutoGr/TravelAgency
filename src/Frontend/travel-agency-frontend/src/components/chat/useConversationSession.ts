@@ -39,6 +39,7 @@ import {
   removeComposerFile,
   restoreOutgoingAttachments,
   retryComposerFile,
+  setComposerSendMode,
   sameComposerRetry,
   subscribeComposerDraft,
   takeOutgoing,
@@ -436,6 +437,11 @@ export function useConversationSession(options: SessionOptions) {
     retryComposerFile(draftKey(current.conversationId, current.clientId), fileKey, uploadTarget());
   }, [uploadTarget]);
 
+  const setFileSendMode = useCallback((fileKey: string, sendAs: 'photo' | 'file') => {
+    const current = optionsRef.current;
+    setComposerSendMode(draftKey(current.conversationId, current.clientId), fileKey, sendAs, uploadTarget());
+  }, [uploadTarget]);
+
   const deliver = useCallback(async (
     clientMessageId: string,
     text: string,
@@ -795,6 +801,7 @@ export function useConversationSession(options: SessionOptions) {
     addFiles,
     removeFile,
     retryFile,
+    setFileSendMode,
     sendDraft,
     retry,
     patchScan,

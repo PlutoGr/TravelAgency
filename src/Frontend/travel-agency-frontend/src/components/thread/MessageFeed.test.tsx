@@ -213,6 +213,18 @@ describe('лента сообщений', () => {
     const view = render(feed([{ ...message('одно'), text: '', files: [image, svg, blocked, pending] }]));
     const list = screen.getByTestId('chat-message-list');
     expect(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' })).toBeInTheDocument();
+    const asFile = render(
+      feed([
+        {
+          ...message('как-файл'),
+          text: '',
+          files: [{ ...image, id: 'raw', name: 'Исходник.jpg', kind: 'file' }],
+        },
+      ]),
+    );
+    expect(screen.queryByRole('button', { name: 'Открыть фото Исходник.jpg' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Скачать Исходник.jpg' })).toHaveAttribute('href', '/api/v1/media/raw');
+    asFile.unmount();
     const preview = document.querySelector('img');
     expect(preview).toHaveAttribute('src', '/api/v1/media/pic/preview');
     fireEvent.error(preview!);

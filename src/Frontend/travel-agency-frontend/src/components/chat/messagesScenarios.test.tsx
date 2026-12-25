@@ -28,6 +28,7 @@ import type { ConversationDetails, ThreadMessage } from '@/api/chatModel';
 import { useAuthStore } from '@/store/authStore';
 import BookingThread from './BookingThread';
 import { resetComposerDraftsForTests } from '@/store/composerDraft';
+import { compressChatPhoto } from '@/utils/compressChatPhoto';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import MessagesSection from './MessagesSection';
 
@@ -76,6 +77,14 @@ vi.mock('@/api/chat', () => ({
   leaveConversation: vi.fn(async () => {}),
   notifyTyping: vi.fn(async () => true),
 }));
+
+vi.mock('@/utils/compressChatPhoto', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/compressChatPhoto')>('@/utils/compressChatPhoto');
+  return {
+    ...actual,
+    compressChatPhoto: vi.fn(async (file: File) => ({ file, compressed: false })),
+  };
+});
 
 vi.mock('@/api/chatAttachment', () => {
   class ChatUploadError extends Error {
@@ -198,6 +207,8 @@ beforeEach(() => {
   listeners.splice(0, listeners.length);
   resetComposerDraftsForTests();
   vi.clearAllMocks();
+  vi.mocked(compressChatPhoto).mockReset();
+  vi.mocked(compressChatPhoto).mockImplementation(async (file: File) => ({ file, compressed: false }));
   vi.mocked(uploadChatAttachment).mockReset();
   vi.mocked(deleteChatAttachment).mockReset();
   vi.mocked(deleteChatAttachment).mockResolvedValue(undefined);
@@ -4755,6 +4766,81 @@ describe('файлы в переписке', () => {
     expect(await screen.findByText('image.png')).toBeInTheDocument();
     expect(vi.mocked(uploadChatAttachment).mock.calls.at(-1)?.[1]).toMatchObject({ clientId: 'client-1' });
     adminPane.unmount();
+  });
+
+  it('по умолчанию сжимает JPEG перед загрузкой и даёт переключить «как файл»', async () => {
+    const original = fileOf('море.jpg', 4000, 'image/jpeg');
+    const compressed = new File([new Uint8Array(200)], 'море.jpg', { type: 'image/jpeg' });
+    vi.mocked(compressChatPhoto).mockResolvedValue({ file: compressed, compressed: true });
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: `up-${file.size}`,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    }));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), original);
+
+    expect(await screen.findByRole('group', { name: 'Режим отправки море.jpg' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить море.jpg как фото' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
+    expect(compressChatPhoto).toHaveBeenCalled();
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0]).toBe(compressed);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).not.toMatchObject({ asFile: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить море.jpg как файл' }));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[0]).toBe(original);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[1]).toMatchObject({ asFile: true });
+    expect(screen.getByRole('button', { name: 'Отправить море.jpg как файл' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('GIF и PDF уходят без сжатия и без выбора режима', async () => {
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: `up-${file.name}`,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    }));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const gif = fileOf('ход.gif', 12, 'image/gif');
+    const pdf = fileOf('ваучер.pdf', 8, 'application/pdf');
+    await userEvent.upload(fileInput(), [gif, pdf]);
+
+    expect(await screen.findByText('ход.gif')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Режим отправки/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
+    expect(compressChatPhoto).not.toHaveBeenCalled();
+    expect(vi.mocked(uploadChatAttachment).mock.calls.map((call) => call[0])).toEqual([gif, pdf]);
+  });
+
+  it('выбор «как фото» или «как файл» есть у менеджера и администратора', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-role-photo',
+      fileName: 'вид.png',
+      contentType: 'image/png',
+      sizeBytes: 10,
+    });
+    const photo = fileOf('вид.png', 10, 'image/png');
+
+    signIn('manager');
+    const managerPane = renderPane({
+      viewer: managerViewer,
+      send: (input) => sendConversationMessage('conv-1', input),
+    });
+    await userEvent.upload(fileInput(), photo);
+    expect(await screen.findByRole('button', { name: 'Отправить вид.png как файл' })).toBeInTheDocument();
+    managerPane.unmount();
+    resetComposerDraftsForTests();
+
+    renderPane({
+      viewer: { id: 'admin-1', name: 'Тест Админ', role: 'admin' },
+      send: (input) => sendConversationMessage('conv-1', input),
+    });
+    await userEvent.upload(fileInput(), photo);
+    expect(await screen.findByRole('button', { name: 'Отправить вид.png как фото' })).toBeInTheDocument();
   });
 
 });

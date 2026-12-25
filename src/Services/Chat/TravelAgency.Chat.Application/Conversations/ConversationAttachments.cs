@@ -33,7 +33,7 @@ internal static class ConversationAttachments
             if (!byId.TryGetValue(id, out var file) || !CanAttach(file, senderId, chatClientId))
                 throw new BadRequestException("Вложение нельзя отправить.");
 
-            var kind = IsImage(file.ContentType) ? AttachmentKind.Image : AttachmentKind.File;
+            var kind = IsImage(file.ContentType) && !file.ChatAsFile ? AttachmentKind.Image : AttachmentKind.File;
             attachments.Add(ChatAttachment.Create(
                 file.Id,
                 file.FileName,

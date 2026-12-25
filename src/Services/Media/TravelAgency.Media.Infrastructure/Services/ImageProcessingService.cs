@@ -99,6 +99,7 @@ public sealed class ImageProcessingService : IImageProcessingService
             TargetSize = target
         };
         using var image = await Image.LoadAsync(options, source, ct);
+        image.Mutate(x => x.AutoOrient());
         var (width, height) = PreviewSizer.FitWithin(image.Width, image.Height, maxWidth);
         if (width != image.Width || height != image.Height)
             image.Mutate(x => x.Resize(width, height));

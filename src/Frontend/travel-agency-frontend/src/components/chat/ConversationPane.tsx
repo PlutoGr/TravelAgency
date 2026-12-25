@@ -439,10 +439,12 @@ export default function ConversationPane({
           progress: item.progress,
           error: item.error,
           canRetry: item.canRetry,
+          sendAs: item.sendAs,
         }))}
         onPickFiles={session.addFiles}
         onRemoveAttachment={session.removeFile}
         onRetryAttachment={session.retryFile}
+        onChangeSendMode={session.setFileSendMode}
       />
       {card?.kind === 'manager' && (
         <ManagerShortCard userId={card.id} onClose={() => setCard(null)} loadCard={getManagerCard} />

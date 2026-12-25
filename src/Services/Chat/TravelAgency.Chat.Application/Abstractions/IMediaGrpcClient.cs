@@ -8,7 +8,8 @@ public sealed record MediaFileRecord(
     string ScanStatus,
     Guid? ChatClientId,
     string FileName,
-    long SizeBytes);
+    long SizeBytes,
+    bool ChatAsFile = false);
 
 public interface IMediaGrpcClient
 {

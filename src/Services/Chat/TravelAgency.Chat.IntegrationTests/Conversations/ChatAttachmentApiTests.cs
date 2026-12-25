@@ -49,6 +49,31 @@ public class ChatAttachmentApiTests : IDisposable
     }
 
     [Fact]
+    public async Task JpegSentAsFile_IsStoredWithKindFile()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        StubFiles(new MediaFileRecord(
+            mediaId,
+            clientId.ToString(),
+            "image/jpeg",
+            "chat-attachment",
+            MediaScanStatuses.Clean,
+            clientId,
+            "исходник.jpg",
+            1200,
+            true));
+
+        var sent = await SendAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", "as-file", "оригинал", mediaId);
+
+        var attachment = sent.Attachments.Should().ContainSingle().Subject;
+        attachment.Kind.Should().Be("file");
+        attachment.ContentType.Should().Be("image/jpeg");
+        attachment.FileName.Should().Be("исходник.jpg");
+    }
+
+    [Fact]
     public async Task AttachmentOnlyMessage_IsStored()
     {
         var clientId = Guid.NewGuid();

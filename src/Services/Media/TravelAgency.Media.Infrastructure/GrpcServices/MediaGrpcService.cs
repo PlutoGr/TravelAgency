@@ -81,7 +81,8 @@ public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaSer
             ScanStatus = file.ScanStatus ?? string.Empty,
             ChatClientId = file.ChatClientId?.ToString() ?? string.Empty,
             OriginalFileName = file.OriginalFileName,
-            SizeBytes = file.SizeBytes
+            SizeBytes = file.SizeBytes,
+            ChatAsFile = file.ChatAsFile
         };
 
         foreach (var (code, _) in TourImageSizes.All)

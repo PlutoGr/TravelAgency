@@ -108,7 +108,8 @@ public sealed class UploadMediaCommandHandler(
             fileId,
             now,
             chatClientId,
-            ScanStatuses.Pending);
+            ScanStatuses.Pending,
+            request.ChatAsFile);
         mediaFile.HoldScan(now);
 
         var reserved = await repository.TryReserveChatUploadAsync(

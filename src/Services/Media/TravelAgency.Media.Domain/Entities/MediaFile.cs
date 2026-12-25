@@ -45,6 +45,12 @@ public sealed class MediaFile
     /// <summary>Сколько раз файл брали на проверку.</summary>
     public int ScanAttemptCount { get; private set; }
 
+    /// <summary>
+    /// Вложение чата отправлено «как файл»: картинка показывается строкой, без сжатия на клиенте.
+    /// У прочих файлов всегда false.
+    /// </summary>
+    public bool ChatAsFile { get; private set; }
+
     public IReadOnlyList<MediaFileThumbnail> Thumbnails => _thumbnails.AsReadOnly();
 
     private MediaFile() { }
@@ -61,7 +67,8 @@ public sealed class MediaFile
         Guid? id = null,
         DateTimeOffset? uploadedAt = null,
         Guid? chatClientId = null,
-        string? scanStatus = null)
+        string? scanStatus = null,
+        bool chatAsFile = false)
     {
         return new MediaFile
         {
@@ -78,7 +85,8 @@ public sealed class MediaFile
             Width = width,
             Height = height,
             ChatClientId = chatClientId,
-            ScanStatus = string.IsNullOrWhiteSpace(scanStatus) ? null : scanStatus
+            ScanStatus = string.IsNullOrWhiteSpace(scanStatus) ? null : scanStatus,
+            ChatAsFile = chatAsFile
         };
     }
 

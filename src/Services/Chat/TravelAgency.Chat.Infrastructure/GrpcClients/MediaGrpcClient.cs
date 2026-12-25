@@ -41,7 +41,8 @@ public sealed class MediaGrpcClient(
                     file.ScanStatus ?? string.Empty,
                     chatClientId,
                     string.IsNullOrWhiteSpace(file.OriginalFileName) ? "file" : file.OriginalFileName,
-                    file.SizeBytes));
+                    file.SizeBytes,
+                    file.ChatAsFile));
             }
 
             return files;

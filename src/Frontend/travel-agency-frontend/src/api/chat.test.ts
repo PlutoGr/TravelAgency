@@ -201,6 +201,20 @@ describe('загрузка вложения чата', () => {
     });
   });
 
+  it('для режима «как файл» передаёт asFile', async () => {
+    const postForm = vi.spyOn(apiClient, 'postForm').mockResolvedValue({
+      data: { id: 'file-3', fileName: 'исходник.jpg', contentType: 'image/jpeg', sizeBytes: 8 },
+      status: 201,
+      statusText: 'Created',
+      headers: {},
+      config: {},
+    });
+    await uploadChatAttachment(new File(['jpeg-src'], 'исходник.jpg', { type: 'image/jpeg' }), { asFile: true });
+    expect(postForm.mock.calls[0]?.[2]).toMatchObject({
+      params: { purpose: 'chat-attachment', asFile: 'true' },
+    });
+  });
+
   it('429 и 503 отвечают текстом и не повторяют запрос сами', async () => {
     const limit = new AxiosError('limit');
     limit.response = { status: 429, data: {}, statusText: '', headers: {}, config: {} as never };

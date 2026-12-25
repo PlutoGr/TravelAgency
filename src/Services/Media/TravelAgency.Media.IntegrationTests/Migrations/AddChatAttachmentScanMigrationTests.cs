@@ -55,6 +55,7 @@ public class AddChatAttachmentScanMigrationTests : IAsyncLifetime
         row.LastScanAttemptAt.Should().BeNull();
         row.ScanAttemptCount.Should().Be(0);
 
+        await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();
         var loaded = await db.MediaFiles.SingleAsync(file => file.Id == GeneralFile);
         loaded.Purpose.Should().Be("general");
@@ -63,6 +64,7 @@ public class AddChatAttachmentScanMigrationTests : IAsyncLifetime
         loaded.ScanStatus.Should().BeNull();
         loaded.ChatClientId.Should().BeNull();
         loaded.ScanAttemptCount.Should().Be(0);
+        loaded.ChatAsFile.Should().BeFalse();
     }
 
     private static async Task<StoredRow> ReadAsync(MediaDbContext db)
