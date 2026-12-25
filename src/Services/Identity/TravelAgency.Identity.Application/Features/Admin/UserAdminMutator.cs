@@ -109,7 +109,7 @@ public sealed class UserAdminMutator(
         var now = DateTime.UtcNow;
         target.ChangeRole(newRole);
         ApplyRightsRow(target.Id, oldRole, newRole);
-        if (downgrade && returnedCount is null)
+        if (downgrade)
             target.RevokeSessions();
 
         auditRepository.Stage(UserAdminAudit.RoleChanged(
@@ -129,7 +129,7 @@ public sealed class UserAdminMutator(
             target.ClearPendingReturnOperation();
         }
 
-        if (downgrade && returnedCount is null)
+        if (downgrade)
             await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -166,7 +166,7 @@ public sealed class UserAdminMutator(
             throw new ConflictException(UserAdminText.AlreadyBlocked);
 
         var now = DateTime.UtcNow;
-        target.Block(reason, currentUser.UserId, now, revokeSession: returnedCount is null);
+        target.Block(reason, currentUser.UserId, now);
         auditRepository.Stage(UserAdminAudit.Blocked(target.Id, currentUser.UserId, target.BlockReason!, now));
         if (returnedCount is int count)
         {
@@ -306,19 +306,14 @@ public sealed class UserAdminMutator(
 
     private async Task FreezeManagerAccessAsync(User target, CancellationToken cancellationToken)
     {
-        var alreadyStarted = target.PendingReturnOperationId is Guid existing && existing != Guid.Empty;
         target.EnsurePendingReturnOperation();
-        if (!alreadyStarted)
-        {
-            // Сессия гасится до возврата, иначе менеджер снова берёт заявки из очереди и цикл не кончается.
-            target.RevokeSessions();
-            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
-        }
+        // Сессия гасится до возврата и на каждом повторе: иначе повторный вход снова даёт токен менеджера.
+        target.RevokeSessions();
+        await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
-        if (!alreadyStarted)
-            await PublishAsync(target.Id, target.SessionVersion, blocked: false, cancellationToken);
+        await PublishAsync(target.Id, target.SessionVersion, blocked: false, cancellationToken);
     }
 
     private async Task CompleteReturnOperationAsync(User target, Guid operationId, CancellationToken cancellationToken)

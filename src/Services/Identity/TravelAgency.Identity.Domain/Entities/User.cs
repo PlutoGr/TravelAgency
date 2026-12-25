@@ -146,7 +146,7 @@ public class User
         SessionVersion++;
     }
 
-    public void Block(string reason, Guid actorId, DateTime utcNow, bool revokeSession = true)
+    public void Block(string reason, Guid actorId, DateTime utcNow)
     {
         var trimmed = reason.Trim();
         if (trimmed.Length == 0)
@@ -160,8 +160,7 @@ public class User
         BlockedByUserId = actorId;
         BlockedAt = utcNow;
         UpdatedAt = utcNow;
-        if (revokeSession)
-            SessionVersion++;
+        SessionVersion++;
     }
 
     public Guid EnsurePendingReturnOperation()

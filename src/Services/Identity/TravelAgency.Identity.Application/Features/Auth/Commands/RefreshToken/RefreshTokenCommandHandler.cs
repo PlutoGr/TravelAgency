@@ -41,7 +41,7 @@ public sealed class RefreshTokenCommandHandler(
         var user = await userRepository.GetByIdAsync(oldToken.UserId, cancellationToken)
             ?? throw new UnauthorizedException("Invalid or expired refresh token.");
 
-        if (user.IsBlocked)
+        if (user.IsBlocked || user.PendingReturnOperationId is not null)
         {
             await refreshTokenRepository.RevokeAllByUserIdAsync(user.Id, cancellationToken);
             throw new UnauthorizedException("Invalid or expired refresh token.");

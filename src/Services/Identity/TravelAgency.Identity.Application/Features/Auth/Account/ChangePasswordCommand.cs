@@ -34,6 +34,8 @@ public sealed class ChangePasswordCommandHandler(
         var user = await users.GetByIdAsync(currentUser.UserId, cancellationToken);
         if (user is null)
             throw new UnauthorizedException("User is not authenticated.");
+        if (user.PendingReturnOperationId is not null)
+            throw new UnauthorizedException("User is not authenticated.");
 
         if (string.IsNullOrEmpty(command.CurrentPassword)
             || !passwordHasher.Verify(command.CurrentPassword, user.PasswordHash))

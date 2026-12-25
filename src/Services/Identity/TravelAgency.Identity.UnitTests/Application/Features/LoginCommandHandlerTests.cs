@@ -9,6 +9,7 @@ using TravelAgency.Identity.Application.Features.Auth.Commands.Login;
 using TravelAgency.Identity.Application.Interfaces;
 using TravelAgency.Identity.Application.Settings;
 using TravelAgency.Identity.Domain.Entities;
+using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
 
 namespace TravelAgency.Identity.UnitTests.Application.Features;
@@ -155,6 +156,24 @@ public class LoginCommandHandlerTests
 
         var error = await act.Should().ThrowAsync<AccountBlockedException>();
         error.Which.Message.Should().Be(AccountAccessText.Blocked("+79990001122"));
+        _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
+        user.LastLoginAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenReturnToQueueIsPending_ThrowsUnauthorized()
+    {
+        var user = User.Create("manager@example.com", "hashedPw", "Мария", "Иванова", null, UserRole.Manager);
+        user.EnsurePendingReturnOperation();
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("manager@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
         _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
         user.LastLoginAt.Should().BeNull();
     }

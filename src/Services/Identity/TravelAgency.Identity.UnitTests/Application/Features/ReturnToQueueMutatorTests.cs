@@ -79,7 +79,7 @@ public class ReturnToQueueMutatorTests
                 entry.Action == UserAdminAudit.ActionBookingsReturnedToQueue
                 && entry.Reason == "возвращено в очередь: 2 заявок")),
             Times.Once);
-        manager.SessionVersion.Should().Be(1);
+        manager.SessionVersion.Should().Be(2);
         _sessions.Verify(
             s => s.PublishAsync(manager.Id, It.IsAny<CancellationToken>()),
             Times.AtLeastOnce);
@@ -101,7 +101,7 @@ public class ReturnToQueueMutatorTests
         await _mutator.ChangeRoleAsync(manager.Id, "Client", CancellationToken.None);
 
         manager.Role.Should().Be(UserRole.Client);
-        manager.SessionVersion.Should().Be(1);
+        manager.SessionVersion.Should().Be(2);
     }
 
     [Fact]
@@ -113,6 +113,7 @@ public class ReturnToQueueMutatorTests
         await _mutator.BlockAsync(manager.Id, "проверка", CancellationToken.None);
 
         manager.IsBlocked.Should().BeTrue();
+        manager.SessionVersion.Should().Be(2);
         _booking.Verify(
             b => b.ReturnManagerBookingsAsync(manager.Id, It.IsAny<Guid>(), _actorId, It.IsAny<CancellationToken>()),
             Times.Once);

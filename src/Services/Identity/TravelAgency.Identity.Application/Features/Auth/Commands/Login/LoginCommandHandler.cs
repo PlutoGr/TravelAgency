@@ -53,6 +53,9 @@ public sealed class LoginCommandHandler(
             throw new AccountBlockedException(AccountAccessText.Blocked(settings?.SupportPhone));
         }
 
+        if (user.PendingReturnOperationId is not null)
+            throw new UnauthorizedException("Invalid credentials.");
+
         user.MarkLoggedIn(DateTime.UtcNow);
         var accessTokenDto = jwtTokenService.GenerateAccessToken(user);
         var refreshTokenString = jwtTokenService.GenerateRefreshToken();

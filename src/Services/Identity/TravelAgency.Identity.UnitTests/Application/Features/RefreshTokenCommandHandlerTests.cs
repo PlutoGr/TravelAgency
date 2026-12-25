@@ -206,6 +206,30 @@ public class RefreshTokenCommandHandlerTests
         _jwtServiceMock.Verify(j => j.GenerateAccessToken(It.IsAny<User>()), Times.Never);
     }
 
+    [Fact]
+    public async Task Handle_WhenReturnToQueueIsPending_RevokesRefreshAndThrowsUnauthorized()
+    {
+        var user = User.Create("u@example.com", "hash", "J", "D", null);
+        user.EnsurePendingReturnOperation();
+        var oldToken = RefreshToken.Create(user.Id, "pending-refresh", DateTime.UtcNow.AddDays(7));
+
+        _refreshTokenRepoMock.Setup(r => r.GetByTokenAsync("pending-refresh", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(oldToken);
+        _userRepoMock.Setup(r => r.GetByIdAsync(oldToken.UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _refreshTokenRepoMock
+            .Setup(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new RefreshTokenCommand(new RefreshTokenRequest("pending-refresh")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _jwtServiceMock.Verify(j => j.GenerateAccessToken(It.IsAny<User>()), Times.Never);
+    }
+
     private sealed class CollectingLogger : ILogger<RefreshTokenCommandHandler>
     {
         public List<string> Messages { get; } = [];
