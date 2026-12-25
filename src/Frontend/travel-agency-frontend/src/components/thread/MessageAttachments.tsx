@@ -124,6 +124,7 @@ export default function MessageAttachments({
             <AlbumTile
               key={file.id}
               file={file}
+              fileIndex={files.indexOf(file)}
               own={own}
               className={albumTileClass(album.length, index)}
               square={!(album.length === 3 && index === 0)}
@@ -149,6 +150,8 @@ export default function MessageAttachments({
                     own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
                   )}
                   aria-label={`Открыть фото ${name}`}
+                  data-gallery-file={file.id}
+                  data-gallery-index={files.indexOf(file)}
                   onClick={(event) => onOpen(file, event.currentTarget, files.indexOf(file))}
                 >
                   <img
@@ -183,6 +186,7 @@ export default function MessageAttachments({
 
 function AlbumTile({
   file,
+  fileIndex,
   own,
   className,
   square,
@@ -191,6 +195,7 @@ function AlbumTile({
   onFail,
 }: {
   file: ThreadFileView;
+  fileIndex: number;
   own: boolean;
   className: string;
   square: boolean;
@@ -239,6 +244,8 @@ function AlbumTile({
         own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
       )}
       aria-label={`Открыть фото ${name}`}
+      data-gallery-file={file.id}
+      data-gallery-index={fileIndex}
       onClick={(event) => onOpen(event.currentTarget)}
     >
       <img

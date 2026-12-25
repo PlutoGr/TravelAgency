@@ -516,6 +516,36 @@ describe('лента сообщений', () => {
     view.rerender(feed([{ ...message('сервер', true), text: '', files: [photo] }]));
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
     expect(screen.getByText('1 из 1')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' })).toHaveFocus();
+  });
+
+  it('не перескакивает на другую копию файла, если раньше в ленте появился тот же файл', () => {
+    installScroll();
+    const photo: ThreadFileView = {
+      id: 'same',
+      name: 'Повтор.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    };
+    const view = render(
+      feed([
+        { ...message('первое'), text: '', files: [photo] },
+        { ...message('второе'), text: '', files: [photo] },
+      ]),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Открыть фото Повтор.jpg' })[1]);
+    expect(screen.getByText('2 из 2')).toBeInTheDocument();
+    view.rerender(
+      feed([
+        { ...message('раньше'), text: '', files: [photo] },
+        { ...message('первое'), text: '', files: [photo] },
+        { ...message('второе'), text: '', files: [photo] },
+      ]),
+    );
+    expect(screen.getByText('3 из 3')).toBeInTheDocument();
   });
 
   it('не перехватывает масштаб браузера и горизонтальную прокрутку колесом', () => {

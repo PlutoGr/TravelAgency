@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectChatGalleryImages, galleryOccurrence } from './chatGallery';
+import { collectChatGalleryImages, resolveGalleryOpenKey } from './chatGallery';
 import type { ThreadFileView } from './MessageAttachments';
 
 function image(
@@ -45,7 +45,7 @@ describe('галерея картинок диалога', () => {
 
     expect(images.map((item) => item.id)).toEqual(['one', 'a1', 'a4', 'two']);
     expect(images.map((item) => item.name)).toEqual(['Один.jpg', 'Раз.jpg', 'Четыре.jpg', 'Пять.jpg']);
-    expect(images.map((item) => item.key)).toEqual(['one:0', 'a1:0', 'a4:0', 'two:0']);
+    expect(images.map((item) => item.key)).toEqual(['m1:0:one', 'm2:0:a1', 'm2:3:a4', 'm4:0:two']);
   });
 
   it('не включает картинку без миниатюры', () => {
@@ -56,20 +56,30 @@ describe('галерея картинок диалога', () => {
     expect(images.map((item) => item.id)).toEqual(['live']);
   });
 
-  it('различает повтор одного файла в разных сообщениях', () => {
-    const images = collectChatGalleryImages([
+  it('различает повтор одного файла в разных сообщениях и переживает смену id локального сообщения', () => {
+    const messages = [
       { id: 'm1', files: [image('same', 'Раз.jpg')] },
-      { id: 'm2', files: [image('same', 'Раз.jpg')] },
-    ]);
-    expect(images.map((item) => item.key)).toEqual(['same:0', 'same:1']);
-    expect(galleryOccurrence(
-      [
-        { id: 'm1', files: [image('same', 'Раз.jpg')] },
-        { id: 'm2', files: [image('same', 'Раз.jpg')] },
-      ],
-      'm2',
-      'same',
-      0,
-    )).toBe(1);
+      { id: 'local:черновик', files: [image('same', 'Раз.jpg')] },
+    ];
+    expect(collectChatGalleryImages(messages).map((item) => item.key)).toEqual(['m1:0:same', 'local:черновик:0:same']);
+    expect(
+      resolveGalleryOpenKey(
+        [
+          { id: 'раньше', files: [image('same', 'Раз.jpg')] },
+          { id: 'm1', files: [image('same', 'Раз.jpg')] },
+          { id: 'local:черновик', files: [image('same', 'Раз.jpg')] },
+        ],
+        { messageId: 'm1', messageIndex: 1, fileId: 'same', fileIndex: 0 },
+      ),
+    ).toBe('m1:0:same');
+    expect(
+      resolveGalleryOpenKey(
+        [
+          { id: 'm1', files: [image('same', 'Раз.jpg')] },
+          { id: 'сервер', files: [image('same', 'Раз.jpg')] },
+        ],
+        { messageId: 'local:черновик', messageIndex: 1, fileId: 'same', fileIndex: 0 },
+      ),
+    ).toBe('сервер:0:same');
   });
 });

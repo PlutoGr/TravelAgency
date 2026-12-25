@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
-import { collectChatGalleryImages, galleryImageKey, galleryOccurrence } from './chatGallery';
+import { collectChatGalleryImages, resolveGalleryOpenKey, type GalleryOpenTarget } from './chatGallery';
 import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
@@ -119,13 +119,25 @@ export default function MessageFeed({
   const lastSearchId = useRef<string | null>(null);
   const savedScroll = useRef<number | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openTargetRef = useRef<GalleryOpenTarget | null>(null);
   const [failed, setFailed] = useState<Record<string, true>>({});
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openTarget, setOpenTarget] = useState<GalleryOpenTarget | null>(null);
   const gallery = useMemo(() => collectChatGalleryImages(messages, failed), [failed, messages]);
+  const openKey = openTarget ? resolveGalleryOpenKey(messages, openTarget, failed) : null;
   const openIndex = openKey ? gallery.findIndex((image) => image.key === openKey) : -1;
   const viewing = openIndex >= 0;
-  if (openKey && openIndex < 0) {
-    setOpenKey(null);
+  if (openTarget && !openKey) {
+    setOpenTarget(null);
+  } else if (openTarget && openKey) {
+    const current = gallery[openIndex];
+    if (current && (current.messageId !== openTarget.messageId || current.fileIndex !== openTarget.fileIndex)) {
+      setOpenTarget({
+        messageId: current.messageId,
+        messageIndex: messages.findIndex((message) => message.id === current.messageId),
+        fileId: current.id,
+        fileIndex: current.fileIndex,
+      });
+    }
   }
   let lastDay = '';
 
@@ -243,11 +255,25 @@ export default function MessageFeed({
   }, []);
 
   useLayoutEffect(() => {
+    if (openTarget) openTargetRef.current = openTarget;
+  }, [openTarget]);
+
+  useLayoutEffect(() => {
     if (viewing || savedScroll.current == null) return;
     const element = scrollerRef.current;
     if (element) element.scrollTop = savedScroll.current;
     savedScroll.current = null;
-    openerRef.current?.focus();
+    const opener = openerRef.current;
+    const target = openTargetRef.current;
+    if (opener?.isConnected) opener.focus();
+    else if (target) {
+      const row = element?.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.messageId)}"]`)
+        ?? element?.querySelectorAll<HTMLElement>('[data-message-id]')[target.messageIndex];
+      const button = row?.querySelector<HTMLElement>(
+        `[data-gallery-file="${cssEscape(target.fileId)}"][data-gallery-index="${target.fileIndex}"]`,
+      );
+      button?.focus();
+    }
     openerRef.current = null;
   }, [viewing]);
 
@@ -255,11 +281,16 @@ export default function MessageFeed({
     const element = scrollerRef.current;
     savedScroll.current = element ? element.scrollTop : 0;
     openerRef.current = opener;
-    setOpenKey(galleryImageKey(file.id, galleryOccurrence(messages, messageId, file.id, fileIndex, failed)));
+    setOpenTarget({
+      messageId,
+      messageIndex: messages.findIndex((message) => message.id === messageId),
+      fileId: file.id,
+      fileIndex,
+    });
   }
 
   function closeImage() {
-    setOpenKey(null);
+    setOpenTarget(null);
   }
 
   return (
@@ -455,7 +486,13 @@ export default function MessageFeed({
           index={openIndex}
           onIndexChange={(next) => {
             const image = gallery[next];
-            if (image) setOpenKey(image.key);
+            if (!image) return;
+            setOpenTarget({
+              messageId: image.messageId,
+              messageIndex: messages.findIndex((message) => message.id === image.messageId),
+              fileId: image.id,
+              fileIndex: image.fileIndex,
+            });
           }}
           onClose={closeImage}
         />
