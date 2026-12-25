@@ -2379,6 +2379,7 @@ describe('файлы в переписке', () => {
     await userEvent.upload(fileInput(), fileOf('заметка.txt', 4));
     expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Подпись' } });
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
 
     expect(await screen.findByText('отправляется')).toBeInTheDocument();
@@ -2464,18 +2465,46 @@ describe('файлы в переписке', () => {
   });
 
   it('убирает строку и обрывает ещё идущую загрузку', async () => {
-    let signal: AbortSignal | undefined;
+    const signals: AbortSignal[] = [];
+    const pending: Array<(error: ChatUploadError) => void> = [];
     vi.mocked(uploadChatAttachment).mockImplementation((_file, options) => {
-      signal = options?.signal;
-      return new Promise(() => undefined);
+      if (options?.signal) signals.push(options.signal);
+      return new Promise((_resolve, reject) => {
+        pending.push(reject);
+      });
     });
     renderPane();
     await screen.findByPlaceholderText('Введите сообщение...');
-    await userEvent.upload(fileInput(), fileOf('черновик.txt', 4));
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Убрать черновик.txt' }));
-    expect(screen.queryByText('черновик.txt')).not.toBeInTheDocument();
-    expect(signal?.aborted).toBe(true);
+    await userEvent.upload(fileInput(), [
+      fileOf('черновик.txt', 4),
+      fileOf('второй.txt', 4),
+      fileOf('третий.txt', 4),
+      fileOf('очередь.txt', 4),
+    ]);
+    expect(await screen.findAllByRole('progressbar')).toHaveLength(3);
+    expect(screen.getByLabelText('Ожидает загрузки очередь.txt')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: 'Загрузка очередь.txt' })).not.toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+
+    await act(async () => {
+      pending[0]?.(new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true));
+    });
+    expect(await screen.findByText('Сервис файлов недоступен. Попробуйте ещё раз.')).toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(4);
+    expect(screen.queryByLabelText('Ожидает загрузки очередь.txt')).not.toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Загрузка очередь.txt' })).toBeInTheDocument();
+
+    await userEvent.upload(fileInput(), fileOf('ещё-очередь.txt', 4));
+    expect(await screen.findByLabelText('Ожидает загрузки ещё-очередь.txt')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать ещё-очередь.txt' }));
+    expect(screen.queryByText('ещё-очередь.txt')).not.toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(4);
+    expect(deleteChatAttachment).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать второй.txt' }));
+    expect(screen.queryByText('второй.txt')).not.toBeInTheDocument();
+    expect(signals[1]?.aborted).toBe(true);
     expect(deleteChatAttachment).not.toHaveBeenCalled();
   });
 

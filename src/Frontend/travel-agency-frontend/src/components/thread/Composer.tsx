@@ -7,7 +7,7 @@ export type ComposerAttachment = {
   key: string;
   name: string;
   sizeBytes: number;
-  phase: 'uploading' | 'ready' | 'error';
+  phase: 'queued' | 'uploading' | 'ready' | 'error';
   progress: number;
   error: string | null;
   canRetry: boolean;
@@ -43,9 +43,9 @@ export default function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const focusOnOpen = useRef(autoFocus);
-  const uploading = attachments.some((item) => item.phase === 'uploading');
+  const pending = attachments.some((item) => item.phase === 'uploading' || item.phase === 'queued');
   const hasReady = attachments.some((item) => item.phase === 'ready');
-  const canSend = !disabled && !uploading && (value.trim() !== '' || hasReady);
+  const canSend = !disabled && !pending && (value.trim() !== '' || hasReady);
   const hint = placeholder ?? (attachments.length > 0 ? 'Добавьте подпись...' : 'Введите сообщение...');
 
   useEffect(() => {
@@ -148,11 +148,14 @@ function AttachmentChip({
   onRetry?: (key: string) => void;
 }) {
   const failed = item.phase === 'error';
+  const waiting = item.phase === 'queued';
   const status = failed
     ? item.error || 'Не удалось загрузить файл.'
-    : item.phase === 'uploading'
-      ? `${formatByteSize(item.sizeBytes)} · ${item.progress}%`
-      : `${formatByteSize(item.sizeBytes)} · готов к отправке`;
+    : waiting
+      ? `${formatByteSize(item.sizeBytes)} · ожидает загрузки`
+      : item.phase === 'uploading'
+        ? `${formatByteSize(item.sizeBytes)} · ${item.progress}%`
+        : `${formatByteSize(item.sizeBytes)} · готов к отправке`;
   return (
     <div
       className={clsx(
@@ -167,6 +170,7 @@ function AttachmentChip({
         <span
           className={clsx('block break-words text-[11px]', failed ? 'text-terracotta-dark' : 'text-warm-gray')}
           title={status}
+          aria-label={waiting ? `Ожидает загрузки ${item.name}` : undefined}
         >
           {status}
         </span>

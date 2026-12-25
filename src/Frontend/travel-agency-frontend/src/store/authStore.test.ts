@@ -123,10 +123,17 @@ describe('authStore', () => {
       mockLoginRequest.mockResolvedValue(undefined);
       mockGetMe.mockResolvedValue(sampleUser);
       writeComposerText('conv-1', 'чужой');
-      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
-        clientId: null,
-      });
-      await vi.waitFor(() => expect(readComposerDraft('conv-1').files[0]?.mediaId).toBe('media-1'));
+      enqueueComposerFiles(
+        'conv-1',
+        [
+          new File(['file'], 'a.txt', { type: 'text/plain' }),
+          new File(['file'], 'b.txt', { type: 'text/plain' }),
+          new File(['file'], 'c.txt', { type: 'text/plain' }),
+          new File(['file'], 'd.txt', { type: 'text/plain' }),
+        ],
+        { clientId: null },
+      );
+      await vi.waitFor(() => expect(readComposerDraft('conv-1').files.filter((file) => file.mediaId).length).toBe(4));
 
       await useAuthStore.getState().login('a@b.com', 'secret');
 
@@ -219,10 +226,10 @@ describe('authStore', () => {
     });
 
     it('не ждёт идущую загрузку и обрывает её', async () => {
-      let signal: AbortSignal | undefined;
+      const signals: AbortSignal[] = [];
       let finish: (value: unknown) => void = () => {};
       mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
-        signal = options?.signal;
+        if (options?.signal) signals.push(options.signal);
         return new Promise((resolve) => {
           finish = resolve;
         });
@@ -234,14 +241,25 @@ describe('authStore', () => {
       mockLogout.mockImplementation(async () => {
         order.push('logout');
       });
-      enqueueComposerFiles('conv-1', [new File(['file'], 'a.txt', { type: 'text/plain' })], {
-        clientId: null,
-      });
-      expect(readComposerDraft('conv-1').files[0]?.phase).toBe('uploading');
+      enqueueComposerFiles(
+        'conv-1',
+        [
+          new File(['file'], 'a.txt', { type: 'text/plain' }),
+          new File(['file'], 'b.txt', { type: 'text/plain' }),
+          new File(['file'], 'c.txt', { type: 'text/plain' }),
+          new File(['file'], 'd.txt', { type: 'text/plain' }),
+        ],
+        { clientId: null },
+      );
+      expect(readComposerDraft('conv-1').files.filter((file) => file.phase === 'uploading')).toHaveLength(3);
+      expect(readComposerDraft('conv-1').files.filter((file) => file.phase === 'queued')).toHaveLength(1);
+      expect(mockUpload).toHaveBeenCalledTimes(3);
 
       await useAuthStore.getState().logout();
 
-      expect(signal?.aborted).toBe(true);
+      expect(signals).toHaveLength(3);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+      expect(mockUpload).toHaveBeenCalledTimes(3);
       expect(order).toEqual(['logout']);
       expect(readComposerDraft('conv-1').files).toEqual([]);
 
@@ -252,6 +270,7 @@ describe('authStore', () => {
         sizeBytes: 4,
       });
       await vi.waitFor(() => expect(order).toEqual(['logout', 'delete:media-late']));
+      expect(mockUpload).toHaveBeenCalledTimes(3);
     });
 
     it('clears state even when authApi.logout throws', async () => {
@@ -269,9 +288,29 @@ describe('authStore', () => {
 
   describe('markSessionExpired', () => {
     it('стирает черновик переписки вместе с сессией', () => {
+      const signals: AbortSignal[] = [];
+      mockUpload.mockImplementation((_file: unknown, options?: { signal?: AbortSignal }) => {
+        if (options?.signal) signals.push(options.signal);
+        return new Promise(() => undefined);
+      });
       writeComposerText('conv-1', 'черновик');
+      enqueueComposerFiles(
+        'conv-1',
+        [
+          new File(['file'], 'a.txt', { type: 'text/plain' }),
+          new File(['file'], 'b.txt', { type: 'text/plain' }),
+          new File(['file'], 'c.txt', { type: 'text/plain' }),
+          new File(['file'], 'd.txt', { type: 'text/plain' }),
+        ],
+        { clientId: null },
+      );
+      expect(readComposerDraft('conv-1').files.filter((file) => file.phase === 'queued')).toHaveLength(1);
       useAuthStore.getState().markSessionExpired();
       expect(readComposerDraft('conv-1').text).toBe('');
+      expect(readComposerDraft('conv-1').files).toEqual([]);
+      expect(signals).toHaveLength(3);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+      expect(mockUpload).toHaveBeenCalledTimes(3);
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
     });
   });

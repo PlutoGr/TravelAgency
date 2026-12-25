@@ -426,10 +426,19 @@ describe('гонки хранилища сессии', () => {
       return new Promise(() => undefined);
     });
     writeComposerText('conv-1', 'текст черновика');
-    enqueueComposerFiles('conv-1', [new File(['file'], 'live.txt', { type: 'text/plain' })], {
-      clientId: null,
-    });
+    enqueueComposerFiles(
+      'conv-1',
+      [
+        new File(['file'], 'live.txt', { type: 'text/plain' }),
+        new File(['file'], 'live-2.txt', { type: 'text/plain' }),
+        new File(['file'], 'live-3.txt', { type: 'text/plain' }),
+        new File(['file'], 'queued.txt', { type: 'text/plain' }),
+      ],
+      { clientId: null },
+    );
     expect(readComposerDraft('conv-1').files.some((file) => file.phase === 'uploading')).toBe(true);
+    expect(readComposerDraft('conv-1').files.some((file) => file.phase === 'queued')).toBe(true);
+    expect(mockUpload).toHaveBeenCalledTimes(4);
 
     const pendingLogout = deferred<void>();
     mockLogout.mockImplementationOnce(() => pendingLogout.promise);
@@ -438,6 +447,7 @@ describe('гонки хранилища сессии', () => {
     await flushMicrotasks();
 
     expect(signal?.aborted).toBe(true);
+    expect(mockUpload).toHaveBeenCalledTimes(4);
     expect(readComposerDraft('conv-1').text).toBe('');
     expect(readComposerDraft('conv-1').files).toEqual([]);
 
