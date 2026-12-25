@@ -170,6 +170,14 @@ public class User
         return PendingReturnOperationId.Value;
     }
 
+    public void ReplacePendingReturnOperation(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+            throw new IdentityDomainException("Return operation id is required.");
+
+        PendingReturnOperationId = operationId;
+    }
+
     public void ClearPendingReturnOperation()
     {
         PendingReturnOperationId = null;

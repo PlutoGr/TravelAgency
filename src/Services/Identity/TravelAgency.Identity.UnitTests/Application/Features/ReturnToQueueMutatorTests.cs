@@ -43,6 +43,10 @@ public class ReturnToQueueMutatorTests
         _booking.Setup(b => b.ReturnManagerBookingsAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BookingReturnRead.Ok(2));
+        _booking.Setup(b => b.CountUnfinishedByManagerAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BookingCountRead.Ok(0));
+        _users.Setup(r => r.ReloadAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         _mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,
@@ -155,6 +159,36 @@ public class ReturnToQueueMutatorTests
         second.User.Role.Should().Be("Client");
         seen.Should().Equal(pending!.Value, pending.Value);
         manager.PendingReturnOperationId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Retry_ReturnsBookingsAssignedAfterCompletedOperation()
+    {
+        var manager = User.Create("manager-leftover@example.com", "hash", "Мария", "Иванова", null, UserRole.Manager);
+        manager.EnsurePendingReturnOperation();
+        SetupUsers(manager);
+        var returns = 0;
+        _booking.Setup(b => b.ReturnManagerBookingsAsync(
+                manager.Id, It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                returns++;
+                return BookingReturnRead.Ok(returns == 1 ? 2 : 1);
+            });
+        _booking.Setup(b => b.CountUnfinishedByManagerAsync(manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => BookingCountRead.Ok(returns == 1 ? 1 : 0));
+
+        var result = await _mutator.ChangeRoleAsync(manager.Id, "Client", CancellationToken.None);
+
+        result.User.Role.Should().Be("Client");
+        _booking.Verify(
+            b => b.ReturnManagerBookingsAsync(manager.Id, It.IsAny<Guid>(), _actorId, It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+        _audit.Verify(
+            a => a.Stage(It.Is<UserAdminAudit>(entry =>
+                entry.Action == UserAdminAudit.ActionBookingsReturnedToQueue
+                && entry.Reason == "возвращено в очередь: 3 заявок")),
+            Times.Once);
     }
 
     private void SetupUsers(User target)

@@ -27,12 +27,6 @@ public class IdentityDbContext : DbContext, IUnitOfWork
         await current.CommitAsync(cancellationToken);
         await current.DisposeAsync();
         await Database.BeginTransactionAsync(cancellationToken);
-        if (Database.IsNpgsql())
-        {
-            await Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({TravelAgency.Identity.Infrastructure.Services.UserAdminLock.PostgresKey})",
-                cancellationToken);
-        }
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

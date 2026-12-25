@@ -49,6 +49,8 @@ public class UserAdminMutatorTests
                 It.IsAny<Guid>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(BookingReturnRead.Ok(0));
+        _booking.Setup(b => b.CountUnfinishedByManagerAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BookingCountRead.Ok(0));
         _mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,

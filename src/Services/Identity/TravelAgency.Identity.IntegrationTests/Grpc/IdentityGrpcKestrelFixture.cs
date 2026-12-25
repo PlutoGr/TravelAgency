@@ -83,6 +83,8 @@ public sealed class IdentityGrpcKestrelFixture : IAsyncLifetime
 
     private sealed class FixedGrpcUserRepository : IUserRepository
     {
+        public Task ReloadAsync(User user, CancellationToken ct = default) => Task.CompletedTask;
+
         public Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default)
         {
             if (id == MissingId)

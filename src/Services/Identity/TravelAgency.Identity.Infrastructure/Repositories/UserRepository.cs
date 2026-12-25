@@ -15,6 +15,9 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
         return await dbContext.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
     }
 
+    public Task ReloadAsync(User user, CancellationToken ct = default) =>
+        dbContext.Entry(user).ReloadAsync(ct);
+
     public async Task<User?> GetByEmailAsync(string email, CancellationToken ct = default)
     {
         var normalizedEmail = email.ToLowerInvariant();

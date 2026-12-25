@@ -101,6 +101,10 @@ public sealed class UserAdminMutator(
         if (oldRole == UserRole.Manager && newRole == UserRole.Client)
             returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
 
+        await userRepository.ReloadAsync(target, cancellationToken);
+        if (target.Role != oldRole)
+            throw new ConflictException(UserAdminText.RoleUnchanged);
+
         var now = DateTime.UtcNow;
         target.ChangeRole(newRole);
         ApplyRightsRow(target.Id, oldRole, newRole);
@@ -155,6 +159,10 @@ public sealed class UserAdminMutator(
         int? returnedCount = null;
         if (target.Role == UserRole.Manager)
             returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
+
+        await userRepository.ReloadAsync(target, cancellationToken);
+        if (target.IsBlocked)
+            throw new ConflictException(UserAdminText.AlreadyBlocked);
 
         var now = DateTime.UtcNow;
         target.Block(reason, currentUser.UserId, now);
@@ -275,6 +283,25 @@ public sealed class UserAdminMutator(
     private async Task<int> ReturnManagerBookingsAsync(User target, CancellationToken cancellationToken)
     {
         var operationId = target.EnsurePendingReturnOperation();
+        var total = await ReturnOnceAsync(target, operationId, cancellationToken);
+
+        while (true)
+        {
+            var left = await bookingQueue.CountUnfinishedByManagerAsync(target.Id, cancellationToken);
+            if (!left.Available)
+                throw new ServiceUnavailableException(UserAdminText.BookingUnavailable);
+            if (left.Count == 0)
+                return total;
+
+            // Прежний идентификатор уже закрыт в Booking: новые заявки снимает новая операция.
+            operationId = Guid.NewGuid();
+            target.ReplacePendingReturnOperation(operationId);
+            total += await ReturnOnceAsync(target, operationId, cancellationToken);
+        }
+    }
+
+    private async Task<int> ReturnOnceAsync(User target, Guid operationId, CancellationToken cancellationToken)
+    {
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
 

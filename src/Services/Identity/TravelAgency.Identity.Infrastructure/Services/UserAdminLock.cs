@@ -44,26 +44,45 @@ public sealed class UserAdminLock(IdentityDbContext dbContext, ILogger<UserAdmin
         Func<CancellationToken, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (dbContext.Database.IsNpgsql())
-        {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({PostgresKey})",
-                cancellationToken);
-        }
-
+        // Сессионная блокировка держится и после промежуточной фиксации
+        // идентификатора возврата: xact-lock снимался бы вместе с транзакцией.
+        await dbContext.Database.OpenConnectionAsync(cancellationToken);
+        var locked = false;
         try
         {
-            var result = await action(cancellationToken);
-            if (dbContext.Database.CurrentTransaction is { } current)
-                await current.CommitAsync(cancellationToken);
-            return result;
+            if (dbContext.Database.IsNpgsql())
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_lock({PostgresKey})",
+                    cancellationToken);
+                locked = true;
+            }
+
+            await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                var result = await action(cancellationToken);
+                if (dbContext.Database.CurrentTransaction is { } current)
+                    await current.CommitAsync(cancellationToken);
+                return result;
+            }
+            catch
+            {
+                if (dbContext.Database.CurrentTransaction is { } current)
+                    await current.RollbackAsync(cancellationToken);
+                throw;
+            }
         }
-        catch
+        finally
         {
-            if (dbContext.Database.CurrentTransaction is { } current)
-                await current.RollbackAsync(cancellationToken);
-            throw;
+            if (locked)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_unlock({PostgresKey})",
+                    CancellationToken.None);
+            }
+
+            await dbContext.Database.CloseConnectionAsync();
         }
     }
 

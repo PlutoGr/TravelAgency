@@ -45,6 +45,7 @@ public sealed class FakeBookingQueueClient : IBookingQueueClient
             return Task.FromResult(BookingReturnRead.Ok(stored));
 
         _journal[operationId] = ReturnCount;
+        UnfinishedByManager = 0;
         return Task.FromResult(BookingReturnRead.Ok(ReturnCount));
     }
 
