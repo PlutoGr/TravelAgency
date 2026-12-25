@@ -372,6 +372,9 @@ namespace TravelAgency.Identity.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("GrantedRightsJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("NewRole")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -383,6 +386,9 @@ namespace TravelAgency.Identity.Infrastructure.Persistence.Migrations
                     b.Property<string>("Reason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("RevokedRightsJson")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("TargetUserId")
                         .HasColumnType("uuid");

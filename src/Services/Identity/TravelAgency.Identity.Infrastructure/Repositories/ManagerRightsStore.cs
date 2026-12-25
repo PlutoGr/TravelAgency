@@ -14,8 +14,30 @@ public sealed class ManagerRightsStore(IdentityDbContext dbContext) : IManagerRi
         return row is null ? [] : ManagerRights.Normalize(row.ReadCodes());
     }
 
-    public Task<ManagerRightsGrant?> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        dbContext.ManagerRights.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> ReadManyAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<string>>();
+
+        var rows = await dbContext.ManagerRights.AsNoTracking()
+            .Where(item => userIds.Contains(item.UserId))
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(
+            item => item.UserId,
+            item => ManagerRights.Normalize(item.ReadCodes()));
+    }
+
+    public async Task<ManagerRightsGrant?> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var local = dbContext.ManagerRights.Local.FirstOrDefault(item => item.UserId == userId);
+        if (local is not null)
+            return local;
+
+        return await dbContext.ManagerRights.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+    }
 
     public void EnsureEmpty(Guid userId)
     {

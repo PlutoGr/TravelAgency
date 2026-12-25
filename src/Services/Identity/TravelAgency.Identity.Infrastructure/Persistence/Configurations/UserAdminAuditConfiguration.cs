@@ -25,6 +25,12 @@ public class UserAdminAuditConfiguration : IEntityTypeConfiguration<UserAdminAud
         builder.Property(audit => audit.Reason)
             .HasMaxLength(User.MaxBlockReasonLength);
 
+        builder.Property(audit => audit.GrantedRightsJson)
+            .HasColumnType("text");
+
+        builder.Property(audit => audit.RevokedRightsJson)
+            .HasColumnType("text");
+
         builder.Property(audit => audit.CreatedAt)
             .IsRequired();
 

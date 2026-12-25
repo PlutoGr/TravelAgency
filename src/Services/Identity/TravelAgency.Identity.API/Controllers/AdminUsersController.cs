@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TravelAgency.Identity.Application.DTOs;
 using TravelAgency.Identity.Application.Features.Admin.Commands.BlockUser;
+using TravelAgency.Identity.Application.Features.Admin.Commands.ChangeUserRights;
 using TravelAgency.Identity.Application.Features.Admin.Commands.ChangeUserRole;
 using TravelAgency.Identity.Application.Features.Admin.Commands.UnblockUser;
 using TravelAgency.Identity.Application.Features.Admin.Queries.GetAdminUser;
@@ -13,7 +14,7 @@ namespace TravelAgency.Identity.API.Controllers;
 
 [ApiController]
 [Route("identity/admin/users")]
-[Authorize(Policy = AuthPolicies.RequireAdmin)]
+[Authorize(Policy = AuthPolicies.RequireAdminUsers)]
 public class AdminUsersController(IMediator mediator) : ControllerBase
 {
     [HttpGet]
@@ -26,10 +27,11 @@ public class AdminUsersController(IMediator mediator) : ControllerBase
         [FromQuery] string? role,
         [FromQuery] string? status,
         [FromQuery] int page = 1,
+        [FromQuery] bool senior = false,
         CancellationToken cancellationToken = default)
     {
         NoStore();
-        var result = await mediator.Send(new GetAdminUsersQuery(q, role, status, page), cancellationToken);
+        var result = await mediator.Send(new GetAdminUsersQuery(q, role, status, page, senior), cancellationToken);
         return Ok(result);
     }
 
@@ -42,6 +44,19 @@ public class AdminUsersController(IMediator mediator) : ControllerBase
     {
         NoStore();
         var result = await mediator.Send(new GetAdminUserQuery(id), cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPut("{id:guid}/rights")]
+    [ProducesResponseType(typeof(AdminUserMutationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ChangeRights(Guid id, [FromBody] ChangeUserRightsRequest? request, CancellationToken cancellationToken)
+    {
+        NoStore();
+        var result = await mediator.Send(new ChangeUserRightsCommand(id, request?.Rights), cancellationToken);
         return Ok(result);
     }
 

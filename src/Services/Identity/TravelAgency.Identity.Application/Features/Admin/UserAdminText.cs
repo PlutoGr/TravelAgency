@@ -16,6 +16,13 @@ public static class UserAdminText
     public const string UserBlocked = "Пользователь заблокирован";
     public const string UserUnblocked = "Пользователь разблокирован";
     public const string ActorNotAdmin = "Недостаточно прав";
+    public const string RightsChanged = "Права изменены";
+    public const string RightsUnchanged = "Права не изменились";
+    public const string RightsRequired = "Нужен полный список прав";
+    public const string UnknownRight = "Неизвестное право";
+    public const string RightsOnlyForManager = "Права задаются только менеджеру";
+    public const string AdminRightsFixed = "Права администратора не настраиваются";
+    public const string SelfRights = "Нельзя менять собственные права";
     public const string UserNotFound = "Пользователь не найден";
     public const string ReasonRequired = "Укажите причину блокировки";
     public const string ReasonTooLong = "Причина не длиннее 500 символов";

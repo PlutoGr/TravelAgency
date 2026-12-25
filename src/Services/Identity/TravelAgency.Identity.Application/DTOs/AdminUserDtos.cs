@@ -11,7 +11,11 @@ public sealed record AdminUserDto(
     DateTime CreatedAt,
     DateTime? LastLoginAt,
     DateTime? BlockedAt,
-    string? BlockReason);
+    string? BlockReason,
+    IReadOnlyList<string> Rights,
+    int RightsCount,
+    bool IsSenior,
+    bool HasNoRights);
 
 public sealed record AdminUserListDto(
     IReadOnlyList<AdminUserDto> Items,
@@ -27,7 +31,9 @@ public sealed record UserAdminAuditItemDto(
     string? Reason,
     Guid ActorUserId,
     string ActorName,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    IReadOnlyList<string> GrantedRights,
+    IReadOnlyList<string> RevokedRights);
 
 public sealed record AdminUserDetailsDto(
     AdminUserDto User,
@@ -38,3 +44,5 @@ public sealed record AdminUserMutationResponse(AdminUserDto User, string Message
 public sealed record ChangeUserRoleRequest(string? Role);
 
 public sealed record BlockUserRequest(string? Reason);
+
+public sealed record ChangeUserRightsRequest(IReadOnlyList<string>? Rights);

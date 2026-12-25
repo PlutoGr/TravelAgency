@@ -1,13 +1,19 @@
 using TravelAgency.Identity.Application.DTOs;
 using TravelAgency.Identity.Domain.Entities;
 using TravelAgency.Identity.Domain.Enums;
+using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Identity.Application.Features.Admin;
 
 public static class AdminUserMapper
 {
-    public static AdminUserDto ToDto(User user) =>
-        new(
+    public static AdminUserDto ToDto(User user, IReadOnlyList<string>? rights = null)
+    {
+        var codes = user.Role == UserRole.Manager
+            ? ManagerRights.Normalize(rights)
+            : [];
+        var isManager = user.Role == UserRole.Manager;
+        return new(
             user.Id,
             user.FirstName,
             user.LastName,
@@ -18,7 +24,12 @@ public static class AdminUserMapper
             user.CreatedAt,
             user.LastLoginAt,
             user.BlockedAt,
-            user.BlockReason);
+            user.BlockReason,
+            codes,
+            codes.Count,
+            isManager && codes.Contains(ManagerRights.ManageManagerRights),
+            isManager && codes.Count == 0);
+    }
 
     public static UserAdminAuditItemDto ToAuditDto(UserAdminAudit audit, string actorName) =>
         new(
@@ -29,5 +40,7 @@ public static class AdminUserMapper
             audit.Reason,
             audit.ActorUserId,
             actorName,
-            audit.CreatedAt);
+            audit.CreatedAt,
+            audit.ReadGrantedRights(),
+            audit.ReadRevokedRights());
 }

@@ -112,7 +112,9 @@ public sealed class IdentityGrpcKestrelFixture : IAsyncLifetime
             bool? blocked,
             int page,
             int pageSize,
-            CancellationToken ct = default) =>
+            CancellationToken ct = default,
+            bool seniorOnly = false,
+            bool managersOnly = false) =>
             Task.FromResult<(IReadOnlyList<User>, int)>((Array.Empty<User>(), 0));
 
         public Task<int> CountActiveAdminsAsync(CancellationToken ct = default) =>
