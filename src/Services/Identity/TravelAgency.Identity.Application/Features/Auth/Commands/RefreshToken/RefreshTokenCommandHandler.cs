@@ -27,23 +27,42 @@ public sealed class RefreshTokenCommandHandler(
 
         return await sessionLock.ExecuteAsync(
             oldToken.UserId,
-            ct => RotateAsync(oldToken, ct),
+            ct => RotateAsync(command.Request.RefreshToken, oldToken.UserId, ct),
             cancellationToken);
     }
 
     private async Task<AuthTokensDto> RotateAsync(
-        Domain.Entities.RefreshToken oldToken,
+        string refreshToken,
+        Guid userId,
         CancellationToken cancellationToken)
     {
+        var oldToken = await refreshTokenRepository.GetByTokenAsync(refreshToken, cancellationToken)
+            ?? throw new UnauthorizedException("Invalid or expired refresh token.");
+
         if (oldToken.IsRevoked)
         {
-            var owner = await userRepository.GetByIdAsync(oldToken.UserId, cancellationToken);
+            var owner = await userRepository.GetByIdAsync(userId, cancellationToken);
             if (owner is not null)
                 await userRepository.ReloadAsync(owner, cancellationToken);
 
             // Повтор во время возврата заявок или блокировки не гасит более поздний вход.
             if (owner is not null && (owner.IsBlocked || owner.PendingReturnOperationId is not null))
                 throw new UnauthorizedException("Invalid or expired refresh token.");
+
+            // Замена отозвана без следующей ротации: клиент не получил продолжение цепочки.
+            if (oldToken.ReplacedByToken is string replacementHash)
+            {
+                var replacement = await refreshTokenRepository.GetByHashAsync(replacementHash, cancellationToken);
+                if (replacement is { IsRevoked: true, ReplacedByToken: null })
+                    throw new UnauthorizedException("Invalid or expired refresh token.");
+            }
+            else if (oldToken.RevokedAt is DateTime revokedAt)
+            {
+                // Токен погашен без ротации: более поздний вход другой семьи не снимается.
+                var active = await refreshTokenRepository.GetActiveByUserIdAsync(oldToken.UserId, cancellationToken) ?? [];
+                if (active.Any(token => token.CreatedAt >= revokedAt))
+                    throw new UnauthorizedException("Invalid or expired refresh token.");
+            }
 
             // Уже отозванный токен: гасятся все активные сессии. Значение токена в лог не пишется.
             logger.LogWarning(

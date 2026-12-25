@@ -103,48 +103,51 @@ public sealed class UserAdminMutator(
         if (oldRole == UserRole.Manager && newRole == UserRole.Client)
             returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
 
-        await userRepository.ReloadAsync(target, cancellationToken);
-        if (target.Role != oldRole)
-            throw new ConflictException(UserAdminText.RoleUnchanged);
-
-        var now = DateTime.UtcNow;
-        target.ChangeRole(newRole);
-        ApplyRightsRow(target.Id, oldRole, newRole);
-        if (downgrade)
-            target.RevokeSessions();
-
-        auditRepository.Stage(UserAdminAudit.RoleChanged(
-            target.Id,
-            currentUser.UserId,
-            oldRole.ToRoleString(),
-            newRole.ToRoleString(),
-            now));
-
-        if (returnedCount is int count)
+        return await sessionLock.ExecuteAsync(target.Id, async ct =>
         {
-            auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
+            await userRepository.ReloadAsync(target, ct);
+            if (target.Role != oldRole)
+                throw new ConflictException(UserAdminText.RoleUnchanged);
+
+            var now = DateTime.UtcNow;
+            target.ChangeRole(newRole);
+            ApplyRightsRow(target.Id, oldRole, newRole);
+            if (downgrade)
+                target.RevokeSessions();
+
+            auditRepository.Stage(UserAdminAudit.RoleChanged(
                 target.Id,
                 currentUser.UserId,
-                count,
+                oldRole.ToRoleString(),
+                newRole.ToRoleString(),
                 now));
-            target.ClearPendingReturnOperation();
-        }
-        else
-        {
-            // Повышение или иная смена роли не продолжает возврат: иначе вход остаётся закрытым.
-            target.ClearPendingReturnOperation();
-        }
 
-        if (downgrade)
-            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
+            if (returnedCount is int count)
+            {
+                auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
+                    target.Id,
+                    currentUser.UserId,
+                    count,
+                    now));
+                target.ClearPendingReturnOperation();
+            }
+            else
+            {
+                // Повышение или иная смена роли не продолжает возврат: иначе вход остаётся закрытым.
+                target.ClearPendingReturnOperation();
+            }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new MutationOutcome(
-            await MapAsync(target, cancellationToken),
-            UserAdminText.RoleChanged,
-            Publish: downgrade,
-            target.SessionVersion,
-            target.IsBlocked);
+            if (downgrade)
+                await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, ct);
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return new MutationOutcome(
+                await MapAsync(target, ct),
+                UserAdminText.RoleChanged,
+                Publish: downgrade,
+                target.SessionVersion,
+                target.IsBlocked);
+        }, cancellationToken);
     }
 
     private async Task<MutationOutcome> BlockCore(Guid targetId, string reason, CancellationToken cancellationToken)
@@ -167,36 +170,39 @@ public sealed class UserAdminMutator(
         if (target.Role == UserRole.Manager)
             returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
 
-        await userRepository.ReloadAsync(target, cancellationToken);
-        if (target.IsBlocked)
-            throw new ConflictException(UserAdminText.AlreadyBlocked);
-
-        var now = DateTime.UtcNow;
-        target.Block(reason, currentUser.UserId, now);
-        auditRepository.Stage(UserAdminAudit.Blocked(target.Id, currentUser.UserId, target.BlockReason!, now));
-        if (returnedCount is int count)
+        return await sessionLock.ExecuteAsync(target.Id, async ct =>
         {
-            auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
-                target.Id,
-                currentUser.UserId,
-                count,
-                now));
-            target.ClearPendingReturnOperation();
-        }
-        else
-        {
-            target.ClearPendingReturnOperation();
-        }
+            await userRepository.ReloadAsync(target, ct);
+            if (target.IsBlocked)
+                throw new ConflictException(UserAdminText.AlreadyBlocked);
 
-        await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            var now = DateTime.UtcNow;
+            target.Block(reason, currentUser.UserId, now);
+            auditRepository.Stage(UserAdminAudit.Blocked(target.Id, currentUser.UserId, target.BlockReason!, now));
+            if (returnedCount is int count)
+            {
+                auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
+                    target.Id,
+                    currentUser.UserId,
+                    count,
+                    now));
+                target.ClearPendingReturnOperation();
+            }
+            else
+            {
+                target.ClearPendingReturnOperation();
+            }
 
-        return new MutationOutcome(
-            await MapAsync(target, cancellationToken),
-            UserAdminText.UserBlocked,
-            Publish: true,
-            target.SessionVersion,
-            Blocked: true);
+            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+
+            return new MutationOutcome(
+                await MapAsync(target, ct),
+                UserAdminText.UserBlocked,
+                Publish: true,
+                target.SessionVersion,
+                Blocked: true);
+        }, cancellationToken);
     }
 
     private async Task<MutationOutcome> UnblockCore(Guid targetId, CancellationToken cancellationToken)
@@ -253,28 +259,32 @@ public sealed class UserAdminMutator(
                 ?? throw new NotFoundException(UserAdminText.UserNotFound);
         }
 
-        row.ReplaceCodes(next);
-        var revokeSession = revoked.Length > 0;
-        if (revokeSession)
-            target.RevokeSessions();
+        return await sessionLock.ExecuteAsync(target.Id, async ct =>
+        {
+            await userRepository.ReloadAsync(target, ct);
+            row.ReplaceCodes(next);
+            var revokeSession = revoked.Length > 0;
+            if (revokeSession)
+                target.RevokeSessions();
 
-        auditRepository.Stage(UserAdminAudit.RightsChanged(
-            target.Id,
-            actor.User.Id,
-            granted,
-            revoked,
-            DateTime.UtcNow));
+            auditRepository.Stage(UserAdminAudit.RightsChanged(
+                target.Id,
+                actor.User.Id,
+                granted,
+                revoked,
+                DateTime.UtcNow));
 
-        if (revokeSession)
-            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
+            if (revokeSession)
+                await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, ct);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new MutationOutcome(
-            AdminUserMapper.ToDto(target, next),
-            UserAdminText.RightsChanged,
-            Publish: revokeSession,
-            target.SessionVersion,
-            target.IsBlocked);
+            await unitOfWork.SaveChangesAsync(ct);
+            return new MutationOutcome(
+                AdminUserMapper.ToDto(target, next),
+                UserAdminText.RightsChanged,
+                Publish: revokeSession,
+                target.SessionVersion,
+                target.IsBlocked);
+        }, cancellationToken);
     }
 
     private void ApplyRightsRow(Guid userId, UserRole oldRole, UserRole newRole)

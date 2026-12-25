@@ -213,4 +213,23 @@ public class LoginCommandHandlerTests
         await act.Should().ThrowAsync<UnauthorizedException>();
         _refreshTokenRepoMock.Verify(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
     }
+
+    [Fact]
+    public async Task Handle_WhenPasswordChangesBeforeLock_ThrowsUnauthorized()
+    {
+        var user = User.Create("user@example.com", "hashedPw", "John", "Doe", null);
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+        _userRepoMock.Setup(r => r.ReloadAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() => user.ChangePassword("new-hash"))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("user@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
+    }
 }

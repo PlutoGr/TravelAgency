@@ -57,10 +57,14 @@ public sealed class LoginCommandHandler(
         if (user.PendingReturnOperationId is not null)
             throw new UnauthorizedException("Invalid credentials.");
 
+        var verifiedHash = user.PasswordHash;
         return await sessionLock.ExecuteAsync(user.Id, async ct =>
         {
             await userRepository.ReloadAsync(user, ct);
-            if (user.IsBlocked || user.PendingReturnOperationId is not null)
+            if (user.IsBlocked
+                || user.PendingReturnOperationId is not null
+                || !string.Equals(user.PasswordHash, verifiedHash, StringComparison.Ordinal)
+                || !passwordHasher.Verify(request.Password, user.PasswordHash))
                 throw new UnauthorizedException("Invalid credentials.");
 
             var sessionVersion = user.SessionVersion;
