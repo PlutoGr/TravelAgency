@@ -20,6 +20,7 @@ public sealed class UserAdminMutator(
     IUserAdminAuditRepository auditRepository,
     IRefreshTokenRepository refreshTokenRepository,
     IUserAdminLock adminLock,
+    IUserSessionLock sessionLock,
     IUnitOfWork unitOfWork,
     ISessionRevocationStore sessionRevocationStore,
     IBookingQueueClient bookingQueue,
@@ -315,13 +316,17 @@ public sealed class UserAdminMutator(
 
     private async Task FreezeManagerAccessAsync(User target, CancellationToken cancellationToken)
     {
-        target.EnsurePendingReturnOperation();
-        // Сессия гасится до возврата и на каждом повторе: иначе повторный вход снова даёт токен менеджера.
-        target.RevokeSessions();
-        await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
+        await sessionLock.ExecuteAsync(target.Id, async ct =>
+        {
+            await userRepository.ReloadAsync(target, ct);
+            target.EnsurePendingReturnOperation();
+            // Сессия гасится до возврата и на каждом повторе: иначе повторный вход снова даёт токен менеджера.
+            target.RevokeSessions();
+            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, ct);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitCurrentAndContinueAsync(ct);
+        }, cancellationToken);
         await PublishAsync(target.Id, target.SessionVersion, blocked: false, cancellationToken);
     }
 

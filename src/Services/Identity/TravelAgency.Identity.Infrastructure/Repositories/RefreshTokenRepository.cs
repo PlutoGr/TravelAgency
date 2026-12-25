@@ -76,7 +76,10 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
         var replacementHash = RefreshToken.Hash(replacementPlaintext);
 
         // Условный UPDATE: второй параллельный запрос меняет 0 строк и не получает новый токен.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var ownsTransaction = dbContext.Database.CurrentTransaction is null;
+        await using var transaction = ownsTransaction
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
         var affected = await dbContext.RefreshTokens
             .Where(token => token.Id == activeTokenId && token.RevokedAt == null)
             .ExecuteUpdateAsync(
@@ -87,13 +90,15 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
 
         if (affected != 1)
         {
-            await transaction.RollbackAsync(ct);
+            if (transaction is not null)
+                await transaction.RollbackAsync(ct);
             return false;
         }
 
         dbContext.RefreshTokens.Add(replacement);
         await dbContext.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         return true;
     }
 }

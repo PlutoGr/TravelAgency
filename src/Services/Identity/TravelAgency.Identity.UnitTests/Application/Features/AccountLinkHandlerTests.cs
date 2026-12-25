@@ -35,6 +35,7 @@ public class AccountLinkHandlerTests
     private readonly Mock<IRefreshTokenRepository> _refresh = new();
     private readonly Mock<IJwtTokenService> _jwt = new();
     private readonly Mock<ISessionRevocationStore> _sessions = new();
+    private readonly Mock<IUserSessionLock> _sessionLock = new();
     private readonly PasswordHasherService _realHasher = new();
     private readonly AccountLinkSettings _links = new()
     {
@@ -58,6 +59,9 @@ public class AccountLinkHandlerTests
             .Returns(Task.CompletedTask);
         _sessions.Setup(store => store.PublishAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        _sessionLock
+            .Setup(l => l.ExecuteAsync(It.IsAny<Guid>(), It.IsAny<Func<CancellationToken, Task<AuthTokensDto>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<CancellationToken, Task<AuthTokensDto>> action, CancellationToken ct) => action(ct));
     }
 
     [Theory]
@@ -240,7 +244,7 @@ public class AccountLinkHandlerTests
         var wrong = async () => await handler.Handle(new ChangePasswordCommand("nope", "Password1", "Password1"), CancellationToken.None);
         await wrong.Should().ThrowAsync<CodedBadRequestException>()
             .Where(error => error.Code == ChangePasswordCommandHandler.CurrentPasswordInvalid);
-        _store.Verify(store => store.ApplySettingsPasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(store => store.ApplySettingsPasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()), Times.Never);
         _lockout.Verify(service => service.ResetFailedAttempts(It.IsAny<string>()), Times.Never);
 
         _hasher.Setup(hasher => hasher.Verify("OldPassword1", user.PasswordHash)).Returns(true);
@@ -253,8 +257,8 @@ public class AccountLinkHandlerTests
         _jwt.Setup(service => service.GenerateAccessToken(It.IsAny<User>()))
             .Returns(new AuthTokensDto("access", "", Now.UtcDateTime.AddMinutes(15), default));
         _jwt.Setup(service => service.GenerateRefreshToken()).Returns("refresh-plain");
-        _store.Setup(store => store.ApplySettingsPasswordAsync(user, "hashed", It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()))
-            .Callback<User, string, Func<User, RefreshToken>, CancellationToken>((account, hash, stage, _) =>
+        _store.Setup(store => store.ApplySettingsPasswordAsync(user, "hashed", It.IsAny<long>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()))
+            .Callback<User, string, long, string, Func<User, RefreshToken>, CancellationToken>((account, hash, _, _, stage, _) =>
             {
                 account.ChangePassword(hash);
                 account.RevokeSessions();
@@ -292,7 +296,7 @@ public class AccountLinkHandlerTests
 
         await act.Should().ThrowAsync<UnauthorizedException>();
         _store.Verify(
-            store => store.ApplySettingsPasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()),
+            store => store.ApplySettingsPasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -461,6 +465,7 @@ public class AccountLinkHandlerTests
         _store.Object,
         new AccountSessionPublisher(_sessions.Object, Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }), NullLogger<AccountSessionPublisher>.Instance),
         _refresh.Object,
+        _sessionLock.Object,
         Options.Create(new JwtSettings { RefreshTokenExpirationDays = 7 }));
 
     private RequestEmailChangeCommandHandler EmailHandler() => new(

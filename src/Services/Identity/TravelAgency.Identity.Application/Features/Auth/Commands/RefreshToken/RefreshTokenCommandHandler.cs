@@ -13,6 +13,7 @@ public sealed class RefreshTokenCommandHandler(
     IUserRepository userRepository,
     IRefreshTokenRepository refreshTokenRepository,
     IJwtTokenService jwtTokenService,
+    IUserSessionLock sessionLock,
     IOptions<JwtSettings> jwtSettings,
     ILogger<RefreshTokenCommandHandler> logger)
     : IRequestHandler<RefreshTokenCommand, AuthTokensDto>
@@ -24,15 +25,25 @@ public sealed class RefreshTokenCommandHandler(
         var oldToken = await refreshTokenRepository.GetByTokenAsync(command.Request.RefreshToken, cancellationToken)
             ?? throw new UnauthorizedException("Invalid or expired refresh token.");
 
+        return await sessionLock.ExecuteAsync(
+            oldToken.UserId,
+            ct => RotateAsync(oldToken, ct),
+            cancellationToken);
+    }
+
+    private async Task<AuthTokensDto> RotateAsync(
+        Domain.Entities.RefreshToken oldToken,
+        CancellationToken cancellationToken)
+    {
         if (oldToken.IsRevoked)
         {
-            // Повтор обмена после оборванной ротации не гасит более поздний вход.
-            if (oldToken.ReplacedByToken is string replacementHash)
-            {
-                var replacement = await refreshTokenRepository.GetByHashAsync(replacementHash, cancellationToken);
-                if (replacement is null || !replacement.IsActive)
-                    throw new UnauthorizedException("Invalid or expired refresh token.");
-            }
+            var owner = await userRepository.GetByIdAsync(oldToken.UserId, cancellationToken);
+            if (owner is not null)
+                await userRepository.ReloadAsync(owner, cancellationToken);
+
+            // Повтор во время возврата заявок или блокировки не гасит более поздний вход.
+            if (owner is not null && (owner.IsBlocked || owner.PendingReturnOperationId is not null))
+                throw new UnauthorizedException("Invalid or expired refresh token.");
 
             // Уже отозванный токен: гасятся все активные сессии. Значение токена в лог не пишется.
             logger.LogWarning(
@@ -78,7 +89,6 @@ public sealed class RefreshTokenCommandHandler(
             || user.PendingReturnOperationId is not null
             || user.SessionVersion != sessionVersion)
         {
-            // Гасится только выданная замена: повтор старого токена не должен снимать более поздний вход.
             await refreshTokenRepository.RevokeAsync(newRefreshToken, cancellationToken);
             throw new UnauthorizedException("Invalid or expired refresh token.");
         }

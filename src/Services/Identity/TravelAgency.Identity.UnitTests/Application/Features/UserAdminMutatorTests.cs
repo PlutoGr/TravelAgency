@@ -58,6 +58,7 @@ public class UserAdminMutatorTests
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),
+            new ImmediateSessionLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
             _booking.Object,
@@ -200,6 +201,7 @@ public class UserAdminMutatorTests
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),
+            new ImmediateSessionLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
             _booking.Object,
@@ -300,6 +302,15 @@ public class UserAdminMutatorTests
     private sealed class ImmediateLock : IUserAdminLock
     {
         public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+            action(cancellationToken);
+    }
+
+    private sealed class ImmediateSessionLock : IUserSessionLock
+    {
+        public Task<T> ExecuteAsync<T>(Guid userId, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+            action(cancellationToken);
+
+        public Task ExecuteAsync(Guid userId, Func<CancellationToken, Task> action, CancellationToken cancellationToken) =>
             action(cancellationToken);
     }
 

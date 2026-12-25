@@ -66,6 +66,7 @@ public static class InfrastructureExtensions
         services.AddScoped<ISiteSettingsRepository, SiteSettingsRepository>();
         services.AddScoped<IUserAdminAuditRepository, UserAdminAuditRepository>();
         services.AddScoped<IUserAdminLock, UserAdminLock>();
+        services.AddScoped<IUserSessionLock, UserSessionLock>();
         services.AddScoped<IAccountLinkStore, AccountLinkStore>();
         services.AddSingleton<IAccountMailSender, NoOpAccountMailSender>();
         services.AddSingleton(TimeProvider.System);

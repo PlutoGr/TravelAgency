@@ -23,6 +23,7 @@ public class LoginCommandHandlerTests
     private readonly Mock<ILockoutService> _lockoutMock = new();
     private readonly Mock<ISiteSettingsRepository> _settingsMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
+    private readonly Mock<IUserSessionLock> _sessionLockMock = new();
     private readonly LoginCommandHandler _handler;
 
     private readonly JwtSettings _jwtSettings = new()
@@ -37,6 +38,9 @@ public class LoginCommandHandlerTests
     public LoginCommandHandlerTests()
     {
         _lockoutMock.Setup(l => l.IsLockedOut(It.IsAny<string>())).Returns(false);
+        _sessionLockMock
+            .Setup(l => l.ExecuteAsync(It.IsAny<Guid>(), It.IsAny<Func<CancellationToken, Task<AuthTokensDto>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<CancellationToken, Task<AuthTokensDto>> action, CancellationToken ct) => action(ct));
         _handler = new LoginCommandHandler(
             _userRepoMock.Object,
             _refreshTokenRepoMock.Object,
@@ -45,6 +49,7 @@ public class LoginCommandHandlerTests
             _lockoutMock.Object,
             _settingsMock.Object,
             _unitOfWorkMock.Object,
+            _sessionLockMock.Object,
             Options.Create(_jwtSettings));
     }
 

@@ -17,6 +17,7 @@ public class RefreshTokenCommandHandlerTests
     private readonly Mock<IUserRepository> _userRepoMock = new();
     private readonly Mock<IRefreshTokenRepository> _refreshTokenRepoMock = new();
     private readonly Mock<IJwtTokenService> _jwtServiceMock = new();
+    private readonly Mock<IUserSessionLock> _sessionLockMock = new();
     private readonly CollectingLogger _logger = new();
     private readonly RefreshTokenCommandHandler _handler;
 
@@ -24,10 +25,14 @@ public class RefreshTokenCommandHandlerTests
 
     public RefreshTokenCommandHandlerTests()
     {
+        _sessionLockMock
+            .Setup(l => l.ExecuteAsync(It.IsAny<Guid>(), It.IsAny<Func<CancellationToken, Task<AuthTokensDto>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<CancellationToken, Task<AuthTokensDto>> action, CancellationToken ct) => action(ct));
         _handler = new RefreshTokenCommandHandler(
             _userRepoMock.Object,
             _refreshTokenRepoMock.Object,
             _jwtServiceMock.Object,
+            _sessionLockMock.Object,
             Options.Create(_jwtSettings),
             _logger);
     }
@@ -269,18 +274,17 @@ public class RefreshTokenCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenRotatedTokenRetriedAfterAbortedRefresh_DoesNotRevokeLaterSessions()
+    public async Task Handle_WhenRevokedTokenRetriedDuringPendingReturn_DoesNotRevokeLaterSessions()
     {
-        var userId = Guid.NewGuid();
-        var oldToken = RefreshToken.Create(userId, "old-refresh", DateTime.UtcNow.AddDays(7));
+        var user = User.Create("u@example.com", "hash", "J", "D", null);
+        user.EnsurePendingReturnOperation();
+        var oldToken = RefreshToken.Create(user.Id, "old-refresh", DateTime.UtcNow.AddDays(7));
         oldToken.Revoke("new-rt");
-        var replacement = RefreshToken.Create(userId, "new-rt", DateTime.UtcNow.AddDays(7));
-        replacement.Revoke();
 
         _refreshTokenRepoMock.Setup(r => r.GetByTokenAsync("old-refresh", It.IsAny<CancellationToken>()))
             .ReturnsAsync(oldToken);
-        _refreshTokenRepoMock.Setup(r => r.GetByHashAsync(oldToken.ReplacedByToken!, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(replacement);
+        _userRepoMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
 
         var act = async () => await _handler.Handle(
             new RefreshTokenCommand(new RefreshTokenRequest("old-refresh")),
@@ -290,6 +294,30 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepoMock.Verify(
             r => r.RevokeAllByUserIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenOlderRotatedTokenIsReusedAfterNextRotation_RevokesActiveSessions()
+    {
+        var user = User.Create("u@example.com", "hash", "J", "D", null);
+        var first = RefreshToken.Create(user.Id, "t1", DateTime.UtcNow.AddDays(7));
+        first.Revoke("t2");
+        var second = RefreshToken.Create(user.Id, "t2", DateTime.UtcNow.AddDays(7));
+        second.Revoke("t3");
+
+        _refreshTokenRepoMock.Setup(r => r.GetByTokenAsync("t1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(first);
+        _userRepoMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _refreshTokenRepoMock.Setup(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new RefreshTokenCommand(new RefreshTokenRequest("t1")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private sealed class CollectingLogger : ILogger<RefreshTokenCommandHandler>
