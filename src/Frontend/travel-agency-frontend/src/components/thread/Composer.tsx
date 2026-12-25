@@ -1,12 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
-import { formatByteSize } from '@/utils/media';
+import { formatByteSize, guessAttachmentKind } from '@/utils/media';
+import { filesToAttachFromClipboard } from './clipboardFiles';
 
 export type ComposerAttachment = {
   key: string;
   name: string;
   sizeBytes: number;
+  contentType: string;
+  file: File | null;
   phase: 'queued' | 'uploading' | 'ready' | 'error';
   progress: number;
   error: string | null;
@@ -107,6 +110,13 @@ export default function Composer({
           aria-label="Сообщение"
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={(event) => {
+            if (disabled || !onPickFiles) return;
+            const files = filesToAttachFromClipboard(event.clipboardData);
+            if (files.length === 0) return;
+            event.preventDefault();
+            onPickFiles(files);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
@@ -132,10 +142,30 @@ export default function Composer({
       </div>
       <p className="mt-1 hidden px-1 text-[11px] text-warm-gray md:block">
         Enter отправляет, Shift+Enter переносит строку.
-        <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога.</span>
+        <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога или вставить из буфера обмена.</span>
       </p>
     </div>
   );
+}
+
+function useLocalImagePreview(file: File | null, contentType: string): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file || guessAttachmentKind(contentType || file.type) !== 'image') {
+      setUrl(null);
+      return;
+    }
+    if (typeof URL.createObjectURL !== 'function') {
+      setUrl(null);
+      return;
+    }
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => {
+      URL.revokeObjectURL(next);
+    };
+  }, [file, contentType]);
+  return url;
 }
 
 function AttachmentChip({
@@ -147,6 +177,7 @@ function AttachmentChip({
   onRemove?: (key: string) => void;
   onRetry?: (key: string) => void;
 }) {
+  const preview = useLocalImagePreview(item.file, item.contentType);
   const failed = item.phase === 'error';
   const waiting = item.phase === 'queued';
   const status = failed
@@ -163,6 +194,13 @@ function AttachmentChip({
         failed ? 'border-terracotta/40 bg-terracotta/10' : 'border-sand bg-cream',
       )}
     >
+      {preview && (
+        <img
+          src={preview}
+          alt={`Превью ${item.name}`}
+          className="h-12 w-12 shrink-0 rounded-lg object-cover"
+        />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-dark" title={item.name}>
           {item.name}
