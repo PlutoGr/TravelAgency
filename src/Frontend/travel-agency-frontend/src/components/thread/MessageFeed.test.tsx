@@ -232,6 +232,41 @@ describe('лента сообщений', () => {
     fireEvent.scroll(list);
     view.rerender(feed([withFiles('clean')]));
     expect(list.scrollTop).toBe(20);
+
+    const albumImage = (id: string, name: string, scanStatus: ThreadFileView['scanStatus'] = 'clean'): ThreadFileView => ({
+      id,
+      name,
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus,
+    });
+    view.rerender(
+      feed([
+        {
+          ...message('альбом'),
+          text: 'подпись альбома',
+          files: [
+            albumImage('a1', 'Раз.jpg'),
+            albumImage('a2', 'Два.jpg', 'pending'),
+            albumImage('a3', 'Три.jpg', 'blocked'),
+            { ...svg, id: 'svg-2' },
+          ],
+        },
+      ]),
+    );
+    const album = screen.getByRole('group', { name: 'Альбом, фото: 3' });
+    expect(album.querySelectorAll('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Открыть фото Раз.jpg' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Два.jpg. Проверяется. Скачать пока нельзя')).toBeInTheDocument();
+    expect(screen.getByLabelText('Три.jpg. Заблокирован. Файл недоступен')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть фото Два.jpg' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть фото Три.jpg' })).not.toBeInTheDocument();
+    expect(screen.getByText('<img src=x onerror=alert(1)>.svg')).toBeInTheDocument();
+    const caption = screen.getByText('подпись альбома');
+    expect(album.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Раз.jpg' }));
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
   });
 
   it('крупный просмотр закрывается по Escape и предлагает скачать оригинал', () => {

@@ -332,25 +332,36 @@ export default function MessageFeed({
                       : `bg-sand text-dark ${glued ? '' : 'rounded-bl-md'}`
                   }`}
                 >
-                  {message.text !== '' && (
-                    <MessageText
-                      text={message.text}
-                      own={message.own}
-                      query={searchable ? searchQuery : ''}
-                      current={currentMatch}
-                    />
-                  )}
-                  {message.files && message.files.length > 0 && (
+                  {message.files && message.files.length > 0 ? (
                     <MessageAttachments
                       files={message.files}
                       own={message.own}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
+                      caption={
+                        message.text !== '' ? (
+                          <MessageText
+                            text={message.text}
+                            own={message.own}
+                            query={searchable ? searchQuery : ''}
+                            current={currentMatch}
+                          />
+                        ) : undefined
+                      }
                       onLayout={() => {
                         const element = scrollerRef.current;
                         if (element && pinned.current) element.scrollTop = element.scrollHeight;
                       }}
                     />
+                  ) : (
+                    message.text !== '' && (
+                      <MessageText
+                        text={message.text}
+                        own={message.own}
+                        query={searchable ? searchQuery : ''}
+                        current={currentMatch}
+                      />
+                    )
                   )}
                 </div>
                 {message.own && message.status && (
