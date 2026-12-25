@@ -2289,6 +2289,34 @@ function dragFiles(target: Element, type: 'dragEnter' | 'drop', files: File[]) {
   fireEvent[type](target, { dataTransfer: { types: ['Files'], files } });
 }
 
+function pasteClipboard(
+  target: Element,
+  payload: { files?: File[]; text?: string; itemsOnly?: boolean },
+) {
+  const files = payload.files ?? [];
+  const items = [
+    ...(payload.text
+      ? [{ kind: 'string' as const, type: 'text/plain', getAsFile: () => null }]
+      : []),
+    ...files.map((file) => ({
+      kind: 'file' as const,
+      type: file.type,
+      getAsFile: () => file,
+    })),
+  ];
+  return fireEvent.paste(target, {
+    clipboardData: {
+      files: payload.itemsOnly ? [] : files,
+      items,
+      types: [
+        ...(files.length > 0 ? ['Files'] : []),
+        ...(payload.text ? ['text/plain'] : []),
+      ],
+      getData: (type: string) => (type === 'text/plain' || type === 'text' ? (payload.text ?? '') : ''),
+    },
+  });
+}
+
 function domRect(top: number, bottom: number): DOMRect {
   return {
     x: 0,
@@ -4556,6 +4584,118 @@ describe('файлы в переписке', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Из адреса' }));
     await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-1'));
     expect(screen.queryByText('Выберите диалог')).not.toBeInTheDocument();
+  });
+
+  it('вставка снимка экрана добавляет картинку в черновик с превью', async () => {
+    const preview = 'blob:chat-paste-preview';
+    const createObjectURL = vi.fn(() => preview);
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeObjectURL });
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-shot',
+      fileName: 'снимок.png',
+      contentType: 'image/png',
+      sizeBytes: 12,
+    });
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    const shot = fileOf('снимок.png', 12, 'image/png');
+    expect(pasteClipboard(field, { files: [shot] })).toBe(false);
+
+    expect(await screen.findByText('снимок.png')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'Превью снимок.png' })).toHaveAttribute('src', preview);
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
+  });
+
+  it('вставка файла из буфера добавляет его как выбор скрепкой', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-doc',
+      fileName: 'ваучер.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 8,
+    });
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    pasteClipboard(field, { files: [fileOf('ваучер.pdf', 8, 'application/pdf')] });
+
+    expect(await screen.findByText('ваучер.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Превью/ })).not.toBeInTheDocument();
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+  });
+
+  it('вставка обычного текста не добавляет файл', async () => {
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    expect(pasteClipboard(field, { text: 'просто текст' })).toBe(true);
+    fireEvent.change(field, { target: { value: 'просто текст' } });
+
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('просто текст');
+    expect(screen.queryByLabelText('Выбранные файлы')).not.toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+  });
+
+  it('вставленный файл больше 25 МБ отклоняется до загрузки', async () => {
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    pasteClipboard(field, { files: [fileOf('большой.mov', MAX_BYTES + 1, 'video/quicktime')] });
+
+    expect(await screen.findByText('Файл больше 25 МБ.')).toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+  });
+
+  it('вставка больше 10 файлов кладёт все в черновик, как выбор скрепкой', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `paste-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    const pasted = Array.from({ length: 11 }, (_, index) => fileOf(`буфер-${index + 1}.txt`, 4));
+    pasteClipboard(field, { files: pasted });
+
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    expect(screen.queryByText('В одном сообщении не больше 10 файлов.')).not.toBeInTheDocument();
+    expect(uploadChatAttachment).toHaveBeenCalledTimes(11);
+  });
+
+  it('вставка снимка из items работает у менеджера и администратора', async () => {
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-role',
+      fileName: 'image.png',
+      contentType: 'image/png',
+      sizeBytes: 10,
+    });
+    const shot = fileOf('image.png', 10, 'image/png');
+
+    signIn('manager');
+    const managerPane = renderPane({
+      viewer: managerViewer,
+      send: (input) => sendConversationMessage('conv-1', input),
+    });
+    pasteClipboard(await screen.findByLabelText('Сообщение'), { files: [shot], itemsOnly: true });
+    expect(await screen.findByText('image.png')).toBeInTheDocument();
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ clientId: 'client-1' });
+    managerPane.unmount();
+    resetComposerDraftsForTests();
+
+    const adminPane = renderPane({
+      viewer: { id: 'admin-1', name: 'Тест Админ', role: 'admin' },
+      send: (input) => sendConversationMessage('conv-1', input),
+    });
+    pasteClipboard(await screen.findByLabelText('Сообщение'), { files: [shot], itemsOnly: true });
+    expect(await screen.findByText('image.png')).toBeInTheDocument();
+    expect(vi.mocked(uploadChatAttachment).mock.calls.at(-1)?.[1]).toMatchObject({ clientId: 'client-1' });
+    adminPane.unmount();
   });
 
 });

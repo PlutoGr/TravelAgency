@@ -433,6 +433,8 @@ export default function ConversationPane({
           key: item.key,
           name: item.name,
           sizeBytes: item.sizeBytes,
+          contentType: item.contentType,
+          file: item.file,
           phase: item.phase,
           progress: item.progress,
           error: item.error,
