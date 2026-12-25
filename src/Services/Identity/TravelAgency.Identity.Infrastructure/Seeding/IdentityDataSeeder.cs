@@ -7,6 +7,7 @@ using TravelAgency.Identity.Application.Interfaces;
 using TravelAgency.Identity.Domain.Entities;
 using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Infrastructure.Persistence;
+using TravelAgency.Shared.Contracts.Authorization;
 using TravelAgency.Shared.Contracts.Seeding;
 using TravelAgency.Shared.Infrastructure.Seeding;
 
@@ -79,6 +80,12 @@ public sealed class IdentityDataSeeder(
             }
 
             db.Users.Add(User.Create(normalized, passwordHash, firstName, lastName, null, role, id));
+            if (role == UserRole.Manager)
+            {
+                // Повторный запуск существующую строку не трогает: сюда попадаем только для нового менеджера.
+                db.ManagerRights.Add(ManagerRightsGrant.CreateExisting(id, ManagerRights.ExistingManagers));
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             logger.LogInformation("Seeded user {Email} with role {Role}", normalized, role);
         }

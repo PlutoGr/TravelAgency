@@ -9,7 +9,7 @@ public static class ProfileMapper
     public const string AvatarPublicPathPrefix = "/api/v1/media/files/";
     public const string AvatarSizeCode = "a256";
 
-    public static UserProfileDto ToDto(User user) =>
+    public static UserProfileDto ToDto(User user, IReadOnlyList<string>? rights = null) =>
         new(
             user.Id,
             user.Email,
@@ -18,7 +18,8 @@ public static class ProfileMapper
             user.Phone,
             user.Role.ToRoleString(),
             user.CreatedAt,
-            BuildAvatarUrl(user.AvatarMediaFileId));
+            BuildAvatarUrl(user.AvatarMediaFileId),
+            rights ?? []);
 
     public static ManagerPublicCardDto ToPublicCard(User user, IReadOnlyList<ManagerTripPhoto> photos) =>
         new(

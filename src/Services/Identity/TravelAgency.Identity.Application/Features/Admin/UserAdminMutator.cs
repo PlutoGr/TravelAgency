@@ -16,6 +16,7 @@ namespace TravelAgency.Identity.Application.Features.Admin;
 public sealed class UserAdminMutator(
     ICurrentUserService currentUser,
     IUserRepository userRepository,
+    IManagerRightsStore rightsStore,
     IUserAdminAuditRepository auditRepository,
     IRefreshTokenRepository refreshTokenRepository,
     IUserAdminLock adminLock,
@@ -87,6 +88,7 @@ public sealed class UserAdminMutator(
         var downgrade = oldRole.IsDowngradeTo(newRole);
         var now = DateTime.UtcNow;
         target.ChangeRole(newRole);
+        ApplyRightsRow(target.Id, oldRole, newRole);
         if (downgrade)
             target.RevokeSessions();
 
@@ -156,6 +158,20 @@ public sealed class UserAdminMutator(
             Publish: true,
             target.SessionVersion,
             Blocked: false);
+    }
+
+    private void ApplyRightsRow(Guid userId, UserRole oldRole, UserRole newRole)
+    {
+        if (newRole == UserRole.Manager && oldRole != UserRole.Manager)
+        {
+            // Понижение администратора до менеджера — новый менеджер без прав, не набор «как было».
+            rightsStore.Delete(userId);
+            rightsStore.EnsureEmpty(userId);
+        }
+        else if (oldRole == UserRole.Manager && newRole != UserRole.Manager)
+        {
+            rightsStore.Delete(userId);
+        }
     }
 
     private async Task<User> RequireTargetAsync(Guid targetId, CancellationToken cancellationToken)

@@ -256,6 +256,7 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
         public bool IsAuthenticated => true;
         public string Email => string.Empty;
         public string DisplayName => "Клиент";
+        public IReadOnlyList<string> Rights => [];
     }
 
     private sealed class BookingCreatedFactory(string connectionString) : WebApplicationFactory<Program>

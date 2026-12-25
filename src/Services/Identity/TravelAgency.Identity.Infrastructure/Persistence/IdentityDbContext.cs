@@ -14,6 +14,7 @@ public class IdentityDbContext : DbContext, IUnitOfWork
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<EmailChangeRequest> EmailChangeRequests => Set<EmailChangeRequest>();
     public DbSet<ManagerTripPhoto> ManagerTripPhotos => Set<ManagerTripPhoto>();
+    public DbSet<ManagerRightsGrant> ManagerRights => Set<ManagerRightsGrant>();
 
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 

@@ -17,4 +17,9 @@ public interface ICurrentUserService
     /// Display name from claims (e.g. "name", "preferred_username") or "User {UserId}" if not available.
     /// </summary>
     string DisplayName { get; }
+    /// <summary>
+    /// Снимок кодов прав из claim <c>rights</c> текущего access-токена.
+    /// Пустой список, если claim нет или пользователь не менеджер с правами.
+    /// </summary>
+    IReadOnlyList<string> Rights { get; }
 }

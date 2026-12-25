@@ -30,7 +30,7 @@ public sealed class UpdateProfileCommandHandler(
             ResolvePhone(req.Phone, user.Phone));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ProfileMapper.ToDto(user);
+        return ProfileMapper.ToDto(user, currentUserService.Rights);
     }
 
     private static string? ResolvePhone(string? requested, string? current)

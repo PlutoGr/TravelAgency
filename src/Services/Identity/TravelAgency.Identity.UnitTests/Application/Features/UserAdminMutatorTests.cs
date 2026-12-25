@@ -44,6 +44,7 @@ public class UserAdminMutatorTests
         _mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,
+            Mock.Of<IManagerRightsStore>(),
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),
@@ -181,6 +182,7 @@ public class UserAdminMutatorTests
         var mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,
+            Mock.Of<IManagerRightsStore>(),
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),

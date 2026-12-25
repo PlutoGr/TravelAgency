@@ -249,7 +249,7 @@ public class RefreshTokenSecurityPostgresTests : IAsyncLifetime
         return new RefreshTokenCommandHandler(
             new UserRepository(db),
             repository,
-            new JwtTokenService(options),
+            new JwtTokenService(options, new ManagerRightsStore(db)),
             options,
             logger ?? NullLogger<RefreshTokenCommandHandler>.Instance);
     }

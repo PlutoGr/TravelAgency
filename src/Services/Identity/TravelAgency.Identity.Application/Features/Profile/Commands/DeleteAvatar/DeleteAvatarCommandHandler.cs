@@ -38,6 +38,6 @@ public sealed class DeleteAvatarCommandHandler(
             }
         }
 
-        return ProfileMapper.ToDto(user);
+        return ProfileMapper.ToDto(user, currentUserService.Rights);
     }
 }

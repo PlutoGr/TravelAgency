@@ -58,6 +58,7 @@ public static class InfrastructureExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<IdentityDbContext>());
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IManagerRightsStore, ManagerRightsStore>();
         services.AddScoped<IManagerTripPhotoStore, ManagerTripPhotoStore>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<ISiteSettingsRepository, SiteSettingsRepository>();
