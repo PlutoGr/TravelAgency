@@ -1,6 +1,7 @@
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.Processing;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
@@ -50,6 +51,33 @@ public sealed class ImageProcessingService : IImageProcessingService
         return new ImageDimensions(info.Width, info.Height);
     }
 
+    public async Task<ImageDimensions> GetOrientedDimensionsAsync(
+        Stream source,
+        long maxCanvasPixels,
+        CancellationToken ct = default)
+    {
+        if (source.CanSeek)
+            source.Position = 0;
+
+        var info = await Image.IdentifyAsync(source, ct)
+            ?? throw new InvalidOperationException("Image format is not recognized.");
+        if (info.Width <= 0 || info.Height <= 0)
+            throw new InvalidOperationException("Image dimensions are empty.");
+
+        var pixels = (long)info.Width * info.Height;
+        var limit = maxCanvasPixels > 0
+            ? maxCanvasPixels
+            : QuarantineScanSettings.DefaultMaxCanvasPixels;
+        if (pixels > limit)
+            throw new CanvasTooLargeException(pixels, limit);
+
+        if (source.CanSeek)
+            source.Position = 0;
+
+        var (width, height) = OrientedSize(info);
+        return new ImageDimensions(width, height);
+    }
+
     public async Task<ResizedImage> ResizeWithinAsync(Stream source, int maxWidth, CancellationToken ct = default)
     {
         if (source.CanSeek)
@@ -90,9 +118,17 @@ public sealed class ImageProcessingService : IImageProcessingService
         if (source.CanSeek)
             source.Position = 0;
 
-        Size? target = maxWidth > 0 && (info.Width > maxWidth || info.Height > maxWidth)
-            ? new Size(maxWidth, maxWidth)
-            : null;
+        // TargetSize считается по сторонам после EXIF: иначе поворот уменьшает итоговую ширину.
+        var (orientedWidth, _) = OrientedSize(info);
+        Size? target = null;
+        if (maxWidth > 0 && orientedWidth > maxWidth)
+        {
+            var scale = maxWidth / (double)orientedWidth;
+            target = new Size(
+                Math.Max(1, (int)Math.Round(info.Width * scale, MidpointRounding.AwayFromZero)),
+                Math.Max(1, (int)Math.Round(info.Height * scale, MidpointRounding.AwayFromZero)));
+        }
+
         var options = new DecoderOptions
         {
             MaxFrames = 1,
@@ -169,5 +205,20 @@ public sealed class ImageProcessingService : IImageProcessingService
         await image.SaveAsync(ms, format, ct);
         ms.Position = 0;
         return new ResizedImage(ms, width, height, format.DefaultMimeType);
+    }
+
+    private static (int Width, int Height) OrientedSize(ImageInfo info)
+    {
+        var width = info.Width;
+        var height = info.Height;
+        ushort orientation = 1;
+        if (info.Metadata.ExifProfile is not null
+            && info.Metadata.ExifProfile.TryGetValue(ExifTag.Orientation, out var orientationValue)
+            && orientationValue.Value is ushort tagged)
+            orientation = tagged;
+        if (orientation is 5 or 6 or 7 or 8)
+            (width, height) = (height, width);
+
+        return (width, height);
     }
 }

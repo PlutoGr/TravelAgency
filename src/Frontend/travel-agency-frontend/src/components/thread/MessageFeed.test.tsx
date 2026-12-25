@@ -227,6 +227,11 @@ describe('лента сообщений', () => {
     asFile.unmount();
     const preview = document.querySelector('img');
     expect(preview).toHaveAttribute('src', '/api/v1/media/pic/preview');
+    expect(preview).toHaveAttribute(
+      'srcset',
+      '/api/v1/media/pic/preview 200w, /api/v1/media/pic/preview?size=feed-lg 800w',
+    );
+    expect(preview).toHaveAttribute('sizes', '220px');
     fireEvent.error(preview!);
     expect(screen.queryByRole('button', { name: 'Открыть фото Отель.jpg' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Скачать Отель.jpg' })).toHaveAttribute('href', '/api/v1/media/pic');
@@ -284,6 +289,13 @@ describe('лента сообщений', () => {
     const album = screen.getByRole('group', { name: 'Альбом, фото: 3' });
     expect(album.querySelectorAll('button')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Открыть фото Раз.jpg' })).toBeInTheDocument();
+    const albumPreview = album.querySelector('img');
+    expect(albumPreview).toHaveAttribute('src', '/api/v1/media/a1/preview');
+    expect(albumPreview).toHaveAttribute(
+      'srcset',
+      '/api/v1/media/a1/preview 200w, /api/v1/media/a1/preview?size=feed-lg 800w',
+    );
+    expect(albumPreview).toHaveAttribute('sizes', '160px');
     expect(screen.getByLabelText('Два.jpg. Проверяется. Скачать пока нельзя')).toBeInTheDocument();
     expect(screen.getByLabelText('Три.jpg. Заблокирован. Файл недоступен')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Открыть фото Два.jpg' })).not.toBeInTheDocument();

@@ -21,6 +21,9 @@ public static class MediaPurposes
     /// <summary>Код пересобранной миниатюры ленты.</summary>
     public const string ChatPreviewSize = "feed";
 
+    /// <summary>Код миниатюры ленты около 800 px для экранов высокой плотности.</summary>
+    public const string ChatPreviewLargeSize = "feed-lg";
+
     public static bool IsTourImage(string? purpose) =>
         string.Equals(purpose, TourImage, StringComparison.OrdinalIgnoreCase);
 

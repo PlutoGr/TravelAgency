@@ -11,7 +11,13 @@ import {
   ShieldX,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { formatByteSize, mediaFeedPreviewUrl, mediaOriginalUrl, showsRasterPreview } from '@/utils/media';
+import {
+  formatByteSize,
+  mediaFeedPreviewSrcSet,
+  mediaFeedPreviewUrl,
+  mediaOriginalUrl,
+  showsRasterPreview,
+} from '@/utils/media';
 import HighlightedText from './HighlightedText';
 
 export type ThreadFileView = {
@@ -170,6 +176,8 @@ export default function MessageAttachments({
                 >
                   <img
                     src={mediaFeedPreviewUrl(file.id)}
+                    srcSet={mediaFeedPreviewSrcSet(file.id)}
+                    sizes="220px"
                     alt=""
                     className="max-h-48 w-full object-cover"
                     onLoad={onLayout}
@@ -264,6 +272,8 @@ function AlbumTile({
     >
       <img
         src={mediaFeedPreviewUrl(file.id)}
+        srcSet={mediaFeedPreviewSrcSet(file.id)}
+        sizes="160px"
         alt=""
         className="h-full w-full object-cover"
         onLoad={onLayout}

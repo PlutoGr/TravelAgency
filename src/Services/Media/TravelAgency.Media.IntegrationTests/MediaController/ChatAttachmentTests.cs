@@ -39,6 +39,7 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         db.Database.ExecuteSqlRaw("DELETE FROM \"MediaFiles\";");
         ResetAntivirus();
         ResetAccounts();
+        ResetOrientedDimensions();
         _factory.Clock.UtcNow = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
     }
 
@@ -247,6 +248,7 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
             file.ScanStatus.Should().Be(ScanStatuses.Clean, image.Name);
             file.StorageKey.Should().NotStartWith("quarantine/");
             file.Thumbnails.Should().Contain(thumb => thumb.SizeCode == MediaPurposes.ChatPreviewSize);
+            file.Thumbnails.Should().Contain(thumb => thumb.SizeCode == MediaPurposes.ChatPreviewLargeSize);
             await _factory.StorageService.Received().DeleteAsync(quarantine, Arg.Any<CancellationToken>());
         }
     }
@@ -435,6 +437,147 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         preview.Content.Headers.ContentType?.MediaType.Should().Be("image/jpeg");
         Disposition(preview).Should().NotContain("attachment");
         (await preview.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task WideCleanJpeg_BuildsLargePreview_AndServesItWithFeedAccess()
+    {
+        var managerId = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(managerId, clientId, AppRoles.Manager, Jpeg(), "photo.jpg", "image/jpeg");
+        var file = await LoadAsync(id);
+        file.Thumbnails.Should().Contain(thumb =>
+            thumb.SizeCode == MediaPurposes.ChatPreviewSize && thumb.Width == 200);
+        file.Thumbnails.Should().Contain(thumb =>
+            thumb.SizeCode == MediaPurposes.ChatPreviewLargeSize && thumb.Width == 800);
+
+        foreach (var caller in Callers(managerId, clientId))
+        {
+            var large = await SendAsync(
+                HttpMethod.Get,
+                $"/media/{id}/preview?size={MediaPurposes.ChatPreviewLargeSize}",
+                caller.Id,
+                caller.Role);
+            large.StatusCode.Should().Be(HttpStatusCode.OK, caller.Role);
+            large.Content.Headers.ContentType?.MediaType.Should().Be("image/jpeg");
+            Disposition(large).Should().NotContain("attachment");
+            Header(large, "X-Content-Type-Options").Should().Be("nosniff");
+            Header(large, "Content-Security-Policy").Should().Be("sandbox");
+            Cache(large).Should().Contain("private").And.Contain("no-store");
+        }
+
+        var other = await SendAsync(
+            HttpMethod.Get,
+            $"/media/{id}/preview?size={MediaPurposes.ChatPreviewLargeSize}",
+            Guid.NewGuid(),
+            AppRoles.Client);
+        other.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var anonymous = await _client.GetAsync($"/media/{id}/preview?size={MediaPurposes.ChatPreviewLargeSize}");
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task NarrowOriginal_SkipsLargePreview()
+    {
+        _factory.ImageProcessingService
+            .GetOrientedDimensionsAsync(Arg.Any<Stream>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new ImageDimensions(800, 600));
+
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Jpeg(), "narrow.jpg", "image/jpeg");
+        var file = await LoadAsync(id);
+        file.Thumbnails.Should().ContainSingle(thumb => thumb.SizeCode == MediaPurposes.ChatPreviewSize);
+        file.Thumbnails.Should().NotContain(thumb => thumb.SizeCode == MediaPurposes.ChatPreviewLargeSize);
+
+        var feed = await SendAsync(HttpMethod.Get, $"/media/{id}/preview", clientId, AppRoles.Client);
+        feed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var large = await SendAsync(
+            HttpMethod.Get,
+            $"/media/{id}/preview?size={MediaPurposes.ChatPreviewLargeSize}",
+            clientId,
+            AppRoles.Client);
+        large.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await large.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task LegacyCleanJpeg_WithoutLargePreview_ServesFeedOnLargeRequest()
+    {
+        var clientId = Guid.NewGuid();
+        var file = MediaFile.Create(
+            "old.jpg",
+            "image/jpeg",
+            80,
+            $"{clientId}/old.jpg",
+            clientId.ToString(),
+            MediaPurposes.ChatAttachment,
+            width: 1200,
+            height: 800,
+            chatClientId: clientId,
+            scanStatus: ScanStatuses.Clean);
+        file.AddThumbnail($"{clientId}/old.jpg-preview-feed", 200, 133, MediaPurposes.ChatPreviewSize);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
+            await repo.AddAsync(file);
+            await repo.SaveChangesAsync();
+        }
+
+        var feed = await SendAsync(HttpMethod.Get, $"/media/{file.Id}/preview", clientId, AppRoles.Client);
+        feed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var large = await SendAsync(
+            HttpMethod.Get,
+            $"/media/{file.Id}/preview?size={MediaPurposes.ChatPreviewLargeSize}",
+            clientId,
+            AppRoles.Client);
+        large.StatusCode.Should().Be(HttpStatusCode.OK);
+        large.Content.Headers.ContentType?.MediaType.Should().Be("image/jpeg");
+        (await large.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task UnknownPreviewSize_IsNotFound()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Jpeg(), "photo.jpg", "image/jpeg");
+
+        var response = await SendAsync(HttpMethod.Get, $"/media/{id}/preview?size=w800", clientId, AppRoles.Client);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesFeedAndLargePreview()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Jpeg(), "photo.jpg", "image/jpeg");
+        var file = await LoadAsync(id);
+        var keys = file.Thumbnails.Select(thumb => thumb.StorageKey).ToArray();
+        keys.Should().HaveCount(2);
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/media/{id}", clientId, AppRoles.Client);
+        deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await _factory.StorageService.Received().DeleteAsync(file.StorageKey, Arg.Any<CancellationToken>());
+        foreach (var key in keys)
+            await _factory.StorageService.Received().DeleteAsync(key, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PendingJpeg_LargePreview_IsNotFound()
+    {
+        var clientId = Guid.NewGuid();
+        var uploaded = await UploadAsync(clientId, AppRoles.Client, Jpeg(), "photo.jpg", "image/jpeg");
+        var id = await ReadId(uploaded);
+
+        var large = await SendAsync(
+            HttpMethod.Get,
+            $"/media/{id}/preview?size={MediaPurposes.ChatPreviewLargeSize}",
+            clientId,
+            AppRoles.Client);
+        large.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -702,6 +845,13 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     {
         _factory.Antivirus.ScanAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())
             .Returns(new AntivirusScanResult(AntivirusVerdict.Clean, null));
+    }
+
+    private void ResetOrientedDimensions()
+    {
+        _factory.ImageProcessingService
+            .GetOrientedDimensionsAsync(Arg.Any<Stream>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new ImageDimensions(1920, 1080));
     }
 
     private static IEnumerable<(Guid Id, string Role)> Callers(Guid managerId, Guid clientId)

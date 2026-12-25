@@ -11,7 +11,8 @@ namespace TravelAgency.Media.Application.Features.Files;
 public sealed record GetChatAttachmentPreviewQuery(
     Guid Id,
     Guid UserId,
-    IReadOnlyList<string> Roles) : IRequest<MediaFileStream>;
+    IReadOnlyList<string> Roles,
+    string? Size = null) : IRequest<MediaFileStream>;
 
 /// <summary>Миниатюра ленты: только пересобранная копия проверенной картинки.</summary>
 public sealed class GetChatAttachmentPreviewQueryHandler(
@@ -32,12 +33,35 @@ public sealed class GetChatAttachmentPreviewQueryHandler(
             || MediaReadPolicy.HasDangerousExtension(file.OriginalFileName))
             throw new MediaNotFoundException(request.Id);
 
+        var sizeCode = ResolveSizeCode(request.Size);
+        if (sizeCode is null)
+            throw new MediaNotFoundException(request.Id);
+
         var preview = file.Thumbnails.FirstOrDefault(thumb =>
-            string.Equals(thumb.SizeCode, MediaPurposes.ChatPreviewSize, StringComparison.Ordinal));
+            string.Equals(thumb.SizeCode, sizeCode, StringComparison.Ordinal));
+        if (preview is null
+            && string.Equals(sizeCode, MediaPurposes.ChatPreviewLargeSize, StringComparison.Ordinal))
+        {
+            preview = file.Thumbnails.FirstOrDefault(thumb =>
+                string.Equals(thumb.SizeCode, MediaPurposes.ChatPreviewSize, StringComparison.Ordinal));
+        }
+
         if (preview is null)
             throw new MediaNotFoundException(request.Id);
 
         var stream = await storage.DownloadAsync(preview.StorageKey, ct);
         return new MediaFileStream(stream, file.ContentType);
+    }
+
+    private static string? ResolveSizeCode(string? size)
+    {
+        if (string.IsNullOrWhiteSpace(size)
+            || string.Equals(size, MediaPurposes.ChatPreviewSize, StringComparison.Ordinal))
+            return MediaPurposes.ChatPreviewSize;
+
+        if (string.Equals(size, MediaPurposes.ChatPreviewLargeSize, StringComparison.Ordinal))
+            return MediaPurposes.ChatPreviewLargeSize;
+
+        return null;
     }
 }

@@ -60,15 +60,13 @@ public interface IMediaFileRepository
     Task DeferScanAsync(Guid id, DateTimeOffset attemptedAt, CancellationToken ct = default);
 
     /// <summary>
-    /// Ставит «Проверен» и, если есть, строку миниатюры одним сохранением.
+    /// Ставит «Проверен» и, если есть, строки миниатюр одним сохранением.
     /// Только у активной строки, которая ещё «Проверяется». Иначе false и строка не меняется.
     /// </summary>
     Task<bool> TryMarkScanCleanAsync(
         MediaFile file,
         string storageKey,
-        string? previewKey,
-        int previewWidth,
-        int previewHeight,
+        IReadOnlyList<(string Key, int Width, int Height, string SizeCode)>? previews,
         CancellationToken ct = default);
 
     /// <summary>

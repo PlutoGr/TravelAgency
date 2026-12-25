@@ -6,6 +6,8 @@ import {
   guessAttachmentKind,
   localAttachmentProblem,
   manageMediaFileUrl,
+  mediaFeedPreviewLargeUrl,
+  mediaFeedPreviewSrcSet,
   mediaFeedPreviewUrl,
   mediaImageUrl,
   mediaOriginalUrl,
@@ -48,6 +50,10 @@ describe('media urls', () => {
   it('builds chat attachment urls from the file id only', () => {
     expect(mediaOriginalUrl(FILE)).toBe(`/api/v1/media/${FILE}`);
     expect(mediaFeedPreviewUrl(FILE)).toBe(`/api/v1/media/${FILE}/preview`);
+    expect(mediaFeedPreviewLargeUrl(FILE)).toBe(`/api/v1/media/${FILE}/preview?size=feed-lg`);
+    expect(mediaFeedPreviewSrcSet(FILE)).toBe(
+      `/api/v1/media/${FILE}/preview 200w, /api/v1/media/${FILE}/preview?size=feed-lg 800w`,
+    );
     expect(mediaOriginalUrl(FILE)).not.toContain('minio');
   });
 

@@ -51,6 +51,27 @@ public class DeleteMediaCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ChatFileWithBothFeedThumbnails_DeletesBothPreviewKeys()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = MediaFile.Create(
+            "photo.jpg",
+            "image/jpeg",
+            1024,
+            "user/key/photo.jpg",
+            OwnerGuid.ToString(),
+            TravelAgency.Media.Domain.MediaPurposes.ChatAttachment);
+        mediaFile.AddThumbnail("user/key/photo.jpg-preview-feed", 200, 100, TravelAgency.Media.Domain.MediaPurposes.ChatPreviewSize);
+        mediaFile.AddThumbnail("user/key/photo.jpg-preview-feed-lg", 800, 400, TravelAgency.Media.Domain.MediaPurposes.ChatPreviewLargeSize);
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+
+        await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        await _storage.Received(1).DeleteAsync("user/key/photo.jpg-preview-feed", Arg.Any<CancellationToken>());
+        await _storage.Received(1).DeleteAsync("user/key/photo.jpg-preview-feed-lg", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Handle_FileWithThumbnails_DeletesAllThumbnailStorageKeys()
     {
         var fileId = Guid.NewGuid();

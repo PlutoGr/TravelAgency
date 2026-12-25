@@ -15,6 +15,11 @@ public sealed class QuarantineScanSettings
     public int PreviewWidth { get; init; } = 200;
 
     /// <summary>
+    /// Ширина второй миниатюры ленты, в пикселях. Собирается, только если оригинал шире.
+    /// </summary>
+    public int PreviewLargeWidth { get; init; } = 800;
+
+    /// <summary>
     /// Выше этого числа пикселей миниатюра не строится. Ровно предел ещё можно декодировать.
     /// </summary>
     public const long DefaultMaxCanvasPixels = 40_000_000;
