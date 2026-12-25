@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
@@ -275,7 +276,9 @@ public sealed class MediaFileRepository : IMediaFileRepository
             }
             catch (Exception ex) when (IsSerializationConflict(ex))
             {
-                await tx.RollbackAsync(CancellationToken.None);
+                // Конфликт на COMMIT уже завершает транзакцию на сервере.
+                // Откат завершённой NpgsqlTransaction бросает InvalidOperationException и срывает повтор.
+                await RollbackReservationAsync(tx);
                 if (_db.Entry(file).State != EntityState.Detached)
                     _db.Entry(file).State = EntityState.Detached;
                 FailReservationIfConflictPersists(attempt, ex);
@@ -301,6 +304,31 @@ public sealed class MediaFileRepository : IMediaFileRepository
             return;
 
         throw new UploadReservationUnavailableException("Не удалось зарезервировать загрузку вложения.");
+    }
+
+    internal static async Task RollbackReservationAsync(IDbContextTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (IsCompletedTransaction(ex))
+        {
+            // Транзакция уже закрыта после неудачной фиксации: повтор начинается с новой.
+        }
+    }
+
+    internal static bool IsCompletedTransaction(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is InvalidOperationException
+                && current.Message.Contains("has completed", StringComparison.Ordinal)
+                && current.Message.Contains("no longer usable", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool IsSerializationConflict(Exception exception)

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
@@ -61,5 +62,34 @@ public class UploadReservationTests
 
         var other = () => MediaFileRepository.FailReservationIfConflictPersists(3, new InvalidOperationException("other"));
         other.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task CompletedTransactionRollback_DoesNotThrow_OpenRollbackStillRuns()
+    {
+        var completed = Substitute.For<IDbContextTransaction>();
+        completed.RollbackAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException(
+                "This NpgsqlTransaction has completed; it is no longer usable."));
+
+        var ignoreCompleted = () => MediaFileRepository.RollbackReservationAsync(completed);
+        await ignoreCompleted.Should().NotThrowAsync();
+
+        var wrapped = new InvalidOperationException(
+            "commit failed",
+            new InvalidOperationException("This NpgsqlTransaction has completed; it is no longer usable."));
+        MediaFileRepository.IsCompletedTransaction(wrapped).Should().BeTrue();
+        MediaFileRepository.IsCompletedTransaction(new InvalidOperationException("other")).Should().BeFalse();
+
+        var open = Substitute.For<IDbContextTransaction>();
+        open.RollbackAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        await MediaFileRepository.RollbackReservationAsync(open);
+        await open.Received(1).RollbackAsync(CancellationToken.None);
+
+        var broken = Substitute.For<IDbContextTransaction>();
+        broken.RollbackAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("connection closed"));
+        var fail = () => MediaFileRepository.RollbackReservationAsync(broken);
+        await fail.Should().ThrowAsync<InvalidOperationException>().WithMessage("connection closed");
     }
 }
