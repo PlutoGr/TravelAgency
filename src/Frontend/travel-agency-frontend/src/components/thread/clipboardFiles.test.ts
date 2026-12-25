@@ -100,6 +100,15 @@ describe('filesToAttachFromClipboard', () => {
     ).toEqual([shot]);
   });
 
+  it('картинка с data-ссылкой остаётся вложением', () => {
+    const shot = fileOf('image.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(
+        clipboard({ files: [shot], text: 'data:image/png;base64,aaa' }),
+      ),
+    ).toEqual([shot]);
+  });
+
   it('текст с косой чертой рядом с картинкой остаётся текстом', () => {
     const shot = fileOf('image.png', 'image/png');
     expect(
