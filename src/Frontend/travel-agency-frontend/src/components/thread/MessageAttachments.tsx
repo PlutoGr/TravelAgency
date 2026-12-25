@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   Download,
@@ -30,6 +30,7 @@ type MessageAttachmentsProps = {
   onLayout?: () => void;
   query?: string;
   current?: boolean;
+  caption?: ReactNode;
 };
 
 function FileGlyph({ file }: { file: ThreadFileView }) {
@@ -57,48 +58,119 @@ function displayName(file: ThreadFileView): string {
   return name || 'Файл';
 }
 
-export default function MessageAttachments({ files, own, onLayout, query = '', current = false }: MessageAttachmentsProps) {
+function isAlbumRaster(file: ThreadFileView): boolean {
+  if (file.kind !== 'image') return false;
+  const type = file.contentType.toLowerCase().split(';')[0]?.trim() ?? '';
+  if (type.includes('svg') || type.includes('html') || type.includes('xml')) return false;
+  if (type === '') return true;
+  return type === 'image/jpeg' || type === 'image/png' || type === 'image/webp' || type === 'image/gif';
+}
+
+function isAlbumTile(file: ThreadFileView, failed: Record<string, true>): boolean {
+  if (!isAlbumRaster(file)) return false;
+  if (file.scanStatus === 'pending' || file.scanStatus === 'blocked') return true;
+  return showsRasterPreview(file) && !failed[file.id];
+}
+
+function albumGridClass(count: number): string {
+  if (count === 2 || count === 3 || count === 4) return 'grid-cols-2';
+  if (count === 5 || count === 7 || count === 10) return 'grid-cols-6';
+  if (count === 8) return 'grid-cols-4';
+  return 'grid-cols-3';
+}
+
+function albumTileClass(count: number, index: number): string {
+  if (count === 3) return index === 0 ? 'row-span-2' : '';
+  if (count === 5) return index < 2 ? 'col-span-3' : 'col-span-2';
+  if (count === 7) return index < 4 ? 'col-span-3' : 'col-span-2';
+  if (count === 10) return index < 2 || index >= 8 ? 'col-span-3' : 'col-span-2';
+  return '';
+}
+
+export default function MessageAttachments({
+  files,
+  own,
+  onLayout,
+  query = '',
+  current = false,
+  caption,
+}: MessageAttachmentsProps) {
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [open, setOpen] = useState<ThreadFileView | null>(null);
   const muted = own ? 'text-white/75' : 'text-warm-gray';
+  const album = files.filter((file) => isAlbumTile(file, failed));
+  const grouped = album.length >= 2;
+  const rest = grouped ? files.filter((file) => !isAlbumTile(file, failed)) : files;
+
+  const rows = grouped ? rest : files;
 
   return (
-    <div className="mt-1 flex flex-col gap-2">
-      {files.map((file) => {
-        const name = displayName(file);
-        const preview = showsRasterPreview(file) && !failed[file.id];
-        if (preview) {
-          return (
-            <button
+    <div className="flex min-w-0 flex-col">
+      {!grouped && caption}
+      {grouped ? (
+        <div
+          role="group"
+          aria-label={`Альбом, фото: ${album.length}`}
+          className={clsx(
+            'mt-1 grid w-full max-w-[320px] gap-0.5 overflow-hidden rounded-xl',
+            album.length === 3 && 'grid-rows-2',
+            albumGridClass(album.length),
+          )}
+        >
+          {album.map((file, index) => (
+            <AlbumTile
               key={file.id}
-              type="button"
-              className="block w-full max-w-[220px] cursor-zoom-in overflow-hidden rounded-xl"
-              aria-label={`Открыть фото ${name}`}
-              onClick={() => setOpen(file)}
-            >
-              <img
-                src={mediaFeedPreviewUrl(file.id)}
-                alt=""
-                className="max-h-48 w-full object-cover"
-                onLoad={onLayout}
-                onError={() => setFailed((prev) => ({ ...prev, [file.id]: true }))}
+              file={file}
+              own={own}
+              className={albumTileClass(album.length, index)}
+              square={!(album.length === 3 && index === 0)}
+              onOpen={() => setOpen(file)}
+              onLayout={onLayout}
+              onFail={() => setFailed((prev) => ({ ...prev, [file.id]: true }))}
+            />
+          ))}
+        </div>
+      ) : null}
+      {rows.length > 0 && (
+        <div className="mt-1 flex min-w-0 flex-col gap-2">
+          {rows.map((file) => {
+            const name = displayName(file);
+            const preview = !grouped && showsRasterPreview(file) && !failed[file.id];
+            if (preview) {
+              return (
+                <button
+                  key={file.id}
+                  type="button"
+                  className="block w-full max-w-[220px] cursor-zoom-in overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  aria-label={`Открыть фото ${name}`}
+                  onClick={() => setOpen(file)}
+                >
+                  <img
+                    src={mediaFeedPreviewUrl(file.id)}
+                    alt=""
+                    className="max-h-48 w-full object-cover"
+                    onLoad={onLayout}
+                    onError={() => setFailed((prev) => ({ ...prev, [file.id]: true }))}
+                  />
+                </button>
+              );
+            }
+            return (
+              <FileRow
+                key={file.id}
+                file={file}
+                name={name}
+                own={own}
+                muted={muted}
+                pending={file.scanStatus === 'pending'}
+                query={query}
+                current={current}
               />
-            </button>
-          );
-        }
-        return (
-          <FileRow
-            key={file.id}
-            file={file}
-            name={name}
-            own={own}
-            muted={muted}
-            pending={file.scanStatus === 'pending'}
-            query={query}
-            current={current}
-          />
-        );
-      })}
+            );
+          })}
+        </div>
+      )}
+      {grouped && caption ? <div className="mt-1">{caption}</div> : null}
       {open && (
         <ImagePreview
           mediaId={open.id}
@@ -108,6 +180,74 @@ export default function MessageAttachments({ files, own, onLayout, query = '', c
         />
       )}
     </div>
+  );
+}
+
+function AlbumTile({
+  file,
+  own,
+  className,
+  square,
+  onOpen,
+  onLayout,
+  onFail,
+}: {
+  file: ThreadFileView;
+  own: boolean;
+  className: string;
+  square: boolean;
+  onOpen: () => void;
+  onLayout?: () => void;
+  onFail: () => void;
+}) {
+  const name = displayName(file);
+  const frame = clsx(
+    'relative min-h-[4.5rem] min-w-0 overflow-hidden',
+    square && 'aspect-square',
+    className,
+  );
+  if (file.scanStatus === 'pending' || file.scanStatus === 'blocked') {
+    const pending = file.scanStatus === 'pending';
+    return (
+      <div
+        className={clsx(
+          frame,
+          'flex flex-col items-center justify-center gap-1 px-1 text-center',
+          own ? 'bg-white/15 text-white' : 'bg-white text-dark',
+        )}
+        data-pending-media={pending ? file.id : undefined}
+        aria-label={
+          pending ? `${name}. Проверяется. Скачать пока нельзя` : `${name}. Заблокирован. Файл недоступен`
+        }
+      >
+        {pending ? (
+          <LoaderCircle size={18} className="shrink-0 animate-spin" aria-hidden />
+        ) : (
+          <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
+        )}
+        <span className="text-[11px] leading-tight">{pending ? 'Проверяется' : 'Заблокирован'}</span>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={clsx(
+        frame,
+        'block cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+        own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
+      )}
+      aria-label={`Открыть фото ${name}`}
+      onClick={onOpen}
+    >
+      <img
+        src={mediaFeedPreviewUrl(file.id)}
+        alt=""
+        className="h-full w-full object-cover"
+        onLoad={onLayout}
+        onError={onFail}
+      />
+    </button>
   );
 }
 
