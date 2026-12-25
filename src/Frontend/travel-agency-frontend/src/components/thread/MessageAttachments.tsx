@@ -141,7 +141,10 @@ export default function MessageAttachments({
                 <button
                   key={file.id}
                   type="button"
-                  className="block w-full max-w-[220px] cursor-zoom-in overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className={clsx(
+                    'block w-full max-w-[220px] cursor-zoom-in overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                    own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
+                  )}
                   aria-label={`Открыть фото ${name}`}
                   onClick={() => setOpen(file)}
                 >
@@ -210,9 +213,10 @@ function AlbumTile({
     const pending = file.scanStatus === 'pending';
     return (
       <div
+        role="img"
         className={clsx(
           frame,
-          'flex flex-col items-center justify-center gap-1 px-1 text-center',
+          'flex flex-col items-center justify-center gap-1 px-0.5 text-center',
           own ? 'bg-white/15 text-white' : 'bg-white text-dark',
         )}
         data-pending-media={pending ? file.id : undefined}
@@ -225,7 +229,9 @@ function AlbumTile({
         ) : (
           <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
         )}
-        <span className="text-[11px] leading-tight">{pending ? 'Проверяется' : 'Заблокирован'}</span>
+        <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">
+          {pending ? 'Проверяется' : 'Заблокирован'}
+        </span>
       </div>
     );
   }
