@@ -241,6 +241,7 @@ export default function ConversationPane({
       const showMark = !lockBookingId && bookingChanged && message.bookingId && booking;
       return {
         id: message.id,
+        clientMessageId: message.clientMessageId,
         authorId: message.senderId,
         authorName,
         text: message.text,

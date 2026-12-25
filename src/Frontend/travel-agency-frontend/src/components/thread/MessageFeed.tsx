@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
-import { collectChatGalleryImages, resolveGalleryOpenKey, type GalleryOpenTarget } from './chatGallery';
+import {
+  collectChatGalleryImages,
+  galleryMessageKey,
+  resolveGalleryOpenKey,
+  type GalleryOpenTarget,
+} from './chatGallery';
 import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
@@ -10,6 +15,7 @@ export type { ThreadFileView };
 
 export type FeedMessage = {
   id: string;
+  clientMessageId?: string | null;
   authorId: string;
   authorName: string;
   text: string;
@@ -128,19 +134,6 @@ export default function MessageFeed({
   const viewing = openIndex >= 0;
   if (openTarget && !openKey) {
     setOpenTarget(null);
-  } else if (openTarget && openKey) {
-    const current = gallery[openIndex];
-    if (current && (current.messageId !== openTarget.messageId || current.fileIndex !== openTarget.fileIndex)) {
-      const message = messages.find((item) => item.id === current.messageId);
-      setOpenTarget({
-        messageId: current.messageId,
-        messageIndex: messages.findIndex((item) => item.id === current.messageId),
-        fileId: current.id,
-        fileIndex: current.fileIndex,
-        fileIds: (message?.files ?? []).map((file) => file.id),
-        knownMessageIds: messages.map((item) => item.id),
-      });
-    }
   }
   let lastDay = '';
 
@@ -258,17 +251,6 @@ export default function MessageFeed({
   }, []);
 
   useLayoutEffect(() => {
-    if (!openTarget || !openerTargetRef.current) return;
-    if (openerTargetRef.current.messageId === openTarget.messageId) return;
-    if (openerTargetRef.current.fileId !== openTarget.fileId) return;
-    openerTargetRef.current = {
-      ...openerTargetRef.current,
-      messageId: openTarget.messageId,
-      messageIndex: openTarget.messageIndex,
-    };
-  }, [openTarget]);
-
-  useLayoutEffect(() => {
     if (viewing || savedScroll.current == null) return;
     const element = scrollerRef.current;
     const top = savedScroll.current;
@@ -278,9 +260,7 @@ export default function MessageFeed({
     const target = openerTargetRef.current;
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     else if (target) {
-      const row =
-        element?.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.messageId)}"]`) ??
-        element?.querySelectorAll<HTMLElement>('[data-message-id]')[target.messageIndex];
+      const row = element?.querySelector<HTMLElement>(`[data-gallery-message="${cssEscape(target.messageKey)}"]`);
       const button = row?.querySelector<HTMLElement>(
         `[data-gallery-file="${cssEscape(target.fileId)}"][data-gallery-index="${target.fileIndex}"]`,
       );
@@ -290,18 +270,14 @@ export default function MessageFeed({
     openerRef.current = null;
   }, [viewing]);
 
-  function openImage(messageId: string, file: ThreadFileView, opener: HTMLElement, fileIndex: number) {
+  function openImage(message: FeedMessage, file: ThreadFileView, opener: HTMLElement, fileIndex: number) {
     const element = scrollerRef.current;
     savedScroll.current = element ? element.scrollTop : 0;
     openerRef.current = opener;
-    const message = messages.find((item) => item.id === messageId);
     const target = {
-      messageId,
-      messageIndex: messages.findIndex((item) => item.id === messageId),
+      messageKey: galleryMessageKey(message),
       fileId: file.id,
       fileIndex,
-      fileIds: (message?.files ?? []).map((item) => item.id),
-      knownMessageIds: messages.map((item) => item.id),
     };
     openerTargetRef.current = target;
     setOpenTarget(target);
@@ -352,7 +328,12 @@ export default function MessageFeed({
           : '';
         const searchable = !message.content;
         return (
-          <div key={message.id} data-message-id={message.id} className="space-y-2">
+          <div
+            key={message.id}
+            data-message-id={message.id}
+            data-gallery-message={galleryMessageKey(message)}
+            className="space-y-2"
+          >
             {showDay && (
               <div className="flex justify-center pt-1">
                 <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium text-warm-gray">{day}</span>
@@ -422,7 +403,7 @@ export default function MessageFeed({
                       own={message.own}
                       failed={failed}
                       onFail={(id) => setFailed((prev) => ({ ...prev, [id]: true }))}
-                      onOpen={(file, opener, fileIndex) => openImage(message.id, file, opener, fileIndex)}
+                      onOpen={(file, opener, fileIndex) => openImage(message, file, opener, fileIndex)}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
                       caption={
@@ -505,14 +486,10 @@ export default function MessageFeed({
           onIndexChange={(next) => {
             const image = gallery[next];
             if (!image) return;
-            const message = messages.find((item) => item.id === image.messageId);
             setOpenTarget({
-              messageId: image.messageId,
-              messageIndex: messages.findIndex((item) => item.id === image.messageId),
+              messageKey: image.messageKey,
               fileId: image.id,
               fileIndex: image.fileIndex,
-              fileIds: (message?.files ?? []).map((file) => file.id),
-              knownMessageIds: messages.map((item) => item.id),
             });
           }}
           onClose={closeImage}

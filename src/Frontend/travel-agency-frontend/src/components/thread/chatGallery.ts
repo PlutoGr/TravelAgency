@@ -5,27 +5,21 @@ export type ChatGalleryImage = {
   key: string;
   id: string;
   messageId: string;
+  messageKey: string;
   fileIndex: number;
   name: string;
   sizeBytes: number;
 };
 
 export type GalleryOpenTarget = {
-  messageId: string;
-  messageIndex: number;
+  messageKey: string;
   fileId: string;
   fileIndex: number;
-  fileIds: string[];
-  knownMessageIds: string[];
 };
 
-function sameFiles(message: GalleryMessage, fileIds: string[]): boolean {
-  const files = message.files ?? [];
-  return files.length === fileIds.length && files.every((file, index) => file.id === fileIds[index]);
-}
-
-type GalleryMessage = {
+export type GalleryMessage = {
   id: string;
+  clientMessageId?: string | null;
   files?: ThreadFileView[];
 };
 
@@ -34,8 +28,13 @@ function displayName(file: ThreadFileView): string {
   return name || 'Изображение';
 }
 
-export function galleryImageKey(messageId: string, fileId: string, fileIndex: number): string {
-  return `${messageId}:${fileIndex}:${fileId}`;
+/** Стабильный ключ сообщения: clientMessageId переживает смену локального id на серверный. */
+export function galleryMessageKey(message: GalleryMessage): string {
+  return message.clientMessageId ? `c:${message.clientMessageId}` : message.id;
+}
+
+export function galleryImageKey(messageKey: string, fileId: string, fileIndex: number): string {
+  return `${messageKey}:${fileIndex}:${fileId}`;
 }
 
 /** Картинка, которую можно открыть в галерее: проверенный растр с живой миниатюрой. */
@@ -50,12 +49,14 @@ export function collectChatGalleryImages(
 ): ChatGalleryImage[] {
   const images: ChatGalleryImage[] = [];
   for (const message of messages) {
+    const messageKey = galleryMessageKey(message);
     (message.files ?? []).forEach((file, fileIndex) => {
       if (!isGalleryImage(file, failed)) return;
       images.push({
-        key: galleryImageKey(message.id, file.id, fileIndex),
+        key: galleryImageKey(messageKey, file.id, fileIndex),
         id: file.id,
         messageId: message.id,
+        messageKey,
         fileIndex,
         name: displayName(file),
         sizeBytes: file.sizeBytes,
@@ -65,22 +66,13 @@ export function collectChatGalleryImages(
   return images;
 }
 
-/** Ключ открытой картинки. Если локальное сообщение сменило id, ищет ту же копию по составу файлов. */
+/** Ключ открытой картинки. Нет в загруженной ленте — галерея закрывается. */
 export function resolveGalleryOpenKey(
   messages: GalleryMessage[],
   target: GalleryOpenTarget,
   failed: Record<string, true> = {},
 ): string | null {
   const images = collectChatGalleryImages(messages, failed);
-  const exact = galleryImageKey(target.messageId, target.fileId, target.fileIndex);
-  if (images.some((image) => image.key === exact)) return exact;
-  if (!target.messageId.startsWith('local:')) return null;
-  if (messages.some((message) => message.id === target.messageId)) return null;
-  const matches = messages.filter((message) => sameFiles(message, target.fileIds));
-  const fresh = matches.filter((message) => !target.knownMessageIds.includes(message.id));
-  const replacement = (fresh.length === 1 ? fresh[0] : null) ?? (matches.length === 1 ? matches[0] : null);
-  const file = replacement?.files?.[target.fileIndex];
-  if (!replacement || !file || file.id !== target.fileId || !isGalleryImage(file, failed)) return null;
-  const remapped = galleryImageKey(replacement.id, file.id, target.fileIndex);
-  return images.some((image) => image.key === remapped) ? remapped : null;
+  const exact = galleryImageKey(target.messageKey, target.fileId, target.fileIndex);
+  return images.some((image) => image.key === exact) ? exact : null;
 }

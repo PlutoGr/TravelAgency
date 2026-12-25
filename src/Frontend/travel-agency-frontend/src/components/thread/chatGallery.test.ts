@@ -56,20 +56,20 @@ describe('галерея картинок диалога', () => {
     expect(images.map((item) => item.id)).toEqual(['live']);
   });
 
-  it('различает повтор одного файла в разных сообщениях и переживает смену id локального сообщения', () => {
+  it('различает повтор одного файла и держит ключ при смене id локального сообщения', () => {
     const messages = [
       { id: 'm1', files: [image('same', 'Раз.jpg')] },
-      { id: 'local:черновик', files: [image('same', 'Раз.jpg')] },
+      { id: 'local:черновик', clientMessageId: 'черновик', files: [image('same', 'Раз.jpg')] },
     ];
-    expect(collectChatGalleryImages(messages).map((item) => item.key)).toEqual(['m1:0:same', 'local:черновик:0:same']);
+    expect(collectChatGalleryImages(messages).map((item) => item.key)).toEqual(['m1:0:same', 'c:черновик:0:same']);
     expect(
       resolveGalleryOpenKey(
         [
           { id: 'раньше', files: [image('same', 'Раз.jpg')] },
           { id: 'm1', files: [image('same', 'Раз.jpg')] },
-          { id: 'local:черновик', files: [image('same', 'Раз.jpg')] },
+          { id: 'local:черновик', clientMessageId: 'черновик', files: [image('same', 'Раз.jpg')] },
         ],
-        { messageId: 'm1', messageIndex: 1, fileId: 'same', fileIndex: 0, fileIds: ['same'], knownMessageIds: ['раньше', 'm1', 'local:черновик'] },
+        { messageKey: 'm1', fileId: 'same', fileIndex: 0 },
       ),
     ).toBe('m1:0:same');
     expect(
@@ -77,19 +77,26 @@ describe('галерея картинок диалога', () => {
         [
           { id: 'раньше', files: [image('other', 'Другое.jpg')] },
           { id: 'm1', files: [image('same', 'Раз.jpg')] },
-          { id: 'сервер', files: [image('same', 'Раз.jpg')] },
+          { id: 'сервер', clientMessageId: 'черновик', files: [image('same', 'Раз.jpg')] },
         ],
-        { messageId: 'local:черновик', messageIndex: 1, fileId: 'same', fileIndex: 0, fileIds: ['same'], knownMessageIds: ['раньше', 'm1', 'local:черновик'] },
+        { messageKey: 'c:черновик', fileId: 'same', fileIndex: 0 },
       ),
-    ).toBe('сервер:0:same');
+    ).toBe('c:черновик:0:same');
     expect(
       resolveGalleryOpenKey(
         [
           { id: 'm1', files: [image('same', 'Раз.jpg')] },
           { id: 'сервер', files: [image('same', 'Раз.jpg')] },
         ],
-        { messageId: 'удалённое', messageIndex: 1, fileId: 'same', fileIndex: 0, fileIds: ['same'], knownMessageIds: ['m1', 'удалённое'] },
+        { messageKey: 'удалённое', fileId: 'same', fileIndex: 0 },
       ),
+    ).toBeNull();
+    expect(
+      resolveGalleryOpenKey([{ id: 'm1', files: [image('same', 'Раз.jpg')] }], {
+        messageKey: 'c:черновик',
+        fileId: 'same',
+        fileIndex: 0,
+      }),
     ).toBeNull();
   });
 });

@@ -50,10 +50,9 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
   const pointers = useRef(new Set<number>());
   const multiTouch = useRef(false);
 
-  const viewStamp = current ? `${index}:${current.id}` : '';
-  const [viewKey, setViewKey] = useState(viewStamp);
-  if (current && viewKey !== viewStamp) {
-    setViewKey(viewStamp);
+  const [viewKey, setViewKey] = useState(current?.key ?? '');
+  if (current && viewKey !== current.key) {
+    setViewKey(current.key);
     setFailed(false);
     setScale(MIN_SCALE);
     setOffset({ x: 0, y: 0 });

@@ -510,12 +510,14 @@ describe('лента сообщений', () => {
       kind: 'image',
       scanStatus: 'clean',
     };
-    const view = render(feed([{ ...message('local:черновик', true), text: '', files: [photo] }]));
+    const view = render(
+      feed([{ ...message('local:черновик', true), clientMessageId: 'черновик', text: '', files: [photo] }]),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
     expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
-    view.rerender(feed([{ ...message('сервер', true), text: '', files: [photo] }]));
+    view.rerender(feed([{ ...message('сервер', true), clientMessageId: 'черновик', text: '', files: [photo] }]));
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
     expect(screen.getByText('1 из 1')).toBeInTheDocument();
     expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
@@ -549,6 +551,63 @@ describe('лента сообщений', () => {
       ]),
     );
     expect(screen.getByText('3 из 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
+    view.rerender(
+      feed([
+        { ...message('ещё раньше'), text: '', files: [photo] },
+        { ...message('раньше'), text: '', files: [photo] },
+        { ...message('первое'), text: '', files: [photo] },
+        { ...message('второе'), text: '', files: [photo] },
+      ]),
+    );
+    expect(screen.getByText('4 из 4')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
+  });
+
+  it('закрывает галерею, если локальная картинка пропала, и не открывает прежнюю копию', () => {
+    installScroll();
+    const photo: ThreadFileView = {
+      id: 'same',
+      name: 'Повтор.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    };
+    const view = render(
+      feed([
+        { ...message('первое'), text: '', files: [photo] },
+        { ...message('local:черновик', true), clientMessageId: 'черновик', text: '', files: [photo] },
+      ]),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Открыть фото Повтор.jpg' })[1]);
+    expect(screen.getByText('2 из 2')).toBeInTheDocument();
+    view.rerender(feed([{ ...message('первое'), text: '', files: [photo] }]));
+    expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+  });
+
+  it('после листания возвращает фокус на кнопку, с которой открыли галерею', () => {
+    installScroll();
+    const photo = (id: string, name: string): ThreadFileView => ({
+      id,
+      name,
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    });
+    render(
+      feed([
+        { ...message('первое'), text: '', files: [photo('one', 'Раз.jpg')] },
+        { ...message('второе'), text: '', files: [photo('two', 'Два.jpg')] },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Раз.jpg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
+    expect(screen.getByText('2 из 2')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Открыть фото Раз.jpg' })).toHaveFocus();
   });
 
   it('не перехватывает масштаб браузера и горизонтальную прокрутку колесом', () => {
