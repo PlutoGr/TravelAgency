@@ -513,9 +513,12 @@ describe('лента сообщений', () => {
     const view = render(feed([{ ...message('local:черновик', true), text: '', files: [photo] }]));
     fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
     view.rerender(feed([{ ...message('сервер', true), text: '', files: [photo] }]));
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
     expect(screen.getByText('1 из 1')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1.5');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' })).toHaveFocus();
   });

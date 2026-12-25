@@ -119,7 +119,7 @@ export default function MessageFeed({
   const lastSearchId = useRef<string | null>(null);
   const savedScroll = useRef<number | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const openTargetRef = useRef<GalleryOpenTarget | null>(null);
+  const openerTargetRef = useRef<GalleryOpenTarget | null>(null);
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [openTarget, setOpenTarget] = useState<GalleryOpenTarget | null>(null);
   const gallery = useMemo(() => collectChatGalleryImages(messages, failed), [failed, messages]);
@@ -131,11 +131,14 @@ export default function MessageFeed({
   } else if (openTarget && openKey) {
     const current = gallery[openIndex];
     if (current && (current.messageId !== openTarget.messageId || current.fileIndex !== openTarget.fileIndex)) {
+      const message = messages.find((item) => item.id === current.messageId);
       setOpenTarget({
         messageId: current.messageId,
-        messageIndex: messages.findIndex((message) => message.id === current.messageId),
+        messageIndex: messages.findIndex((item) => item.id === current.messageId),
         fileId: current.id,
         fileIndex: current.fileIndex,
+        fileIds: (message?.files ?? []).map((file) => file.id),
+        knownMessageIds: messages.map((item) => item.id),
       });
     }
   }
@@ -255,25 +258,35 @@ export default function MessageFeed({
   }, []);
 
   useLayoutEffect(() => {
-    if (openTarget) openTargetRef.current = openTarget;
+    if (!openTarget || !openerTargetRef.current) return;
+    if (openerTargetRef.current.messageId === openTarget.messageId) return;
+    if (openerTargetRef.current.fileId !== openTarget.fileId) return;
+    openerTargetRef.current = {
+      ...openerTargetRef.current,
+      messageId: openTarget.messageId,
+      messageIndex: openTarget.messageIndex,
+    };
   }, [openTarget]);
 
   useLayoutEffect(() => {
     if (viewing || savedScroll.current == null) return;
     const element = scrollerRef.current;
-    if (element) element.scrollTop = savedScroll.current;
+    const top = savedScroll.current;
+    if (element) element.scrollTop = top;
     savedScroll.current = null;
     const opener = openerRef.current;
-    const target = openTargetRef.current;
-    if (opener?.isConnected) opener.focus();
+    const target = openerTargetRef.current;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
     else if (target) {
-      const row = element?.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.messageId)}"]`)
-        ?? element?.querySelectorAll<HTMLElement>('[data-message-id]')[target.messageIndex];
+      const row =
+        element?.querySelector<HTMLElement>(`[data-message-id="${cssEscape(target.messageId)}"]`) ??
+        element?.querySelectorAll<HTMLElement>('[data-message-id]')[target.messageIndex];
       const button = row?.querySelector<HTMLElement>(
         `[data-gallery-file="${cssEscape(target.fileId)}"][data-gallery-index="${target.fileIndex}"]`,
       );
-      button?.focus();
+      button?.focus({ preventScroll: true });
     }
+    if (element) element.scrollTop = top;
     openerRef.current = null;
   }, [viewing]);
 
@@ -281,12 +294,17 @@ export default function MessageFeed({
     const element = scrollerRef.current;
     savedScroll.current = element ? element.scrollTop : 0;
     openerRef.current = opener;
-    setOpenTarget({
+    const message = messages.find((item) => item.id === messageId);
+    const target = {
       messageId,
-      messageIndex: messages.findIndex((message) => message.id === messageId),
+      messageIndex: messages.findIndex((item) => item.id === messageId),
       fileId: file.id,
       fileIndex,
-    });
+      fileIds: (message?.files ?? []).map((item) => item.id),
+      knownMessageIds: messages.map((item) => item.id),
+    };
+    openerTargetRef.current = target;
+    setOpenTarget(target);
   }
 
   function closeImage() {
@@ -487,11 +505,14 @@ export default function MessageFeed({
           onIndexChange={(next) => {
             const image = gallery[next];
             if (!image) return;
+            const message = messages.find((item) => item.id === image.messageId);
             setOpenTarget({
               messageId: image.messageId,
-              messageIndex: messages.findIndex((message) => message.id === image.messageId),
+              messageIndex: messages.findIndex((item) => item.id === image.messageId),
               fileId: image.id,
               fileIndex: image.fileIndex,
+              fileIds: (message?.files ?? []).map((file) => file.id),
+              knownMessageIds: messages.map((item) => item.id),
             });
           }}
           onClose={closeImage}
