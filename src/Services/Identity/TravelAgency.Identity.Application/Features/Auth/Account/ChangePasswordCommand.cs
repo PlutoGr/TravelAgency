@@ -21,6 +21,7 @@ public sealed class ChangePasswordCommandHandler(
     IJwtTokenService jwt,
     IAccountLinkStore store,
     AccountSessionPublisher sessions,
+    IRefreshTokenRepository refreshTokens,
     IOptions<JwtSettings> jwtSettings)
     : IRequestHandler<ChangePasswordCommand, AuthTokensDto>
 {
@@ -34,7 +35,8 @@ public sealed class ChangePasswordCommandHandler(
         var user = await users.GetByIdAsync(currentUser.UserId, cancellationToken);
         if (user is null)
             throw new UnauthorizedException("User is not authenticated.");
-        if (user.PendingReturnOperationId is not null)
+        await users.ReloadAsync(user, cancellationToken);
+        if (user.IsBlocked || user.PendingReturnOperationId is not null)
             throw new UnauthorizedException("User is not authenticated.");
 
         if (string.IsNullOrEmpty(command.CurrentPassword)
@@ -45,6 +47,13 @@ public sealed class ChangePasswordCommandHandler(
             throw new CodedBadRequestException(PasswordRules.Code);
         if (!string.Equals(command.NewPassword, command.PasswordConfirm, StringComparison.Ordinal))
             throw new CodedBadRequestException(PasswordRules.MismatchCode);
+
+        var sessionVersion = user.SessionVersion;
+        await users.ReloadAsync(user, cancellationToken);
+        if (user.IsBlocked
+            || user.PendingReturnOperationId is not null
+            || user.SessionVersion != sessionVersion)
+            throw new UnauthorizedException("User is not authenticated.");
 
         AuthTokensDto? issued = null;
         await store.ApplySettingsPasswordAsync(
@@ -60,6 +69,13 @@ public sealed class ChangePasswordCommandHandler(
                 return token;
             },
             cancellationToken);
+
+        await users.ReloadAsync(user, cancellationToken);
+        if (user.IsBlocked || user.PendingReturnOperationId is not null)
+        {
+            await refreshTokens.RevokeAllByUserIdAsync(user.Id, cancellationToken);
+            throw new UnauthorizedException("User is not authenticated.");
+        }
 
         await sessions.PublishAsync(user.Id, user.SessionVersion, blocked: false, cancellationToken);
         return issued ?? throw new InvalidOperationException("Password change did not issue a session.");

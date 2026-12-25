@@ -276,6 +276,27 @@ public class AccountLinkHandlerTests
     }
 
     [Fact]
+    public async Task SettingsPassword_WhenReloadShowsPendingReturn_DoesNotIssueTokens()
+    {
+        var user = UserOf("manager-pending@example.com", blocked: false);
+        SignIn(user.Id);
+        _users.Setup(repo => repo.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users.Setup(repo => repo.ReloadAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() => user.EnsurePendingReturnOperation())
+            .Returns(Task.CompletedTask);
+        _hasher.Setup(hasher => hasher.Verify("OldPassword1", user.PasswordHash)).Returns(true);
+
+        var act = async () => await SettingsHandler().Handle(
+            new ChangePasswordCommand("OldPassword1", "Password1", "Password1"),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _store.Verify(
+            store => store.ApplySettingsPasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<Func<User, RefreshToken>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task Tk13_EmailChange_NeutralAnswers_AndPairRules()
     {
         var user = UserOf("known@example.com", blocked: true);
@@ -439,6 +460,7 @@ public class AccountLinkHandlerTests
         _jwt.Object,
         _store.Object,
         new AccountSessionPublisher(_sessions.Object, Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }), NullLogger<AccountSessionPublisher>.Instance),
+        _refresh.Object,
         Options.Create(new JwtSettings { RefreshTokenExpirationDays = 7 }));
 
     private RequestEmailChangeCommandHandler EmailHandler() => new(

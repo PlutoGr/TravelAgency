@@ -59,7 +59,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.SessionVersion)
             .IsRequired()
-            .HasDefaultValue(0L);
+            .HasDefaultValue(0L)
+            .IsConcurrencyToken();
 
         builder.Property(u => u.PendingReturnOperationId);
         builder.Property(u => u.PendingReturnedCount).IsRequired().HasDefaultValue(0);

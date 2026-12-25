@@ -16,6 +16,16 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
         return await dbContext.RefreshTokens.FirstOrDefaultAsync(rt => rt.Token == hash, ct);
     }
 
+    public Task<RefreshToken?> GetByHashAsync(string tokenHash, CancellationToken ct = default) =>
+        dbContext.RefreshTokens.FirstOrDefaultAsync(rt => rt.Token == tokenHash, ct);
+
+    public async Task RevokeAsync(RefreshToken refreshToken, CancellationToken ct = default)
+    {
+        if (!refreshToken.IsRevoked)
+            refreshToken.Revoke();
+        await dbContext.SaveChangesAsync(ct);
+    }
+
     public async Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken ct = default)
     {
         return await dbContext.RefreshTokens

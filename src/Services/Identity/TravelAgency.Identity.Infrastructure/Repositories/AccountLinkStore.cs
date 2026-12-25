@@ -163,11 +163,23 @@ public sealed class AccountLinkStore(IdentityDbContext db) : IAccountLinkStore
         CancellationToken cancellationToken = default)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Entry(user).ReloadAsync(cancellationToken);
+        if (user.IsBlocked || user.PendingReturnOperationId is not null)
+            throw new TravelAgency.Identity.Application.Exceptions.UnauthorizedException("User is not authenticated.");
         user.ChangePassword(passwordHash);
         user.RevokeSessions();
         await RevokeRefreshAsync(user.Id, keepId: null, cancellationToken);
         db.RefreshTokens.Add(stageRefresh(user));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new TravelAgency.Identity.Application.Exceptions.UnauthorizedException("User is not authenticated.");
+        }
+
         await transaction.CommitAsync(cancellationToken);
     }
 

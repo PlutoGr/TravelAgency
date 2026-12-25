@@ -26,6 +26,14 @@ public sealed class RefreshTokenCommandHandler(
 
         if (oldToken.IsRevoked)
         {
+            // Повтор обмена после оборванной ротации не гасит более поздний вход.
+            if (oldToken.ReplacedByToken is string replacementHash)
+            {
+                var replacement = await refreshTokenRepository.GetByHashAsync(replacementHash, cancellationToken);
+                if (replacement is null || !replacement.IsActive)
+                    throw new UnauthorizedException("Invalid or expired refresh token.");
+            }
+
             // Уже отозванный токен: гасятся все активные сессии. Значение токена в лог не пишется.
             logger.LogWarning(
                 "Повторное использование отозванного refresh-токена. UserId: {UserId}, RefreshTokenId: {RefreshTokenId}.",
@@ -40,6 +48,7 @@ public sealed class RefreshTokenCommandHandler(
 
         var user = await userRepository.GetByIdAsync(oldToken.UserId, cancellationToken)
             ?? throw new UnauthorizedException("Invalid or expired refresh token.");
+        await userRepository.ReloadAsync(user, cancellationToken);
 
         if (user.IsBlocked || user.PendingReturnOperationId is not null)
         {
@@ -69,7 +78,8 @@ public sealed class RefreshTokenCommandHandler(
             || user.PendingReturnOperationId is not null
             || user.SessionVersion != sessionVersion)
         {
-            await refreshTokenRepository.RevokeAllByUserIdAsync(user.Id, cancellationToken);
+            // Гасится только выданная замена: повтор старого токена не должен снимать более поздний вход.
+            await refreshTokenRepository.RevokeAsync(newRefreshToken, cancellationToken);
             throw new UnauthorizedException("Invalid or expired refresh token.");
         }
 

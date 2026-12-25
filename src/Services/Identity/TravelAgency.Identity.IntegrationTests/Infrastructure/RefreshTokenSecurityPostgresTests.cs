@@ -267,6 +267,12 @@ public class RefreshTokenSecurityPostgresTests : IAsyncLifetime
             return found;
         }
 
+        public Task<RefreshToken?> GetByHashAsync(string tokenHash, CancellationToken ct = default) =>
+            inner.GetByHashAsync(tokenHash, ct);
+
+        public Task RevokeAsync(RefreshToken refreshToken, CancellationToken ct = default) =>
+            inner.RevokeAsync(refreshToken, ct);
+
         public Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken ct = default) =>
             inner.GetActiveByUserIdAsync(userId, ct);
 
