@@ -99,7 +99,7 @@ public sealed class UnsentChatAttachmentCleanup(
         if (!await repository.TryMarkUnattachedChatDeletedAsync(file.Id, cutoff, ct))
             return;
 
-        var current = await repository.GetByIdAsync(file.Id, ct) ?? file;
+        var current = await repository.ReloadByIdAsync(file.Id, ct) ?? file;
         await PurgeBytesAsync(current, file, ct);
     }
 
@@ -109,7 +109,7 @@ public sealed class UnsentChatAttachmentCleanup(
         foreach (var file in leftover)
         {
             ct.ThrowIfCancellationRequested();
-            var current = await repository.GetByIdAsync(file.Id, ct) ?? file;
+            var current = await repository.ReloadByIdAsync(file.Id, ct) ?? file;
             await PurgeBytesAsync(current, file, ct);
         }
     }

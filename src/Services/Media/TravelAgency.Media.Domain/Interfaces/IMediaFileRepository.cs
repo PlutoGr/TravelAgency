@@ -10,6 +10,9 @@ namespace TravelAgency.Media.Domain.Interfaces;
 public interface IMediaFileRepository
 {
     Task<MediaFile?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Читает строку из базы заново, без уже отслеживаемой сущности.</summary>
+    Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<MediaFile>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>

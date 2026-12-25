@@ -32,6 +32,19 @@ public sealed class MediaFileRepository : IMediaFileRepository
             .Include(f => f.Thumbnails)
             .FirstOrDefaultAsync(f => f.Id == id, ct);
 
+    public async Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default)
+    {
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFile>().Where(item => item.Entity.Id == id).ToList())
+            entry.State = EntityState.Detached;
+
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFileThumbnail>()
+                     .Where(item => EF.Property<Guid>(item.Entity, "MediaFileId") == id)
+                     .ToList())
+            entry.State = EntityState.Detached;
+
+        return await GetByIdAsync(id, ct);
+    }
+
     public async Task<IReadOnlyList<MediaFile>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
         if (ids.Count == 0)

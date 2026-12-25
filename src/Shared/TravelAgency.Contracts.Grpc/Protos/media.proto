@@ -15,7 +15,7 @@ service MediaService {
   rpc MarkMediaFilesPublic (MarkMediaFilesPublicRequest) returns (MarkMediaFilesPublicResponse);
 
   // Помечает вложения чата отправленными. Повтор безопасен.
-  // Другое назначение, неизвестные и удалённые id в ответ не попадают.
+  // Если хотя бы один id не активное вложение чата, не привязывается ни один.
   rpc BindChatAttachments (BindChatAttachmentsRequest) returns (BindChatAttachmentsResponse);
 }
 
@@ -60,6 +60,6 @@ message BindChatAttachmentsRequest {
 }
 
 message BindChatAttachmentsResponse {
-  // Идентификаторы активных вложений чата, которые после вызова привязаны к сообщению.
+  // Все запрошенные id, если каждый — активное вложение чата. Иначе пусто.
   repeated string ids = 1;
 }

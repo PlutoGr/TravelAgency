@@ -161,6 +161,49 @@ public class MediaFileRepositoryTests
     }
 
     [Fact]
+    public async Task ReloadById_SeesScanMoveAfterTheRowWasTracked()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MediaDbContext>().UseSqlite(connection).Options;
+        await using var db = new MediaDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = MediaFile.Create(
+            "a.jpg",
+            "image/jpeg",
+            10,
+            "quarantine/owner/a.jpg",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            uploadedAt: uploadedAt,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+        db.MediaFiles.Add(file);
+        await db.SaveChangesAsync();
+
+        var repository = new MediaFileRepository(db);
+        var listed = await repository.ListExpiredChatAttachmentsAsync(uploadedAt.AddHours(24), 32);
+        listed.Should().ContainSingle();
+
+        await using (var scan = new MediaDbContext(options))
+        {
+            var row = await scan.MediaFiles.Include(item => item.Thumbnails).SingleAsync(item => item.Id == file.Id);
+            row.MarkScanClean("owner/a.jpg");
+            row.AddThumbnail("owner/a.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize);
+            await scan.SaveChangesAsync();
+        }
+
+        var stale = await repository.GetByIdAsync(file.Id);
+        stale!.StorageKey.Should().Be("quarantine/owner/a.jpg");
+
+        var fresh = await repository.ReloadByIdAsync(file.Id);
+        fresh!.StorageKey.Should().Be("owner/a.jpg");
+        fresh.Thumbnails.Should().ContainSingle(thumb => thumb.StorageKey == "owner/a.jpg-preview-feed");
+    }
+
+    [Fact]
     public async Task BindChatAttachments_WhenOneIdMissing_BindsNone()
     {
         await using var connection = new SqliteConnection("DataSource=:memory:");

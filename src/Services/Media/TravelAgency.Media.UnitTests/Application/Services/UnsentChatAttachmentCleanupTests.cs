@@ -27,7 +27,7 @@ public class UnsentChatAttachmentCleanupTests
             .Returns([file]);
         repository.TryMarkUnattachedChatDeletedAsync(file.Id, UploadedAt, Arg.Any<CancellationToken>())
             .Returns(true);
-        repository.GetByIdAsync(file.Id, Arg.Any<CancellationToken>()).Returns(file);
+        repository.ReloadByIdAsync(file.Id, Arg.Any<CancellationToken>()).Returns(file);
         var storage = Substitute.For<IStorageService>();
         var chat = Substitute.For<IChatAttachmentLookup>();
         chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
@@ -66,7 +66,7 @@ public class UnsentChatAttachmentCleanupTests
             .Returns([pending]);
         repository.TryMarkUnattachedChatDeletedAsync(pending.Id, UploadedAt, Arg.Any<CancellationToken>())
             .Returns(true);
-        repository.GetByIdAsync(pending.Id, Arg.Any<CancellationToken>()).Returns(clean);
+        repository.ReloadByIdAsync(pending.Id, Arg.Any<CancellationToken>()).Returns(clean);
         var storage = Substitute.For<IStorageService>();
         var chat = Substitute.For<IChatAttachmentLookup>();
         chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
