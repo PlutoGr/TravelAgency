@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
 import { formatByteSize, guessAttachmentKind } from '@/utils/media';
-import { filesFromClipboard } from './clipboardFiles';
+import { filesToAttachFromClipboard } from './clipboardFiles';
 
 export type ComposerAttachment = {
   key: string;
@@ -112,7 +112,7 @@ export default function Composer({
           onChange={(event) => onChange(event.target.value)}
           onPaste={(event) => {
             if (disabled || !onPickFiles) return;
-            const files = filesFromClipboard(event.clipboardData);
+            const files = filesToAttachFromClipboard(event.clipboardData);
             if (files.length === 0) return;
             event.preventDefault();
             onPickFiles(files);

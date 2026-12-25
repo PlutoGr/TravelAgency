@@ -1,35 +1,93 @@
 import { describe, expect, it } from 'vitest';
-import { filesFromClipboard } from './clipboardFiles';
+import { filesFromClipboard, filesToAttachFromClipboard } from './clipboardFiles';
 
 function fileOf(name: string, type: string): File {
   return new File([new Uint8Array([1, 2, 3])], name, { type });
 }
 
+function clipboard(payload: {
+  files?: File[];
+  text?: string;
+  html?: string;
+  rtf?: string;
+  itemsOnly?: boolean;
+}): DataTransfer {
+  const files = payload.files ?? [];
+  return {
+    files: payload.itemsOnly ? [] : files,
+    items: [
+      ...(payload.text
+        ? [{ kind: 'string' as const, type: 'text/plain', getAsFile: () => null }]
+        : []),
+      ...files.map((file) => ({
+        kind: 'file' as const,
+        type: file.type,
+        getAsFile: () => file,
+      })),
+    ],
+    getData: (type: string) => {
+      if (type === 'text/plain' || type === 'text') return payload.text ?? '';
+      if (type === 'text/html') return payload.html ?? '';
+      if (type === 'text/rtf') return payload.rtf ?? '';
+      return '';
+    },
+  } as unknown as DataTransfer;
+}
+
 describe('filesFromClipboard', () => {
   it('берёт файлы из списка буфера', () => {
     const shot = fileOf('снимок.png', 'image/png');
-    const data = { files: [shot], items: [] } as unknown as DataTransfer;
-    expect(filesFromClipboard(data)).toEqual([shot]);
+    expect(filesFromClipboard(clipboard({ files: [shot] }))).toEqual([shot]);
   });
 
   it('берёт снимок из items, если список files пуст', () => {
     const shot = fileOf('image.png', 'image/png');
-    const data = {
-      files: [],
-      items: [
-        { kind: 'string', type: 'text/plain', getAsFile: () => null },
-        { kind: 'file', type: 'image/png', getAsFile: () => shot },
-      ],
-    } as unknown as DataTransfer;
-    expect(filesFromClipboard(data)).toEqual([shot]);
+    expect(filesFromClipboard(clipboard({ files: [shot], itemsOnly: true }))).toEqual([shot]);
   });
 
   it('обычный текст без файлов не даёт вложений', () => {
-    const data = {
-      files: [],
-      items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }],
-    } as unknown as DataTransfer;
-    expect(filesFromClipboard(data)).toEqual([]);
+    expect(filesFromClipboard(clipboard({ text: 'привет' }))).toEqual([]);
     expect(filesFromClipboard(null)).toEqual([]);
+  });
+});
+
+describe('filesToAttachFromClipboard', () => {
+  it('снимок без текста становится вложением', () => {
+    const shot = fileOf('image.png', 'image/png');
+    expect(filesToAttachFromClipboard(clipboard({ files: [shot] }))).toEqual([shot]);
+  });
+
+  it('текст Word с картинкой выделения остаётся текстом', () => {
+    const bitmap = fileOf('image.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(
+        clipboard({
+          files: [bitmap],
+          text: 'Добрый день',
+          html: '<p>Добрый день</p>',
+          rtf: '{\\rtf1 Добрый день}',
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('скопированный с диска файл остаётся вложением даже с путём в тексте', () => {
+    const doc = fileOf('ваучер.pdf', 'application/pdf');
+    expect(
+      filesToAttachFromClipboard(clipboard({ files: [doc], text: 'C:\\Docs\\ваучер.pdf' })),
+    ).toEqual([doc]);
+  });
+
+  it('картинка со страницы со ссылкой остаётся вложением', () => {
+    const shot = fileOf('image.png', 'image/png');
+    expect(
+      filesToAttachFromClipboard(
+        clipboard({
+          files: [shot],
+          text: 'https://example.com/photo.png',
+          html: '<img src="https://example.com/photo.png">',
+        }),
+      ),
+    ).toEqual([shot]);
   });
 });

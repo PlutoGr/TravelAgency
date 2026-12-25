@@ -2291,7 +2291,7 @@ function dragFiles(target: Element, type: 'dragEnter' | 'drop', files: File[]) {
 
 function pasteClipboard(
   target: Element,
-  payload: { files?: File[]; text?: string; itemsOnly?: boolean },
+  payload: { files?: File[]; text?: string; html?: string; rtf?: string; itemsOnly?: boolean },
 ) {
   const files = payload.files ?? [];
   const items = [
@@ -2311,8 +2311,15 @@ function pasteClipboard(
       types: [
         ...(files.length > 0 ? ['Files'] : []),
         ...(payload.text ? ['text/plain'] : []),
+        ...(payload.html ? ['text/html'] : []),
+        ...(payload.rtf ? ['text/rtf'] : []),
       ],
-      getData: (type: string) => (type === 'text/plain' || type === 'text' ? (payload.text ?? '') : ''),
+      getData: (type: string) => {
+        if (type === 'text/plain' || type === 'text') return payload.text ?? '';
+        if (type === 'text/html') return payload.html ?? '';
+        if (type === 'text/rtf') return payload.rtf ?? '';
+        return '';
+      },
     },
   });
 }
@@ -4633,6 +4640,24 @@ describe('файлы в переписке', () => {
     fireEvent.change(field, { target: { value: 'просто текст' } });
 
     expect(screen.getByLabelText('Сообщение')).toHaveValue('просто текст');
+    expect(screen.queryByLabelText('Выбранные файлы')).not.toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+  });
+
+  it('вставка текста из Word с картинкой выделения не добавляет файл', async () => {
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    expect(
+      pasteClipboard(field, {
+        files: [fileOf('image.png', 12, 'image/png')],
+        text: 'Добрый день',
+        html: '<p>Добрый день</p>',
+        rtf: '{\\rtf1 Добрый день}',
+      }),
+    ).toBe(true);
+    fireEvent.change(field, { target: { value: 'Добрый день' } });
+
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('Добрый день');
     expect(screen.queryByLabelText('Выбранные файлы')).not.toBeInTheDocument();
     expect(uploadChatAttachment).not.toHaveBeenCalled();
   });
