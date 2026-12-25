@@ -81,38 +81,6 @@ function orientationFromExif(app1: Uint8Array): number | null {
   return null;
 }
 
-/** Размер кадра JPEG из SOF. Пусто, если маркера нет. */
-export function readJpegSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-  let offset = 2;
-  while (offset + 4 <= bytes.length) {
-    if (bytes[offset] !== 0xff) break;
-    const marker = bytes[offset + 1] ?? 0;
-    if (marker === 0xda || marker === 0xd9) break;
-    const size = ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
-    if (size < 2 || offset + 2 + size > bytes.length) break;
-    if (marker >= 0xc0 && marker <= 0xc3 && size >= 7) {
-      const height = ((bytes[offset + 5] ?? 0) << 8) | (bytes[offset + 6] ?? 0);
-      const width = ((bytes[offset + 7] ?? 0) << 8) | (bytes[offset + 8] ?? 0);
-      if (width > 0 && height > 0) return { width, height };
-    }
-    offset += 2 + size;
-  }
-  return null;
-}
-
-/** Браузер уже применил EXIF: стороны совпали с повёрнутым кадром, а не с SOF. */
-export function browserAlreadyOriented(
-  decodedWidth: number,
-  decodedHeight: number,
-  stored: { width: number; height: number } | null,
-  orientation: number,
-): boolean {
-  if (!stored || orientation < 5 || orientation > 8) return false;
-  if (stored.width === stored.height) return false;
-  return decodedWidth === stored.height && decodedHeight === stored.width;
-}
-
 /** Рисует кадр на холст уже с учётом ориентации EXIF. Размер холста — ориентированный. */
 export function drawOrientedImage(
   ctx: CanvasRenderingContext2D,
@@ -241,43 +209,34 @@ function orientedBitmap(
 
 async function decodeOriented(file: File, bytes: Uint8Array): Promise<OrientedBitmap> {
   const orientation = readJpegOrientation(bytes);
-  const stored = readJpegSize(bytes);
 
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
       return orientedBitmap(bitmap, bitmap.width, bitmap.height, 1, () => bitmap.close());
     } catch {
-      // Дальше сырой кадр или Image.
+      // Дальше сырой кадр.
     }
     try {
-      const bitmap = await createImageBitmap(file);
-      const already = browserAlreadyOriented(bitmap.width, bitmap.height, stored, orientation);
-      const swap = !already && orientation >= 5 && orientation <= 8;
+      // none даёт пиксели без EXIF: поворот делается один раз при отрисовке.
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'none' });
+      const swap = orientation >= 5 && orientation <= 8;
       return orientedBitmap(
         bitmap,
         swap ? bitmap.height : bitmap.width,
         swap ? bitmap.width : bitmap.height,
-        already ? 1 : orientation,
+        orientation,
         () => bitmap.close(),
       );
     } catch {
-      // Дальше Image.
+      // Дальше Image: браузер уже отдаёт кадр с учётом EXIF.
     }
   }
 
   const url = URL.createObjectURL(file);
   try {
     const image = await loadImage(url);
-    const already = browserAlreadyOriented(image.naturalWidth, image.naturalHeight, stored, orientation);
-    const swap = !already && orientation >= 5 && orientation <= 8;
-    return orientedBitmap(
-      image,
-      swap ? image.naturalHeight : image.naturalWidth,
-      swap ? image.naturalWidth : image.naturalHeight,
-      already ? 1 : orientation,
-      () => undefined,
-    );
+    return orientedBitmap(image, image.naturalWidth, image.naturalHeight, 1, () => undefined);
   } finally {
     URL.revokeObjectURL(url);
   }
