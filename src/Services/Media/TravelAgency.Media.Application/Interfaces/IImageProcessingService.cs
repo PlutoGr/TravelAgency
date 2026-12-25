@@ -11,6 +11,14 @@ public interface IImageProcessingService
     Task<ImageDimensions> GetDimensionsAsync(Stream source, CancellationToken ct = default);
 
     /// <summary>
+    /// Размеры после EXIF Orientation. Холст больше <paramref name="maxCanvasPixels"/> не декодируется.
+    /// </summary>
+    Task<ImageDimensions> GetOrientedDimensionsAsync(
+        Stream source,
+        long maxCanvasPixels,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Scales the image so its width is at most <paramref name="maxWidth"/>.
     /// Never enlarges. Aspect ratio is kept.
     /// </summary>

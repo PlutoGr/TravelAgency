@@ -63,6 +63,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             .Returns(new ImageDimensions(1920, 1080));
 
         ImageProcessingService
+            .GetOrientedDimensionsAsync(Arg.Any<Stream>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new ImageDimensions(1920, 1080));
+
+        ImageProcessingService
             .ResizeWithinAsync(Arg.Any<Stream>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => new ResizedImage(
                 new MemoryStream("resized"u8.ToArray()),

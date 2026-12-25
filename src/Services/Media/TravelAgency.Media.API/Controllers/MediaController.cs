@@ -96,13 +96,13 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Preview(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Preview(Guid id, [FromQuery] string? size, CancellationToken ct)
     {
         var roles = string.IsNullOrEmpty(currentUser.Role)
             ? Array.Empty<string>()
             : new[] { currentUser.Role };
 
-        var result = await mediator.Send(new GetChatAttachmentPreviewQuery(id, currentUser.UserId, roles), ct);
+        var result = await mediator.Send(new GetChatAttachmentPreviewQuery(id, currentUser.UserId, roles, size), ct);
         Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
         Response.Headers[HeaderNames.ContentSecurityPolicy] = "sandbox";
         Response.Headers.CacheControl = MediaCacheControl.PrivateNoStore;

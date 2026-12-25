@@ -154,9 +154,7 @@ public sealed class MediaFileRepository : IMediaFileRepository
     public async Task<bool> TryMarkScanCleanAsync(
         MediaFile file,
         string storageKey,
-        string? previewKey,
-        int previewWidth,
-        int previewHeight,
+        IReadOnlyList<(string Key, int Width, int Height, string SizeCode)>? previews,
         CancellationToken ct = default)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -181,8 +179,11 @@ public sealed class MediaFileRepository : IMediaFileRepository
         }
 
         await _db.Entry(file).ReloadAsync(ct);
-        if (previewKey is not null)
-            file.AddThumbnail(previewKey, previewWidth, previewHeight, MediaPurposes.ChatPreviewSize);
+        if (previews is not null)
+        {
+            foreach (var preview in previews)
+                file.AddThumbnail(preview.Key, preview.Width, preview.Height, preview.SizeCode);
+        }
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

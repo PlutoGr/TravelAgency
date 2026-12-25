@@ -138,7 +138,7 @@ public sealed class QuarantineScanner(
         local.Position = 0;
         await storage.UploadAsync(local, cleanKey, file.ContentType, ct);
 
-        (string Key, int Width, int Height)? preview = null;
+        List<(string Key, int Width, int Height, string SizeCode)>? previews = null;
         var decoded = false;
         if (MediaReadPolicy.IsSafeImage(file.ContentType)
             && !MediaReadPolicy.HasDangerousExtension(file.OriginalFileName))
@@ -149,11 +149,30 @@ public sealed class QuarantineScanner(
                 var width = settings.PreviewWidth > 0 ? settings.PreviewWidth : 200;
                 var resized = await images.ResizeWithinAsync(local, width, settings.MaxCanvasPixels, ct);
                 decoded = true;
+                previews = [];
                 await using (resized.Content)
                 {
                     var previewKey = $"{cleanKey}-preview-{MediaPurposes.ChatPreviewSize}";
                     await storage.UploadAsync(resized.Content, previewKey, resized.ContentType, ct);
-                    preview = (previewKey, resized.Width, resized.Height);
+                    previews.Add((previewKey, resized.Width, resized.Height, MediaPurposes.ChatPreviewSize));
+                }
+
+                var largeWidth = settings.PreviewLargeWidth > 0 ? settings.PreviewLargeWidth : 800;
+                if (largeWidth > width)
+                {
+                    local.Position = 0;
+                    var oriented = await images.GetOrientedDimensionsAsync(local, settings.MaxCanvasPixels, ct);
+                    if (oriented.Width > largeWidth)
+                    {
+                        local.Position = 0;
+                        var large = await images.ResizeWithinAsync(local, largeWidth, settings.MaxCanvasPixels, ct);
+                        await using (large.Content)
+                        {
+                            var largeKey = $"{cleanKey}-preview-{MediaPurposes.ChatPreviewLargeSize}";
+                            await storage.UploadAsync(large.Content, largeKey, large.ContentType, ct);
+                            previews.Add((largeKey, large.Width, large.Height, MediaPurposes.ChatPreviewLargeSize));
+                        }
+                    }
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -166,18 +185,16 @@ public sealed class QuarantineScanner(
             }
         }
 
-        if (preview is null)
+        if (previews is null || previews.Count == 0)
             file.NoteNotAnImage();
 
         if (!await repository.TryMarkScanCleanAsync(
                 file,
                 cleanKey,
-                preview?.Key,
-                preview?.Width ?? 0,
-                preview?.Height ?? 0,
+                previews,
                 ct))
         {
-            await DeleteLostCleanCopyAsync(file.Id, cleanKey, preview, ct);
+            await DeleteLostCleanCopyAsync(file.Id, cleanKey, previews, ct);
             return;
         }
 
@@ -198,7 +215,7 @@ public sealed class QuarantineScanner(
     private async Task DeleteLostCleanCopyAsync(
         Guid id,
         string cleanKey,
-        (string Key, int Width, int Height)? preview,
+        IReadOnlyList<(string Key, int Width, int Height, string SizeCode)>? previews,
         CancellationToken ct)
     {
         var current = await repository.GetByIdAsync(id, ct);
@@ -209,8 +226,11 @@ public sealed class QuarantineScanner(
             return;
 
         await storage.DeleteAsync(cleanKey, ct);
-        if (preview is not null)
-            await storage.DeleteAsync(preview.Value.Key, ct);
+        if (previews is null)
+            return;
+
+        foreach (var preview in previews)
+            await storage.DeleteAsync(preview.Key, ct);
     }
 
     private async Task PurgeBlockedAsync(int limit, CancellationToken ct)

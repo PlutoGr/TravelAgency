@@ -1,6 +1,7 @@
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.Processing;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Interfaces;
@@ -48,6 +49,42 @@ public sealed class ImageProcessingService : IImageProcessingService
             throw new InvalidOperationException("Image format is not recognized.");
 
         return new ImageDimensions(info.Width, info.Height);
+    }
+
+    public async Task<ImageDimensions> GetOrientedDimensionsAsync(
+        Stream source,
+        long maxCanvasPixels,
+        CancellationToken ct = default)
+    {
+        if (source.CanSeek)
+            source.Position = 0;
+
+        var info = await Image.IdentifyAsync(source, ct)
+            ?? throw new InvalidOperationException("Image format is not recognized.");
+        if (info.Width <= 0 || info.Height <= 0)
+            throw new InvalidOperationException("Image dimensions are empty.");
+
+        var pixels = (long)info.Width * info.Height;
+        var limit = maxCanvasPixels > 0
+            ? maxCanvasPixels
+            : QuarantineScanSettings.DefaultMaxCanvasPixels;
+        if (pixels > limit)
+            throw new CanvasTooLargeException(pixels, limit);
+
+        if (source.CanSeek)
+            source.Position = 0;
+
+        var width = info.Width;
+        var height = info.Height;
+        ushort orientation = 1;
+        if (info.Metadata.ExifProfile is not null
+            && info.Metadata.ExifProfile.TryGetValue(ExifTag.Orientation, out var orientationValue)
+            && orientationValue.Value is ushort tagged)
+            orientation = tagged;
+        if (orientation is 5 or 6 or 7 or 8)
+            (width, height) = (height, width);
+
+        return new ImageDimensions(width, height);
     }
 
     public async Task<ResizedImage> ResizeWithinAsync(Stream source, int maxWidth, CancellationToken ct = default)

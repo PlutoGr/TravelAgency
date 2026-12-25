@@ -143,6 +143,28 @@ public class ImageProcessingServiceTests
     }
 
     [Fact]
+    public async Task GetOrientedDimensionsAsync_SwapsSides_WhenExifRotates()
+    {
+        await using var source = await CreateJpegWithOrientationAsync(200, 100, ExifOrientationMode.RightTop);
+
+        var dimensions = await _service.GetOrientedDimensionsAsync(source, maxCanvasPixels: 40_000_000);
+
+        dimensions.Width.Should().Be(100);
+        dimensions.Height.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task GetOrientedDimensionsAsync_KeepsSides_WithoutRotation()
+    {
+        await using var source = await CreateJpegWithOrientationAsync(900, 100, ExifOrientationMode.TopLeft);
+
+        var dimensions = await _service.GetOrientedDimensionsAsync(source, maxCanvasPixels: 40_000_000);
+
+        dimensions.Width.Should().Be(900);
+        dimensions.Height.Should().Be(100);
+    }
+
+    [Fact]
     public async Task ResizeWithinAsync_WithCanvasLimit_AppliesExifOrientation()
     {
         await using var source = await CreateJpegWithOrientationAsync(200, 100, ExifOrientationMode.RightTop);

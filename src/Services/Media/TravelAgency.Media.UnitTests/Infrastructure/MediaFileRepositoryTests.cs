@@ -59,7 +59,10 @@ public class MediaFileRepositoryTests
 
         var repository = new MediaFileRepository(db);
         var attemptedAt = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        (await repository.TryMarkScanCleanAsync(deleted, "clean/deleted", "preview", 10, 10)).Should().BeFalse();
+        (await repository.TryMarkScanCleanAsync(
+            deleted,
+            "clean/deleted",
+            [("preview", 10, 10, MediaPurposes.ChatPreviewSize)])).Should().BeFalse();
         (await repository.TryMarkScanBlockedAsync(deleted.Id)).Should().BeFalse();
         await repository.DeferScanAsync(deleted.Id, attemptedAt);
 
@@ -87,14 +90,21 @@ public class MediaFileRepositoryTests
         await db.SaveChangesAsync();
 
         var repository = new MediaFileRepository(db);
-        var marked = await repository.TryMarkScanCleanAsync(file, "files/clean", "files/clean-preview-feed", 20, 10);
+        var marked = await repository.TryMarkScanCleanAsync(
+            file,
+            "files/clean",
+            [
+                ("files/clean-preview-feed", 20, 10, MediaPurposes.ChatPreviewSize),
+                ("files/clean-preview-feed-lg", 80, 40, MediaPurposes.ChatPreviewLargeSize)
+            ]);
 
         marked.Should().BeTrue();
         await using var verify = new MediaDbContext(options);
         var row = await verify.MediaFiles.Include(item => item.Thumbnails).SingleAsync();
         row.ScanStatus.Should().Be(ScanStatuses.Clean);
         row.StorageKey.Should().Be("files/clean");
-        row.Thumbnails.Should().ContainSingle(thumb => thumb.StorageKey == "files/clean-preview-feed");
+        row.Thumbnails.Should().Contain(thumb => thumb.StorageKey == "files/clean-preview-feed");
+        row.Thumbnails.Should().Contain(thumb => thumb.StorageKey == "files/clean-preview-feed-lg");
     }
 
     private static MediaFile PendingChatFile() =>

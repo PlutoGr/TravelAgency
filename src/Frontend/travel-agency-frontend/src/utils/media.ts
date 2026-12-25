@@ -41,6 +41,16 @@ export function mediaFeedPreviewUrl(mediaId: string): string {
   return `/api/v1/media/${mediaId}/preview`;
 }
 
+/** Миниатюра около 800 px. У старых картинок сервер отдаёт миниатюру 200 px. */
+export function mediaFeedPreviewLargeUrl(mediaId: string): string {
+  return `/api/v1/media/${mediaId}/preview?size=feed-lg`;
+}
+
+/** Набор миниатюр ленты: браузер выбирает по размеру показа и плотности экрана. */
+export function mediaFeedPreviewSrcSet(mediaId: string): string {
+  return `${mediaFeedPreviewUrl(mediaId)} 200w, ${mediaFeedPreviewLargeUrl(mediaId)} 800w`;
+}
+
 /** 25 МиБ включительно — предел вложения чата. */
 export const CHAT_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
 
