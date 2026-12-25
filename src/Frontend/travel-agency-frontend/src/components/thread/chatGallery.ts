@@ -2,18 +2,24 @@ import { showsRasterPreview } from '@/utils/media';
 import type { ThreadFileView } from './MessageAttachments';
 
 export type ChatGalleryImage = {
+  key: string;
   id: string;
   name: string;
   sizeBytes: number;
 };
 
 type GalleryMessage = {
+  id: string;
   files?: ThreadFileView[];
 };
 
 function displayName(file: ThreadFileView): string {
   const name = file.name.trim();
   return name || 'Изображение';
+}
+
+export function galleryImageKey(messageId: string, fileId: string, fileIndex: number): string {
+  return `${messageId}:${fileId}:${fileIndex}`;
 }
 
 /** Картинка, которую можно открыть в галерее: проверенный растр с живой миниатюрой. */
@@ -28,14 +34,15 @@ export function collectChatGalleryImages(
 ): ChatGalleryImage[] {
   const images: ChatGalleryImage[] = [];
   for (const message of messages) {
-    for (const file of message.files ?? []) {
-      if (!isGalleryImage(file, failed)) continue;
+    (message.files ?? []).forEach((file, fileIndex) => {
+      if (!isGalleryImage(file, failed)) return;
       images.push({
+        key: galleryImageKey(message.id, file.id, fileIndex),
         id: file.id,
         name: displayName(file),
         sizeBytes: file.sizeBytes,
       });
-    }
+    });
   }
   return images;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
-import { collectChatGalleryImages } from './chatGallery';
+import { collectChatGalleryImages, galleryImageKey } from './chatGallery';
 import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
@@ -120,10 +120,13 @@ export default function MessageFeed({
   const savedScroll = useRef<number | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const [failed, setFailed] = useState<Record<string, true>>({});
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const gallery = useMemo(() => collectChatGalleryImages(messages, failed), [failed, messages]);
-  const openIndex = openId ? gallery.findIndex((image) => image.id === openId) : -1;
+  const openIndex = openKey ? gallery.findIndex((image) => image.key === openKey) : -1;
   const viewing = openIndex >= 0;
+  if (openKey && openIndex < 0) {
+    setOpenKey(null);
+  }
   let lastDay = '';
 
   useLayoutEffect(() => {
@@ -192,6 +195,7 @@ export default function MessageFeed({
       pinned.current = nearBottom(element);
       seenIds.current = nextIds;
       reveal();
+      if (savedScroll.current != null) savedScroll.current = element.scrollTop;
       return;
     }
     const confirmed = dropped.filter((id) => id.startsWith('local:')).length;
@@ -212,6 +216,7 @@ export default function MessageFeed({
     }
     seenIds.current = nextIds;
     reveal();
+    if (savedScroll.current != null) savedScroll.current = element.scrollTop;
   }, [highlight, loadingOlder, messages, searchCurrentId]);
 
   useEffect(() => {
@@ -224,6 +229,7 @@ export default function MessageFeed({
       if (gap <= 1) return;
       element.scrollTop = element.scrollHeight;
       pinned.current = nearBottom(element);
+      if (savedScroll.current != null) savedScroll.current = element.scrollTop;
     };
     stick();
     const frame = window.requestAnimationFrame(stick);
@@ -245,15 +251,15 @@ export default function MessageFeed({
     openerRef.current = null;
   }, [viewing]);
 
-  function openImage(file: ThreadFileView) {
+  function openImage(messageId: string, file: ThreadFileView, opener: HTMLElement, fileIndex: number) {
     const element = scrollerRef.current;
     savedScroll.current = element ? element.scrollTop : 0;
-    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setOpenId(file.id);
+    openerRef.current = opener;
+    setOpenKey(galleryImageKey(messageId, file.id, fileIndex));
   }
 
   function closeImage() {
-    setOpenId(null);
+    setOpenKey(null);
   }
 
   return (
@@ -367,7 +373,7 @@ export default function MessageFeed({
                       own={message.own}
                       failed={failed}
                       onFail={(id) => setFailed((prev) => ({ ...prev, [id]: true }))}
-                      onOpen={openImage}
+                      onOpen={(file, opener, fileIndex) => openImage(message.id, file, opener, fileIndex)}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
                       caption={
@@ -382,7 +388,10 @@ export default function MessageFeed({
                       }
                       onLayout={() => {
                         const element = scrollerRef.current;
-                        if (element && pinned.current) element.scrollTop = element.scrollHeight;
+                        if (element && pinned.current) {
+                          element.scrollTop = element.scrollHeight;
+                          if (savedScroll.current != null) savedScroll.current = element.scrollTop;
+                        }
                       }}
                     />
                   ) : (
@@ -446,7 +455,7 @@ export default function MessageFeed({
           index={openIndex}
           onIndexChange={(next) => {
             const image = gallery[next];
-            if (image) setOpenId(image.id);
+            if (image) setOpenKey(image.key);
           }}
           onClose={closeImage}
         />

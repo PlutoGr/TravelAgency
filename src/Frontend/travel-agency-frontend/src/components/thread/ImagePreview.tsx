@@ -47,10 +47,12 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     originX: number;
     originY: number;
   } | null>(null);
+  const pointers = useRef(new Set<number>());
+  const multiTouch = useRef(false);
 
-  const [viewId, setViewId] = useState(current?.id ?? '');
-  if (current && viewId !== current.id) {
-    setViewId(current.id);
+  const [viewKey, setViewKey] = useState(current?.key ?? '');
+  if (current && viewKey !== current.key) {
+    setViewKey(current.key);
     setFailed(false);
     setScale(MIN_SCALE);
     setOffset({ x: 0, y: 0 });
@@ -71,25 +73,31 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     (close ?? root).focus();
   }, []);
 
+  const keepDialogFocus = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const root = dialogRef.current;
+      if (!root) return;
+      const active = document.activeElement;
+      const lost =
+        !active ||
+        active === document.body ||
+        !root.contains(active) ||
+        (active instanceof HTMLButtonElement && active.disabled);
+      if (lost) root.focus();
+    });
+  }, []);
+
   const goTo = useCallback(
     (next: number) => {
       if (next < 0 || next >= images.length || next === index) return;
       onIndexChange(next);
+      keepDialogFocus();
     },
-    [images.length, index, onIndexChange],
+    [images.length, index, keepDialogFocus, onIndexChange],
   );
 
   const goPrev = useCallback(() => goTo(index - 1), [goTo, index]);
   const goNext = useCallback(() => goTo(index + 1), [goTo, index]);
-
-  const keepDialogFocus = useCallback(() => {
-    window.requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (active instanceof HTMLButtonElement && active.disabled) {
-        dialogRef.current?.focus();
-      }
-    });
-  }, []);
 
   const zoomBy = useCallback((delta: number) => {
     setScale((value) => {
@@ -114,6 +122,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
         onClose();
         return;
       }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         goPrev();
@@ -167,8 +176,10 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     const stage = stageRef.current;
     if (!stage) return;
     const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
-      zoomBy(event.deltaY < 0 ? SCALE_STEP : -SCALE_STEP);
+      const step = Math.abs(event.deltaY) >= 40 ? SCALE_STEP : 0.15;
+      zoomBy(event.deltaY < 0 ? step : -step);
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -182,14 +193,42 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
   const canPrev = index > 0;
   const canNext = index < images.length - 1;
 
-  function onDoubleClick() {
+  function onDoubleClick(event: { target: EventTarget | null }) {
+    if ((event.target as HTMLElement | null)?.closest('button')) return;
     if (zoomed) zoomTo(MIN_SCALE);
     else zoomTo(2);
+  }
+
+  function clampOffset(nextX: number, nextY: number): { x: number; y: number } {
+    const stage = stageRef.current;
+    const image = stage?.querySelector('img');
+    if (!stage || !image) return { x: nextX, y: nextY };
+    const maxX = Math.max(0, (image.clientWidth * scale - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (image.clientHeight * scale - stage.clientHeight) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, nextX)),
+      y: Math.min(maxY, Math.max(-maxY, nextY)),
+    };
+  }
+
+  function releasePointer(target: HTMLDivElement, pointerId: number) {
+    try {
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+    } catch {
+      /* Захват указателя мог не установиться. */
+    }
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as HTMLElement).closest('button')) return;
+    pointers.current.add(event.pointerId);
+    if (pointers.current.size > 1) {
+      multiTouch.current = true;
+      drag.current = null;
+      return;
+    }
+    multiTouch.current = false;
     drag.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -206,35 +245,42 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const state = drag.current;
-    if (!state || state.pointerId !== event.pointerId) return;
+    if (!state || state.pointerId !== event.pointerId || multiTouch.current) return;
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
     if (zoomed) {
-      setOffset({ x: state.originX + dx, y: state.originY + dy });
+      setOffset(clampOffset(state.originX + dx, state.originY + dy));
     }
   }
 
   function finishSwipe(dx: number, dy: number) {
-    if (zoomed) return;
+    if (zoomed || multiTouch.current) return;
     if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(dy)) return;
     if (dx < 0) goNext();
     else goPrev();
   }
 
-  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+  function endPointer(event: ReactPointerEvent<HTMLDivElement>, navigate: boolean) {
+    pointers.current.delete(event.pointerId);
     const state = drag.current;
-    if (!state || state.pointerId !== event.pointerId) return;
+    releasePointer(event.currentTarget, event.pointerId);
+    if (!state || state.pointerId !== event.pointerId) {
+      if (pointers.current.size === 0) multiTouch.current = false;
+      return;
+    }
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
     drag.current = null;
-    try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      /* Захват указателя мог не установиться. */
-    }
-    finishSwipe(dx, dy);
+    if (navigate) finishSwipe(dx, dy);
+    if (pointers.current.size === 0) multiTouch.current = false;
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    endPointer(event, true);
+  }
+
+  function onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    endPointer(event, false);
   }
 
   return createPortal(
@@ -268,7 +314,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={onPointerCancel}
         >
           {failed ? (
             <p className="px-4 py-8 text-center text-sm text-dark/70">Не удалось показать изображение.</p>

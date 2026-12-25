@@ -432,6 +432,104 @@ describe('лента сообщений', () => {
     expect(list.scrollTop).toBe(36);
   });
 
+  it('не листает галерею по отменённому жесту и не увеличивает фото двойным кликом по стрелке', () => {
+    installScroll();
+    const photo = (id: string, name: string): ThreadFileView => ({
+      id,
+      name,
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    });
+    render(
+      feed([
+        { ...message('первое'), text: '', files: [photo('a', 'Первое.jpg')] },
+        { ...message('второе'), text: '', files: [photo('b', 'Второе.jpg')] },
+        { ...message('третье'), text: '', files: [photo('c', 'Третье.jpg')] },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Первое.jpg' }));
+    const stage = screen.getByTestId('chat-image-stage');
+    fireEvent.pointerDown(stage, { clientX: 180, clientY: 40, pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerCancel(stage, { clientX: 40, clientY: 44, pointerId: 1, pointerType: 'touch' });
+    expect(screen.getByText('1 из 3')).toBeInTheDocument();
+
+    const next = screen.getByRole('button', { name: 'Следующее фото' });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    fireEvent.doubleClick(next);
+    expect(screen.getByText('3 из 3')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1');
+  });
+
+  it('открывает повтор файла в том сообщении, где нажали, и не открывает галерею снова после пропажи картинки', () => {
+    installScroll();
+    const photo = (scanStatus: ThreadFileView['scanStatus'] = 'clean'): ThreadFileView => ({
+      id: 'same',
+      name: 'Повтор.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus,
+    });
+    const view = render(
+      feed([
+        { ...message('первое'), text: '', files: [photo()] },
+        { ...message('второе'), text: '', files: [photo()] },
+      ]),
+    );
+    const buttons = screen.getAllByRole('button', { name: 'Открыть фото Повтор.jpg' });
+    fireEvent.click(buttons[1]);
+    expect(screen.getByText('2 из 2')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    fireEvent.click(buttons[0]);
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    view.rerender(
+      feed([
+        { ...message('первое'), text: '', files: [photo('pending')] },
+        { ...message('второе'), text: '', files: [photo()] },
+      ]),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+    view.rerender(
+      feed([
+        { ...message('первое'), text: '', files: [photo()] },
+        { ...message('второе'), text: '', files: [photo()] },
+      ]),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+  });
+
+  it('не перехватывает масштаб браузера и горизонтальную прокрутку колесом', () => {
+    installScroll();
+    render(
+      feed([
+        {
+          ...message('одно'),
+          text: '',
+          files: [
+            {
+              id: 'pic',
+              name: 'Отель.jpg',
+              sizeBytes: 2048,
+              contentType: 'image/jpeg',
+              kind: 'image',
+              scanStatus: 'clean',
+            },
+          ],
+        },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
+    const stage = screen.getByTestId('chat-image-stage');
+    fireEvent.keyDown(document, { key: '+', ctrlKey: true });
+    expect(stage).toHaveAttribute('data-scale', '1');
+    fireEvent.wheel(stage, { deltaX: 80, deltaY: 0 });
+    expect(stage).toHaveAttribute('data-scale', '1');
+  });
+
   it('сообщает только видимые проверяемые вложения', () => {
     installScroll();
     const captureRef = { current: null as MessageFeedHandle | null };

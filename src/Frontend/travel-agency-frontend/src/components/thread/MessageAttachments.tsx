@@ -28,7 +28,7 @@ type MessageAttachmentsProps = {
   own: boolean;
   failed: Record<string, true>;
   onFail: (id: string) => void;
-  onOpen: (file: ThreadFileView) => void;
+  onOpen: (file: ThreadFileView, opener: HTMLElement, fileIndex: number) => void;
   onLayout?: () => void;
   query?: string;
   current?: boolean;
@@ -127,7 +127,7 @@ export default function MessageAttachments({
               own={own}
               className={albumTileClass(album.length, index)}
               square={!(album.length === 3 && index === 0)}
-              onOpen={() => onOpen(file)}
+              onOpen={(opener) => onOpen(file, opener, files.indexOf(file))}
               onLayout={onLayout}
               onFail={() => onFail(file.id)}
             />
@@ -149,7 +149,7 @@ export default function MessageAttachments({
                     own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
                   )}
                   aria-label={`Открыть фото ${name}`}
-                  onClick={() => onOpen(file)}
+                  onClick={(event) => onOpen(file, event.currentTarget, files.indexOf(file))}
                 >
                   <img
                     src={mediaFeedPreviewUrl(file.id)}
@@ -194,7 +194,7 @@ function AlbumTile({
   own: boolean;
   className: string;
   square: boolean;
-  onOpen: () => void;
+  onOpen: (opener: HTMLElement) => void;
   onLayout?: () => void;
   onFail: () => void;
 }) {
@@ -239,7 +239,7 @@ function AlbumTile({
         own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
       )}
       aria-label={`Открыть фото ${name}`}
-      onClick={onOpen}
+      onClick={(event) => onOpen(event.currentTarget)}
     >
       <img
         src={mediaFeedPreviewUrl(file.id)}
