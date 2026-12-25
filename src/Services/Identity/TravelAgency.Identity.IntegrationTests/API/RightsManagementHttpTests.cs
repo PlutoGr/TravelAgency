@@ -340,6 +340,41 @@ public class RightsManagementHttpTests : IClassFixture<CustomWebApplicationFacto
     }
 
     [Fact]
+    public async Task SeniorWithoutStaffRight_CannotLearnHiddenUsersThroughRoleOrBlock()
+    {
+        var senior = await SeedManagerAsync("senior-idor@example.com", ManagerRights.SeniorManager);
+        var client = await SeedAsync("client-idor@example.com", UserRole.Client);
+
+        var sameRole = await SendAsync(
+            HttpMethod.Put,
+            $"/identity/admin/users/{client.Id}/role",
+            senior,
+            new { role = "Client" });
+        sameRole.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var block = await SendAsync(
+            HttpMethod.Post,
+            $"/identity/admin/users/{client.Id}/block",
+            senior,
+            new { reason = "проверка" });
+        block.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task PutRights_CreatesMissingRow_AndStoresCodes()
+    {
+        var admin = await SeedAsync("admin-missing-row@example.com", UserRole.Admin);
+        var manager = await SeedAsync("manager-missing-row@example.com", UserRole.Manager);
+
+        var saved = await PutRightsAsync(admin, manager.Id, [ManagerRights.TakeQueue]);
+        saved.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        (await CodesAsync(db, manager.Id)).Should().Equal(ManagerRights.TakeQueue);
+    }
+
+    [Fact]
     public async Task PutRights_WithoutToken_Returns401_OrdinaryManager_Returns403()
     {
         var ordinary = await SeedManagerAsync("ordinary-auth@example.com", [ManagerRights.TakeQueue]);

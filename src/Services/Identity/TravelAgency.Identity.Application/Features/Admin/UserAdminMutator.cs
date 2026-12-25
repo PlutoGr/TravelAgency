@@ -81,14 +81,14 @@ public sealed class UserAdminMutator(
     private async Task<MutationOutcome> ChangeRoleCore(Guid targetId, UserRole newRole, CancellationToken cancellationToken)
     {
         var target = await RequireTargetAsync(targetId, cancellationToken);
+        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
+        EnsureStaffTarget(actor, target, newRole, blocking: false);
+
         if (target.Role == newRole)
             return MutationOutcome.Quiet(await MapAsync(target, cancellationToken), UserAdminText.RoleUnchanged);
 
         if (currentUser.UserId == target.Id && target.Role.IsDowngradeTo(newRole))
             throw new BadRequestException(UserAdminText.SelfDowngrade);
-
-        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
-        EnsureStaffTarget(actor, target, newRole, blocking: false);
 
         if (RemovesActiveAdmin(target, newRole, blocking: false)
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)

@@ -30,8 +30,14 @@ public sealed class ManagerRightsStore(IdentityDbContext dbContext) : IManagerRi
             item => ManagerRights.Normalize(item.ReadCodes()));
     }
 
-    public Task<ManagerRightsGrant?> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        dbContext.ManagerRights.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+    public async Task<ManagerRightsGrant?> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var local = dbContext.ManagerRights.Local.FirstOrDefault(item => item.UserId == userId);
+        if (local is not null)
+            return local;
+
+        return await dbContext.ManagerRights.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+    }
 
     public void EnsureEmpty(Guid userId)
     {
