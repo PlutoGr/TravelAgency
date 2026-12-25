@@ -74,16 +74,7 @@ public sealed class ImageProcessingService : IImageProcessingService
         if (source.CanSeek)
             source.Position = 0;
 
-        var width = info.Width;
-        var height = info.Height;
-        ushort orientation = 1;
-        if (info.Metadata.ExifProfile is not null
-            && info.Metadata.ExifProfile.TryGetValue(ExifTag.Orientation, out var orientationValue)
-            && orientationValue.Value is ushort tagged)
-            orientation = tagged;
-        if (orientation is 5 or 6 or 7 or 8)
-            (width, height) = (height, width);
-
+        var (width, height) = OrientedSize(info);
         return new ImageDimensions(width, height);
     }
 
@@ -127,9 +118,17 @@ public sealed class ImageProcessingService : IImageProcessingService
         if (source.CanSeek)
             source.Position = 0;
 
-        Size? target = maxWidth > 0 && (info.Width > maxWidth || info.Height > maxWidth)
-            ? new Size(maxWidth, maxWidth)
-            : null;
+        // TargetSize считается по сторонам после EXIF: иначе поворот уменьшает итоговую ширину.
+        var (orientedWidth, _) = OrientedSize(info);
+        Size? target = null;
+        if (maxWidth > 0 && orientedWidth > maxWidth)
+        {
+            var scale = maxWidth / (double)orientedWidth;
+            target = new Size(
+                Math.Max(1, (int)Math.Round(info.Width * scale, MidpointRounding.AwayFromZero)),
+                Math.Max(1, (int)Math.Round(info.Height * scale, MidpointRounding.AwayFromZero)));
+        }
+
         var options = new DecoderOptions
         {
             MaxFrames = 1,
@@ -206,5 +205,20 @@ public sealed class ImageProcessingService : IImageProcessingService
         await image.SaveAsync(ms, format, ct);
         ms.Position = 0;
         return new ResizedImage(ms, width, height, format.DefaultMimeType);
+    }
+
+    private static (int Width, int Height) OrientedSize(ImageInfo info)
+    {
+        var width = info.Width;
+        var height = info.Height;
+        ushort orientation = 1;
+        if (info.Metadata.ExifProfile is not null
+            && info.Metadata.ExifProfile.TryGetValue(ExifTag.Orientation, out var orientationValue)
+            && orientationValue.Value is ushort tagged)
+            orientation = tagged;
+        if (orientation is 5 or 6 or 7 or 8)
+            (width, height) = (height, width);
+
+        return (width, height);
     }
 }

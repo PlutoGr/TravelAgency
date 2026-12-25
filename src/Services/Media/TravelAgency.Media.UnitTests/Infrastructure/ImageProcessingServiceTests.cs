@@ -176,6 +176,17 @@ public class ImageProcessingServiceTests
     }
 
     [Fact]
+    public async Task ResizeWithinAsync_WithCanvasLimit_KeepsTargetWidth_WhenExifRotatesWidePhoto()
+    {
+        await using var source = await CreateJpegWithOrientationAsync(1600, 900, ExifOrientationMode.RightTop);
+
+        var resized = await _service.ResizeWithinAsync(source, 800, maxCanvasPixels: 40_000_000);
+
+        resized.Width.Should().Be(800);
+        resized.Height.Should().Be(1422);
+    }
+
+    [Fact]
     public async Task ResizeWithinAsync_RejectsCanvasAboveTheLimit_BeforeDecode()
     {
         await using var source = await CreatePngAsync(2, 2);
