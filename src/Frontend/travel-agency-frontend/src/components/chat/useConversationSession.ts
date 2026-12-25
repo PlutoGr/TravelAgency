@@ -31,16 +31,19 @@ import {
 } from '@/api/chatModel';
 import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
 import {
+  composerDraftEpoch,
   draftKey,
   enqueueComposerFiles,
   readComposerDraft,
   removeComposerFile,
+  restoreOutgoingAttachments,
   retryComposerFile,
   subscribeComposerDraft,
   takeOutgoing,
   writeComposerText,
   type ComposerFile,
 } from '@/store/composerDraft';
+import { CHAT_ATTACHMENTS_PER_MESSAGE } from '@/utils/media';
 
 const SEND_TIMEOUT_MS = 15_000;
 const TYPING_HIDE_MS = 5_000;
@@ -97,6 +100,7 @@ export function useConversationSession(options: SessionOptions) {
   const [draft, setDraft] = useState(() => readComposerDraft(bucket).text);
   const [files, setFiles] = useState<ComposerFile[]>(() => readComposerDraft(bucket).files);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
   const [reloadToken, setReloadToken] = useState(0);
@@ -124,6 +128,7 @@ export function useConversationSession(options: SessionOptions) {
   const typingTimer = useRef<number | null>(null);
   const lastTyping = useRef(0);
   const joinedId = useRef<string | null>(null);
+  const sendingBatch = useRef(false);
 
   const apply = useCallback((list: ThreadMessage[]) => {
     const { viewerId, viewerIsClient } = optionsRef.current;
@@ -390,7 +395,12 @@ export function useConversationSession(options: SessionOptions) {
     retryComposerFile(draftKey(current.conversationId, current.clientId), fileKey, uploadTarget());
   }, [uploadTarget]);
 
-  const deliver = useCallback(async (clientMessageId: string, text: string, attachments: ThreadAttachment[] = []) => {
+  const deliver = useCallback(async (
+    clientMessageId: string,
+    text: string,
+    attachments: ThreadAttachment[] = [],
+    announceBorn = true,
+  ): Promise<{ ok: boolean; saved?: ThreadMessage }> => {
     const current = optionsRef.current;
     const draftMessage: ThreadMessage = {
       id: `local:${clientMessageId}`,
@@ -441,7 +451,8 @@ export function useConversationSession(options: SessionOptions) {
       } else if (!timedOut) {
         remember(upsertMessage(messagesRef.current, { ...saved, delivery: 'sent' }));
       }
-      if (!current.exists || !current.conversationId) current.onConversationBorn?.(saved);
+      if (announceBorn && (!current.exists || !current.conversationId)) current.onConversationBorn?.(saved);
+      return { ok: true, saved };
     } catch {
       window.clearTimeout(timer);
       const failed = messagesRef.current.map((item) =>
@@ -450,15 +461,53 @@ export function useConversationSession(options: SessionOptions) {
           : item,
       );
       remember(failed);
+      return { ok: false };
     }
   }, [bumpWindow, remember]);
 
   const sendDraft = useCallback(() => {
+    if (sendingBatch.current) return;
     const current = optionsRef.current;
-    const outgoing = takeOutgoing(draftKey(current.conversationId, current.clientId));
+    const key = draftKey(current.conversationId, current.clientId);
+    const outgoing = takeOutgoing(key);
     if (!outgoing) return;
     setFileNotice(null);
-    void deliver(newClientMessageId(), outgoing.text, outgoing.attachments);
+    const chunks: ThreadAttachment[][] = [];
+    for (let offset = 0; offset < outgoing.attachments.length; offset += CHAT_ATTACHMENTS_PER_MESSAGE) {
+      chunks.push(outgoing.attachments.slice(offset, offset + CHAT_ATTACHMENTS_PER_MESSAGE));
+    }
+    if (chunks.length === 0) chunks.push([]);
+    const started = composerDraftEpoch();
+    const bornLater = !current.exists || !current.conversationId;
+    sendingBatch.current = true;
+    setSending(true);
+    void (async () => {
+      let born: ThreadMessage | undefined;
+      let sentAny = false;
+      try {
+        for (let index = 0; index < chunks.length; index += 1) {
+          if (composerDraftEpoch() !== started) return;
+          const text = index === 0 ? outgoing.text : '';
+          const result = await deliver(newClientMessageId(), text, chunks[index] ?? [], false);
+          if (composerDraftEpoch() !== started) return;
+          if (!result.ok) {
+            const leftover = chunks.slice(index + 1).flat();
+            const failedChunk = chunks[index] ?? [];
+            restoreOutgoingAttachments(
+              draftKey(optionsRef.current.conversationId, optionsRef.current.clientId),
+              bornLater && sentAny ? [...failedChunk, ...leftover] : leftover,
+            );
+            break;
+          }
+          sentAny = true;
+          if (bornLater && result.saved && !born) born = result.saved;
+        }
+        if (born && composerDraftEpoch() === started) optionsRef.current.onConversationBorn?.(born);
+      } finally {
+        sendingBatch.current = false;
+        setSending(false);
+      }
+    })();
   }, [deliver]);
 
   const retry = useCallback((id: string) => {
@@ -647,6 +696,7 @@ export function useConversationSession(options: SessionOptions) {
     draft,
     files,
     fileNotice,
+    sending,
     changeDraft,
     addFiles,
     removeFile,

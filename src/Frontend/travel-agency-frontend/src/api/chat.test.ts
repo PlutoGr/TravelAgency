@@ -207,7 +207,7 @@ describe('загрузка вложения чата', () => {
     const postForm = vi.spyOn(apiClient, 'postForm').mockRejectedValueOnce(limit);
     await expect(uploadChatAttachment(new File(['a'], 'a.txt'))).rejects.toMatchObject({
       message: 'Слишком много файлов за час. Попробуйте позже.',
-      retry: false,
+      retry: true,
     });
     expect(postForm).toHaveBeenCalledTimes(1);
 

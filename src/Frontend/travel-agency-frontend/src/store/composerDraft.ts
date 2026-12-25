@@ -1,10 +1,6 @@
 import { ChatUploadError, deleteChatAttachment, uploadChatAttachment } from '@/api/chatAttachment';
 import { type ThreadAttachment } from '@/api/chatModel';
-import {
-  CHAT_ATTACHMENTS_PER_MESSAGE,
-  guessAttachmentKind,
-  localAttachmentProblem,
-} from '@/utils/media';
+import { guessAttachmentKind, localAttachmentProblem } from '@/utils/media';
 
 export type ComposerFile = {
   key: string;
@@ -105,13 +101,9 @@ export function enqueueComposerFiles(
   if (incoming.length === 0) return null;
   const name = resolveKey(key);
   const bucket = ensure(name);
-  const room = CHAT_ATTACHMENTS_PER_MESSAGE - bucket.files.length;
-  if (room <= 0) return 'В одном сообщении не больше 10 файлов.';
-  const accepted = incoming.slice(0, room);
-  const overflow = incoming.length > room;
   const started = epoch;
   const added: ComposerFile[] = [];
-  for (const file of accepted) {
+  for (const file of incoming) {
     const local = localAttachmentProblem(file);
     const missingClient = target.clientId === '' ? 'Не удалось определить клиента диалога.' : null;
     const problem = local ?? missingClient;
@@ -137,7 +129,7 @@ export function enqueueComposerFiles(
   }
   pumpUploads();
   notify(name);
-  return overflow ? 'В одном сообщении не больше 10 файлов. Лишние не добавлены.' : null;
+  return null;
 }
 
 export function retryComposerFile(
@@ -169,6 +161,10 @@ export function removeComposerFile(key: string, fileKey: string): void {
   pumpUploads();
 }
 
+export function composerDraftEpoch(): number {
+  return epoch;
+}
+
 /** Забирает текст и готовые файлы. Неготовые остаются в черновике. */
 export function takeOutgoing(key: string): { text: string; attachments: ThreadAttachment[] } | null {
   const name = resolveKey(key);
@@ -194,6 +190,27 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
       scanStatus: 'pending' as const,
     })),
   };
+}
+
+/** Возвращает уже загруженные файлы в черновик, сохраняя их порядок перед новыми строками. */
+export function restoreOutgoingAttachments(key: string, attachments: ThreadAttachment[]): void {
+  if (attachments.length === 0) return;
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  const rows: ComposerFile[] = attachments.map((item) => ({
+    key: nextKey(),
+    name: item.fileName,
+    sizeBytes: item.sizeBytes,
+    contentType: item.contentType,
+    phase: 'ready',
+    progress: 100,
+    error: null,
+    canRetry: false,
+    mediaId: item.mediaId,
+    file: null,
+  }));
+  bucket.files = [...rows, ...bucket.files];
+  notify(name);
 }
 
 /** Первое сообщение переносит черновик с ключа клиента на id диалога. */
