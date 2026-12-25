@@ -21,6 +21,6 @@ public sealed class GetProfileQueryHandler(
         var user = await userRepository.GetByIdAsync(userId, cancellationToken)
             ?? throw new NotFoundException("User not found.");
 
-        return ProfileMapper.ToDto(user);
+        return ProfileMapper.ToDto(user, currentUserService.Rights);
     }
 }

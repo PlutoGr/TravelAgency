@@ -169,4 +169,37 @@ public class CurrentUserServiceTests
 
         service.DisplayName.Should().Be("User " + userId.ToString());
     }
+
+    [Fact]
+    public void Rights_ReadsKnownCodesFromRightsClaims_InCanonicalOrder()
+    {
+        var service = CreateService(
+        [
+            new Claim(ClaimTypes.Role, "Manager"),
+            new Claim("rights", "take-queue"),
+            new Claim("rights", "others-clients"),
+            new Claim("rights", "unknown-code")
+        ]);
+
+        service.Rights.Should().Equal("others-clients", "take-queue");
+    }
+
+    [Fact]
+    public void Rights_WithoutClaim_ReturnsEmpty()
+    {
+        var service = CreateService([new Claim(ClaimTypes.Role, "Client")]);
+
+        service.Rights.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Rights_ReadsJsonArrayClaim()
+    {
+        var service = CreateService(
+        [
+            new Claim("rights", """["site-settings","showcase"]""")
+        ]);
+
+        service.Rights.Should().Equal("showcase", "site-settings");
+    }
 }

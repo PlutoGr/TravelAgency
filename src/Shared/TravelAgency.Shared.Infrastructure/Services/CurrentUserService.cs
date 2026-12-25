@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using TravelAgency.Shared.Contracts.Abstractions;
+using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Shared.Infrastructure.Services;
 
@@ -49,6 +50,16 @@ public sealed class CurrentUserService(IHttpContextAccessor httpContextAccessor)
                 ?? FindClaim(ClaimTypes.Email)
                 ?? FindClaim("email");
             return !string.IsNullOrWhiteSpace(name) ? name : "User " + UserId.ToString();
+        }
+    }
+
+    public IReadOnlyList<string> Rights
+    {
+        get
+        {
+            var claims = httpContextAccessor.HttpContext?.User?.FindAll(ManagerRights.ClaimType)
+                ?? Enumerable.Empty<Claim>();
+            return ManagerRights.ParseClaimValues(claims.Select(claim => claim.Value));
         }
     }
 

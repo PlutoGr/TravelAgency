@@ -50,7 +50,8 @@ public class NarrowProfileContractTests
             "+79991234567",
             "Manager",
             withPhoto.CreatedAt,
-            ProfileMapper.BuildAvatarUrl(avatarId)));
+            ProfileMapper.BuildAvatarUrl(avatarId),
+            []));
 
         var card = ProfileMapper.ToPublicCard(withPhoto, []);
         card.Id.Should().Be(withPhoto.Id);

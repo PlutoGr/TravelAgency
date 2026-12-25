@@ -8,6 +8,7 @@ using TravelAgency.Identity.Application.Settings;
 using TravelAgency.Shared.Contracts.Authorization;
 using TravelAgency.Identity.Domain.Entities;
 using TravelAgency.Identity.Domain.Enums;
+using Moq;
 using TravelAgency.Identity.Infrastructure.Services;
 
 namespace TravelAgency.Identity.UnitTests.Infrastructure.Services;
@@ -28,7 +29,7 @@ public class JwtTokenServiceTests
 
     public JwtTokenServiceTests()
     {
-        _service = new JwtTokenService(Options.Create(_settings));
+        _service = new JwtTokenService(Options.Create(_settings), Mock.Of<TravelAgency.Identity.Domain.Interfaces.IManagerRightsStore>());
     }
 
     [Fact]

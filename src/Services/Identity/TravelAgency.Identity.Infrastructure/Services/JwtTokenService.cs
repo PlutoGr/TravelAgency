@@ -10,24 +10,32 @@ using TravelAgency.Identity.Application.Interfaces;
 using TravelAgency.Identity.Application.Settings;
 using TravelAgency.Identity.Domain.Entities;
 using TravelAgency.Identity.Domain.Enums;
+using TravelAgency.Identity.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Identity.Infrastructure.Services;
 
-public sealed class JwtTokenService(IOptions<JwtSettings> settings) : IJwtTokenService
+public sealed class JwtTokenService(IOptions<JwtSettings> settings, IManagerRightsStore rightsStore) : IJwtTokenService
 {
     private readonly JwtSettings _settings = settings.Value;
 
     public AuthTokensDto GenerateAccessToken(User user)
     {
-        var claims = new[]
+        var stored = user.Role == UserRole.Manager
+            ? rightsStore.ReadEnabledCodes(user.Id)
+            : [];
+        var rights = ManagerRights.SnapshotForRole(user.Role.ToRoleString(), stored);
+
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, user.Email),
-            new Claim(ClaimTypes.Role, user.Role.ToRoleString()),
-            new Claim(SessionRevocationNames.ClaimType, user.SessionVersion.ToString(CultureInfo.InvariantCulture)),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(ClaimTypes.Role, user.Role.ToRoleString()),
+            new(SessionRevocationNames.ClaimType, user.SessionVersion.ToString(CultureInfo.InvariantCulture)),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+        foreach (var code in rights)
+            claims.Add(new Claim(ManagerRights.ClaimType, code));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.SigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

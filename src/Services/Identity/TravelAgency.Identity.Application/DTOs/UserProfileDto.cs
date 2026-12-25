@@ -8,4 +8,5 @@ public sealed record UserProfileDto(
     string? Phone,
     string Role,
     DateTime CreatedAt,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    IReadOnlyList<string>? Rights = null);

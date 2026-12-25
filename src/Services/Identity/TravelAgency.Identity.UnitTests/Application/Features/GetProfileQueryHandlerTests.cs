@@ -5,6 +5,7 @@ using TravelAgency.Identity.Application.Exceptions;
 using TravelAgency.Identity.Application.Features.Profile.Queries.GetProfile;
 using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Identity.Domain.Entities;
+using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
 
 namespace TravelAgency.Identity.UnitTests.Application.Features;
@@ -72,5 +73,22 @@ public class GetProfileQueryHandlerTests
 
         result.Id.Should().Be(user.Id);
         result.CreatedAt.Should().BeCloseTo(user.CreatedAt, TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task Handle_ReturnsRightsFromToken_NotFromDatabase()
+    {
+        var userId = Guid.NewGuid();
+        var user = User.Create("manager@example.com", "hash", "Мария", "Иванова", null, UserRole.Manager);
+
+        _currentUserServiceMock.Setup(s => s.IsAuthenticated).Returns(true);
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(userId);
+        _currentUserServiceMock.Setup(s => s.Rights).Returns(["others-clients", "take-queue"]);
+        _userRepoMock.Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        var result = await _handler.Handle(new GetProfileQuery(), CancellationToken.None);
+
+        result.Rights.Should().Equal("others-clients", "take-queue");
     }
 }

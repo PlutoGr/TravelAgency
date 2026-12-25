@@ -47,6 +47,6 @@ public sealed class UploadAvatarCommandHandler(
             }
         }
 
-        return ProfileMapper.ToDto(user);
+        return ProfileMapper.ToDto(user, currentUserService.Rights);
     }
 }

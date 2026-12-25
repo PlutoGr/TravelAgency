@@ -37,6 +37,32 @@ public class IdentityDataSeederTests
         users.Should().ContainSingle(u => u.Id == DemoSeedIds.AdminId && u.Email == "admin@test.com" && u.Role == UserRole.Admin);
         users.Should().ContainSingle(u => u.Id == DemoSeedIds.Manager2Id && u.Email == "manager2@test.com" && u.Role == UserRole.Manager);
         hasher.Verify(FixtureSecret, users.Single(u => u.Id == DemoSeedIds.Manager2Id).PasswordHash).Should().BeTrue();
+
+        var rights = await db.ManagerRights.AsNoTracking().ToListAsync();
+        rights.Should().HaveCount(2);
+        rights.Should().OnlyContain(row =>
+            row.ShowcaseGrant
+            && row.ReadCodes().SequenceEqual(TravelAgency.Shared.Contracts.Authorization.ManagerRights.ExistingManagers));
+        rights.Select(row => row.UserId).Should().BeEquivalentTo([DemoSeedIds.ManagerId, DemoSeedIds.Manager2Id]);
+    }
+
+    [Fact]
+    public async Task SecondSeed_DoesNotRewriteExistingManagerRights()
+    {
+        await using var db = await CreateDbAsync();
+        var hasher = new PasswordHasherService();
+        await IdentityDataSeeder.SeedAsync(db, hasher, ConfigWithSecret(), NullLogger.Instance, CancellationToken.None);
+
+        var row = await db.ManagerRights.SingleAsync(item => item.UserId == DemoSeedIds.ManagerId);
+        row.ReplaceCodes([TravelAgency.Shared.Contracts.Authorization.ManagerRights.SiteSettings]);
+        await db.SaveChangesAsync();
+
+        await IdentityDataSeeder.SeedAsync(db, hasher, ConfigWithSecret(), NullLogger.Instance, CancellationToken.None);
+
+        var again = await db.ManagerRights.AsNoTracking().SingleAsync(item => item.UserId == DemoSeedIds.ManagerId);
+        again.ReadCodes().Should().Equal(TravelAgency.Shared.Contracts.Authorization.ManagerRights.SiteSettings);
+        again.ShowcaseGrant.Should().BeTrue();
+        (await db.ManagerRights.CountAsync()).Should().Be(2);
     }
 
     [Fact]
