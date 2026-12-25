@@ -32,6 +32,8 @@ public class User
     public Guid? BlockedByUserId { get; private set; }
     public long SessionVersion { get; private set; }
     public Guid? PendingReturnOperationId { get; private set; }
+    public int PendingReturnedCount { get; private set; }
+    public Guid? PendingReturnCountedOperationId { get; private set; }
 
     public bool IsBlocked => BlockedAt.HasValue;
 
@@ -144,7 +146,7 @@ public class User
         SessionVersion++;
     }
 
-    public void Block(string reason, Guid actorId, DateTime utcNow)
+    public void Block(string reason, Guid actorId, DateTime utcNow, bool revokeSession = true)
     {
         var trimmed = reason.Trim();
         if (trimmed.Length == 0)
@@ -158,7 +160,8 @@ public class User
         BlockedByUserId = actorId;
         BlockedAt = utcNow;
         UpdatedAt = utcNow;
-        SessionVersion++;
+        if (revokeSession)
+            SessionVersion++;
     }
 
     public Guid EnsurePendingReturnOperation()
@@ -178,9 +181,24 @@ public class User
         PendingReturnOperationId = operationId;
     }
 
+    public void RecordReturnedCount(Guid operationId, int returnedCount)
+    {
+        if (operationId == Guid.Empty)
+            throw new IdentityDomainException("Return operation id is required.");
+        if (returnedCount < 0)
+            throw new IdentityDomainException("Returned count cannot be negative.");
+        if (PendingReturnCountedOperationId == operationId)
+            return;
+
+        PendingReturnedCount += returnedCount;
+        PendingReturnCountedOperationId = operationId;
+    }
+
     public void ClearPendingReturnOperation()
     {
         PendingReturnOperationId = null;
+        PendingReturnedCount = 0;
+        PendingReturnCountedOperationId = null;
     }
 
     public void Unblock(DateTime utcNow)

@@ -321,8 +321,16 @@ namespace TravelAgency.Identity.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid?>("PendingReturnCountedOperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PendingReturnOperationId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("PendingReturnedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Phone")
                         .HasMaxLength(20)

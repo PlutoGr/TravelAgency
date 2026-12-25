@@ -27,6 +27,7 @@ public sealed class UserAdminMutator(
     ILogger<UserAdminMutator> logger)
 {
     private const int SessionPublishAttempts = 3;
+    private const int MaxReturnPasses = 3;
     private static readonly TimeSpan SessionPublishRetryBaseDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
@@ -108,7 +109,7 @@ public sealed class UserAdminMutator(
         var now = DateTime.UtcNow;
         target.ChangeRole(newRole);
         ApplyRightsRow(target.Id, oldRole, newRole);
-        if (downgrade)
+        if (downgrade && returnedCount is null)
             target.RevokeSessions();
 
         auditRepository.Stage(UserAdminAudit.RoleChanged(
@@ -128,7 +129,7 @@ public sealed class UserAdminMutator(
             target.ClearPendingReturnOperation();
         }
 
-        if (downgrade)
+        if (downgrade && returnedCount is null)
             await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -165,7 +166,7 @@ public sealed class UserAdminMutator(
             throw new ConflictException(UserAdminText.AlreadyBlocked);
 
         var now = DateTime.UtcNow;
-        target.Block(reason, currentUser.UserId, now);
+        target.Block(reason, currentUser.UserId, now, revokeSession: returnedCount is null);
         auditRepository.Stage(UserAdminAudit.Blocked(target.Id, currentUser.UserId, target.BlockReason!, now));
         if (returnedCount is int count)
         {
@@ -282,22 +283,58 @@ public sealed class UserAdminMutator(
 
     private async Task<int> ReturnManagerBookingsAsync(User target, CancellationToken cancellationToken)
     {
-        var operationId = target.EnsurePendingReturnOperation();
-        var total = await ReturnOnceAsync(target, operationId, cancellationToken);
+        await FreezeManagerAccessAsync(target, cancellationToken);
+        var operationId = target.PendingReturnOperationId!.Value;
+        await CompleteReturnOperationAsync(target, operationId, cancellationToken);
 
-        while (true)
+        for (var pass = 1; pass < MaxReturnPasses; pass++)
         {
-            var left = await bookingQueue.CountUnfinishedByManagerAsync(target.Id, cancellationToken);
-            if (!left.Available)
-                throw new ServiceUnavailableException(UserAdminText.BookingUnavailable);
-            if (left.Count == 0)
-                return total;
+            if (await UnfinishedLeftAsync(target.Id, cancellationToken) == 0)
+                return target.PendingReturnedCount;
 
             // Прежний идентификатор уже закрыт в Booking: новые заявки снимает новая операция.
             operationId = Guid.NewGuid();
             target.ReplacePendingReturnOperation(operationId);
-            total += await ReturnOnceAsync(target, operationId, cancellationToken);
+            await CompleteReturnOperationAsync(target, operationId, cancellationToken);
         }
+
+        if (await UnfinishedLeftAsync(target.Id, cancellationToken) == 0)
+            return target.PendingReturnedCount;
+
+        throw new ConflictException(UserAdminText.ReturnDidNotFinish);
+    }
+
+    private async Task FreezeManagerAccessAsync(User target, CancellationToken cancellationToken)
+    {
+        var alreadyStarted = target.PendingReturnOperationId is Guid existing && existing != Guid.Empty;
+        target.EnsurePendingReturnOperation();
+        if (!alreadyStarted)
+        {
+            // Сессия гасится до возврата, иначе менеджер снова берёт заявки из очереди и цикл не кончается.
+            target.RevokeSessions();
+            await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
+        if (!alreadyStarted)
+            await PublishAsync(target.Id, target.SessionVersion, blocked: false, cancellationToken);
+    }
+
+    private async Task CompleteReturnOperationAsync(User target, Guid operationId, CancellationToken cancellationToken)
+    {
+        var returned = await ReturnOnceAsync(target, operationId, cancellationToken);
+        target.RecordReturnedCount(operationId, returned);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
+    }
+
+    private async Task<int> UnfinishedLeftAsync(Guid managerId, CancellationToken cancellationToken)
+    {
+        var left = await bookingQueue.CountUnfinishedByManagerAsync(managerId, cancellationToken);
+        if (!left.Available)
+            throw new ServiceUnavailableException(UserAdminText.BookingUnavailable);
+        return left.Count;
     }
 
     private async Task<int> ReturnOnceAsync(User target, Guid operationId, CancellationToken cancellationToken)

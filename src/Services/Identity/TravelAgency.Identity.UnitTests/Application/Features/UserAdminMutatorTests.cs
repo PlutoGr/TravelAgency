@@ -97,8 +97,8 @@ public class UserAdminMutatorTests
         _refresh.Verify(r => r.RevokeAllByUserIdAsync(target.Id, It.IsAny<CancellationToken>()), Times.Once);
         _sessions.Verify(
             s => s.SetAsync(target.Id, 1, false, TimeSpan.FromMinutes(17), It.IsAny<CancellationToken>()),
-            Times.Once);
-        _sessions.Verify(s => s.PublishAsync(target.Id, It.IsAny<CancellationToken>()), Times.Once);
+            Times.Exactly(2));
+        _sessions.Verify(s => s.PublishAsync(target.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
