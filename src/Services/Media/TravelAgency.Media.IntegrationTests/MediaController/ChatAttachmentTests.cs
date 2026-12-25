@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using TravelAgency.Media.API.Controllers;
 using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Features.Upload;
@@ -9,6 +10,7 @@ using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Application.Services;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
+using TravelAgency.Media.Domain.Enums;
 using TravelAgency.Media.Domain.Interfaces;
 using TravelAgency.Media.Infrastructure.Persistence;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -40,6 +42,7 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         ResetAntivirus();
         ResetAccounts();
         ResetOrientedDimensions();
+        ResetChatAttachments();
         _factory.Clock.UtcNow = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
     }
 
@@ -566,6 +569,99 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Cleanup_UnsentChatAttachment_AfterTtl_DeletesOriginalThumbsAndQuarantine()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = await SeedChatFileAsync(
+            uploadedAt,
+            "owner/clean/photo.jpg",
+            ScanStatuses.Clean,
+            thumbnails:
+            [
+                ("owner/clean/photo.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize),
+                ("owner/clean/photo.jpg-preview-feed-lg", 800, 400, MediaPurposes.ChatPreviewLargeSize)
+            ]);
+
+        _factory.Clock.UtcNow = uploadedAt.AddHours(24);
+        await CleanupAsync();
+
+        var stored = await LoadAsync(file.Id);
+        stored.Status.Should().Be(MediaFileStatus.Deleted);
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/photo.jpg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/photo.jpg-preview-feed", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/photo.jpg-preview-feed-lg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("quarantine/owner/clean/photo.jpg", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cleanup_SentChatAttachment_IsKeptAfterTtl()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = await SeedChatFileAsync(uploadedAt, "owner/clean/sent.jpg", ScanStatuses.Clean);
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Contains(file.Id) ? new HashSet<Guid> { file.Id } : []);
+            });
+
+        _factory.Clock.UtcNow = uploadedAt.AddDays(3);
+        await CleanupAsync();
+
+        var stored = await LoadAsync(file.Id);
+        stored.Status.Should().Be(MediaFileStatus.Active);
+        stored.ChatAttached.Should().BeTrue();
+        await _factory.StorageService.DidNotReceive().DeleteAsync(file.StorageKey, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cleanup_DraftYoungerThanTtl_IsKept()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = await SeedChatFileAsync(uploadedAt, "quarantine/owner/draft.pdf", ScanStatuses.Pending);
+
+        _factory.Clock.UtcNow = uploadedAt.AddHours(23);
+        await CleanupAsync();
+
+        (await LoadAsync(file.Id)).Status.Should().Be(MediaFileStatus.Active);
+        await _factory.StorageService.DidNotReceive().DeleteAsync(file.StorageKey, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cleanup_OtherPurposes_AreNotTouched()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var tour = await SeedFileAsync(MediaPurposes.TourImage, uploadedAt, "tour/cover.jpg");
+        var avatar = await SeedFileAsync(MediaPurposes.Avatar, uploadedAt, "avatar/a256.jpg");
+        var trip = await SeedFileAsync(MediaPurposes.TripPhoto, uploadedAt, "trip/photo.jpg");
+        var general = await SeedFileAsync(MediaPurposes.General, uploadedAt, "general/file.pdf");
+
+        _factory.Clock.UtcNow = uploadedAt.AddDays(2);
+        await CleanupAsync();
+
+        (await LoadAsync(tour.Id)).Status.Should().Be(MediaFileStatus.Active);
+        (await LoadAsync(avatar.Id)).Status.Should().Be(MediaFileStatus.Active);
+        (await LoadAsync(trip.Id)).Status.Should().Be(MediaFileStatus.Active);
+        (await LoadAsync(general.Id)).Status.Should().Be(MediaFileStatus.Active);
+    }
+
+    [Fact]
+    public async Task Cleanup_ChatUnavailable_DoesNotDelete()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = await SeedChatFileAsync(uploadedAt, "quarantine/owner/hold.pdf", ScanStatuses.Pending);
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlySet<Guid>>>(_ => throw new ChatDirectoryUnavailableException("Chat is unavailable."));
+
+        _factory.Clock.UtcNow = uploadedAt.AddHours(24);
+        await CleanupAsync();
+
+        (await LoadAsync(file.Id)).Status.Should().Be(MediaFileStatus.Active);
+    }
+
+    [Fact]
     public async Task PendingJpeg_LargePreview_IsNotFound()
     {
         var clientId = Guid.NewGuid();
@@ -763,6 +859,59 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         await scanner.ScanPendingAsync(CancellationToken.None);
     }
 
+    private async Task CleanupAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var cleanup = scope.ServiceProvider.GetRequiredService<IUnsentChatAttachmentCleanup>();
+        await cleanup.CleanupExpiredAsync(CancellationToken.None);
+    }
+
+    private async Task<MediaFile> SeedChatFileAsync(
+        DateTimeOffset uploadedAt,
+        string storageKey,
+        string scanStatus,
+        IReadOnlyList<(string Key, int Width, int Height, string SizeCode)>? thumbnails = null)
+    {
+        var file = MediaFile.Create(
+            "file.bin",
+            "application/octet-stream",
+            16,
+            storageKey,
+            Guid.NewGuid().ToString(),
+            MediaPurposes.ChatAttachment,
+            uploadedAt: uploadedAt,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: scanStatus);
+        if (thumbnails is not null)
+        {
+            foreach (var thumb in thumbnails)
+                file.AddThumbnail(thumb.Key, thumb.Width, thumb.Height, thumb.SizeCode);
+        }
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
+        await repo.AddAsync(file);
+        await repo.SaveChangesAsync();
+        return file;
+    }
+
+    private async Task<MediaFile> SeedFileAsync(string purpose, DateTimeOffset uploadedAt, string storageKey)
+    {
+        var file = MediaFile.Create(
+            "file.bin",
+            "application/octet-stream",
+            16,
+            storageKey,
+            Guid.NewGuid().ToString(),
+            purpose,
+            uploadedAt: uploadedAt);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
+        await repo.AddAsync(file);
+        await repo.SaveChangesAsync();
+        return file;
+    }
+
     private async Task ScanInOwnScopeAsync()
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -839,6 +988,14 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     {
         _factory.Accounts.FindAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new UserAccount(call.Arg<Guid>(), AppRoles.Client));
+    }
+
+    private void ResetChatAttachments()
+    {
+        _factory.ChatAttachments.ClearReceivedCalls();
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<Guid>());
     }
 
     private void ResetAntivirus()

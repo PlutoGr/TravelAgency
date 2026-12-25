@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
+using NSubstitute;
 using Testcontainers.PostgreSql;
 using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Domain;
@@ -111,6 +112,7 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
     public IImageProcessingService ImageProcessingService { get; } = Substitute.For<IImageProcessingService>();
     public IAntivirusScanner Antivirus { get; } = Substitute.For<IAntivirusScanner>();
     public IUserAccountLookup Accounts { get; } = Substitute.For<IUserAccountLookup>();
+    public IChatAttachmentLookup ChatAttachments { get; } = Substitute.For<IChatAttachmentLookup>();
     public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 4, 2, 9, 0, 0, TimeSpan.Zero));
 
     public ChatAttachmentPostgresFactory(string connectionString)
@@ -127,6 +129,9 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
         Accounts
             .FindAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new UserAccount(call.Arg<Guid>(), AppRoles.Client));
+        ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<Guid>());
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -154,6 +159,7 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
                 ["Upload:ChatAttachmentUploadsPerHour"] = "30",
                 ["QuarantineScan:Enabled"] = "false",
                 ["QuarantineScan:RetryDelay"] = "00:01:00",
+                ["UnsentChatAttachmentCleanup:Enabled"] = "false",
                 ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
             });
         });
@@ -189,6 +195,8 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
             services.AddSingleton(Antivirus);
             services.RemoveAll<IUserAccountLookup>();
             services.AddSingleton(Accounts);
+            services.RemoveAll<IChatAttachmentLookup>();
+            services.AddSingleton(ChatAttachments);
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {

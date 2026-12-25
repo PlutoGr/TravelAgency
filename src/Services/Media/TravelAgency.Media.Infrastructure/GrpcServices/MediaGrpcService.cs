@@ -44,6 +44,19 @@ public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaSer
         return new MarkMediaFilesPublicResponse();
     }
 
+    public override async Task<BindChatAttachmentsResponse> BindChatAttachments(
+        BindChatAttachmentsRequest request,
+        ServerCallContext context)
+    {
+        EnsureBatchSize(request.Ids.Count);
+        var ids = ParseIds(request.Ids);
+        var bound = await repository.BindChatAttachmentsAsync(ids, context.CancellationToken);
+        var response = new BindChatAttachmentsResponse();
+        foreach (var id in bound)
+            response.Ids.Add(id.ToString());
+        return response;
+    }
+
     private static void EnsureBatchSize(int count)
     {
         if (count > MaxIdsPerCall)

@@ -107,6 +107,51 @@ public class MediaFileRepositoryTests
         row.Thumbnails.Should().Contain(thumb => thumb.StorageKey == "files/clean-preview-feed-lg");
     }
 
+    [Fact]
+    public async Task BindAndCleanupDelete_KeepSentAndYoungFiles()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<MediaDbContext>().UseSqlite(connection).Options;
+        await using var db = new MediaDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var cutoff = uploadedAt.AddHours(24);
+        var expired = MediaFile.Create(
+            "old.pdf",
+            "application/pdf",
+            10,
+            "quarantine/old.pdf",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            uploadedAt: uploadedAt,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+        var sent = MediaFile.Create(
+            "sent.pdf",
+            "application/pdf",
+            10,
+            "quarantine/sent.pdf",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            uploadedAt: uploadedAt,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+        db.MediaFiles.AddRange(expired, sent);
+        await db.SaveChangesAsync();
+
+        var repository = new MediaFileRepository(db);
+        (await repository.BindChatAttachmentsAsync([sent.Id])).Should().Equal(sent.Id);
+        (await repository.TryMarkUnattachedChatDeletedAsync(sent.Id, cutoff)).Should().BeFalse();
+        (await repository.TryMarkUnattachedChatDeletedAsync(expired.Id, uploadedAt.AddHours(-1))).Should().BeFalse();
+        (await repository.TryMarkUnattachedChatDeletedAsync(expired.Id, cutoff)).Should().BeTrue();
+
+        await using var verify = new MediaDbContext(options);
+        (await verify.MediaFiles.SingleAsync(file => file.Id == sent.Id)).Status.Should().Be(MediaFileStatus.Active);
+        (await verify.MediaFiles.SingleAsync(file => file.Id == expired.Id)).Status.Should().Be(MediaFileStatus.Deleted);
+    }
+
     private static MediaFile PendingChatFile() =>
         MediaFile.Create(
             "a.jpg",

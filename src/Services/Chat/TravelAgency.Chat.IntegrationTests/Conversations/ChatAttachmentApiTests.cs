@@ -229,6 +229,42 @@ public class ChatAttachmentApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_BindsAttachmentBeforeSave()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        StubFile(mediaId, clientId, clientId, "photo.jpg", 1200, "image/jpeg", MediaScanStatuses.Clean);
+
+        await SendAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", "bind-1", "файл", mediaId);
+
+        _fixture.Factory.MediaGrpcClientMock.Verify(
+            client => client.BindChatAttachmentsAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == mediaId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Send_WhenBindMissesFile_Returns400WithoutSaving()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        StubFile(mediaId, clientId, clientId, "photo.jpg", 1200, "image/jpeg", MediaScanStatuses.Clean);
+        _fixture.Factory.MediaGrpcClientMock
+            .Setup(client => client.BindChatAttachmentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var first = await SendAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", "base-bind", "текст");
+        var seq = await MaxSeq(first.ConversationId);
+
+        var response = await PostAsync(clientId, AppRoles.Client, "/chat/conversations/me/messages", "bind-miss", "файл", mediaId);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await MaxSeq(first.ConversationId)).Should().Be(seq);
+    }
+
+    [Fact]
     public async Task Feed_LoadsScanStatusInBatchesOfAtMost100()
     {
         var clientId = Guid.NewGuid();

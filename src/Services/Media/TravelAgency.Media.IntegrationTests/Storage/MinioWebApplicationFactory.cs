@@ -42,6 +42,8 @@ public sealed class MinioWebApplicationFactory(
         builder.UseSetting("Storage:SecretKey", secretKey);
         builder.UseSetting("Storage:BucketName", bucketName);
         builder.UseSetting("Storage:ForcePathStyle", "true");
+        builder.UseSetting("QuarantineScan:Enabled", "false");
+        builder.UseSetting("UnsentChatAttachmentCleanup:Enabled", "false");
 
         builder.ConfigureServices(services =>
         {

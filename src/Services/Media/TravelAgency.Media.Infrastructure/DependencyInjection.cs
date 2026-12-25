@@ -18,6 +18,7 @@ using TravelAgency.Media.Infrastructure.Services;
 using TravelAgency.Media.Infrastructure.Storage;
 using TravelAgency.Media.Infrastructure.Scanning;
 using TravelAgency.Media.Infrastructure.GrpcClients;
+using TravelAgency.Contracts.Grpc.Chat;
 using TravelAgency.Contracts.Grpc.Identity;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
@@ -35,6 +36,7 @@ public static class DependencyInjection
         services.Configure<StorageSettings>(configuration.GetSection("Storage"));
         services.Configure<ClamAvSettings>(configuration.GetSection("ClamAv"));
         services.Configure<QuarantineScanSettings>(configuration.GetSection("QuarantineScan"));
+        services.Configure<UnsentChatAttachmentCleanupSettings>(configuration.GetSection("UnsentChatAttachmentCleanup"));
         services.AddUploadSettings(configuration);
         services.AddSingleton(TimeProvider.System);
 
@@ -73,10 +75,12 @@ public static class DependencyInjection
         services.AddSingleton<IAntivirusScanner, ClamAvScanner>();
         services.AddSingleton<IScanClaimObserver, NoopScanClaimObserver>();
         services.AddScoped<IQuarantineScanner, QuarantineScanner>();
+        services.AddScoped<IUnsentChatAttachmentCleanup, UnsentChatAttachmentCleanup>();
         services.AddSingleton<S3HealthCheck>();
         services.AddHostedService<BucketInitializer>();
         services.AddHostedService<MediaDataSeeder>();
         services.AddHostedService<QuarantineScanWorker>();
+        services.AddHostedService<UnsentChatAttachmentCleanupWorker>();
 
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
@@ -86,6 +90,11 @@ public static class DependencyInjection
             ?? "http://identity-service:8081";
         services.AddGrpcClient<IdentityGrpc.IdentityGrpcClient>(options => options.Address = new Uri(identityGrpcAddress));
         services.AddScoped<IUserAccountLookup, IdentityUserAccountLookup>();
+
+        var chatGrpcAddress = configuration["GrpcClients:ChatServiceUrl"]
+            ?? "http://chat-service:8081";
+        services.AddGrpcClient<ChatInternalService.ChatInternalServiceClient>(options => options.Address = new Uri(chatGrpcAddress));
+        services.AddScoped<IChatAttachmentLookup, ChatAttachmentLookup>();
 
         return services;
     }

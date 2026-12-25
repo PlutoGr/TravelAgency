@@ -154,6 +154,25 @@ public sealed class MediaGrpcKestrelTests : IClassFixture<MediaGrpcKestrelFixtur
     }
 
     [Fact]
+    public async Task BindChatAttachments_MarksActiveChatFile()
+    {
+        var ownerId = Guid.NewGuid();
+        var chatClientId = Guid.NewGuid();
+        var file = await _fixture.SeedChatAttachmentAsync(ownerId, chatClientId);
+        var tour = await _fixture.SeedTourImageAsync(ownerId.ToString());
+        var (client, _) = CreateClient();
+
+        var response = await client.BindChatAttachmentsAsync(
+            new BindChatAttachmentsRequest { Ids = { file.Id.ToString(), tour.Id.ToString() } },
+            AuthHeaders());
+
+        response.Ids.Should().Equal(file.Id.ToString());
+        var stored = await _fixture.LoadAsync(file.Id);
+        stored.ChatAttached.Should().BeTrue();
+        (await _fixture.LoadAsync(tour.Id)).ChatAttached.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetMediaFiles_WithoutToken_IsUnauthenticated()
     {
         var (client, _) = CreateClient();
