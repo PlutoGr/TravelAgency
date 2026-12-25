@@ -41,6 +41,7 @@ import {
   subscribeComposerDraft,
   takeOutgoing,
   writeComposerNotice,
+  writeComposerRetryId,
   writeComposerText,
   type ComposerFile,
 } from '@/store/composerDraft';
@@ -488,10 +489,23 @@ export function useConversationSession(options: SessionOptions) {
         for (let index = 0; index < chunks.length; index += 1) {
           if (composerDraftEpoch() !== started) return;
           const text = index === 0 ? outgoing.text : '';
-          const clientMessageId = newClientMessageId();
+          const clientMessageId =
+            index === 0 && outgoing.retryClientMessageId ? outgoing.retryClientMessageId : newClientMessageId();
           const result = await deliver(clientMessageId, text, chunks[index] ?? [], false);
           if (composerDraftEpoch() !== started) return;
           if (!result.ok) {
+            const delivered = messagesRef.current.find(
+              (item) =>
+                item.clientMessageId === clientMessageId &&
+                !item.id.startsWith('local:') &&
+                item.delivery !== 'failed' &&
+                item.delivery !== 'sending',
+            );
+            if (delivered) {
+              sentAny = true;
+              if (bornLater && !born) born = delivered;
+              continue;
+            }
             const leftover = chunks.slice(index + 1).flat();
             const failedChunk = chunks[index] ?? [];
             const restoreKey = draftKey(optionsRef.current.conversationId, optionsRef.current.clientId);
@@ -499,10 +513,21 @@ export function useConversationSession(options: SessionOptions) {
               // Неудавшийся кусок и остаток возвращаются в черновик в порядке выбора.
               // Пузырь «не отправлено» снимается: иначе в карточке заявки те же файлы
               // остаются и в ленте, и в черновике, а отправка остатка ломает порядок.
+              // Повтор первого куска идёт с тем же clientMessageId: отказ HTTP не значит,
+              // что сервер сообщение не сохранил.
               restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover]);
               if (index === 0 && outgoing.text !== '') writeComposerText(restoreKey, outgoing.text);
               writeComposerNotice(restoreKey, BATCH_SEND_FAILED);
-              remember(messagesRef.current.filter((item) => item.clientMessageId !== clientMessageId));
+              writeComposerRetryId(restoreKey, clientMessageId);
+              remember(
+                messagesRef.current.filter(
+                  (item) =>
+                    !(
+                      item.clientMessageId === clientMessageId &&
+                      (item.id.startsWith('local:') || item.delivery === 'failed' || item.delivery === 'sending')
+                    ),
+                ),
+              );
             } else {
               restoreOutgoingAttachments(restoreKey, leftover);
             }

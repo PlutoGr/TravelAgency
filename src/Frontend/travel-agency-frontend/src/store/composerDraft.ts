@@ -19,16 +19,18 @@ export type ComposerSnapshot = {
   text: string;
   files: ComposerFile[];
   notice: string | null;
+  retryClientMessageId: string | null;
 };
 
 type Bucket = {
   text: string;
   files: ComposerFile[];
   notice: string | null;
+  retryClientMessageId: string | null;
 };
 
 const EMPTY_FILES: ComposerFile[] = [];
-const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null };
+const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null, retryClientMessageId: null };
 /** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
 export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
 
@@ -100,6 +102,14 @@ export function writeComposerNotice(key: string, notice: string | null): void {
   const bucket = ensure(name);
   if (bucket.notice === notice) return;
   bucket.notice = notice;
+  notify(name);
+}
+
+export function writeComposerRetryId(key: string, retryClientMessageId: string | null): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  if (bucket.retryClientMessageId === retryClientMessageId) return;
+  bucket.retryClientMessageId = retryClientMessageId;
   notify(name);
 }
 
@@ -176,7 +186,11 @@ export function composerDraftEpoch(): number {
 }
 
 /** Забирает текст и готовые файлы. Неготовые остаются в черновике. */
-export function takeOutgoing(key: string): { text: string; attachments: ThreadAttachment[] } | null {
+export function takeOutgoing(key: string): {
+  text: string;
+  attachments: ThreadAttachment[];
+  retryClientMessageId: string | null;
+} | null {
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   if (!bucket) {
@@ -186,11 +200,14 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
   const ready = bucket.files.filter((item) => item.phase === 'ready' && item.mediaId);
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
+  const retryClientMessageId = bucket.retryClientMessageId;
   bucket.text = '';
+  bucket.retryClientMessageId = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
   notify(name);
   return {
     text,
+    retryClientMessageId,
     attachments: ready.map((item) => ({
       mediaId: item.mediaId ?? '',
       fileName: item.name,
@@ -235,6 +252,7 @@ export function adoptComposerDraft(from: string, to: string): void {
   const target = ensure(targetKey);
   if (target.text === '') target.text = source.text;
   if (target.notice == null) target.notice = source.notice;
+  if (target.retryClientMessageId == null) target.retryClientMessageId = source.retryClientMessageId;
   const present = new Set(target.files.map((item) => item.key));
   target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
   buckets.delete(sourceKey);
@@ -279,7 +297,7 @@ export function resetComposerDraftsForTests(): void {
 function ensure(key: string): Bucket {
   const existing = buckets.get(key);
   if (existing) return existing;
-  const created: Bucket = { text: '', files: [], notice: null };
+  const created: Bucket = { text: '', files: [], notice: null, retryClientMessageId: null };
   buckets.set(key, created);
   return created;
 }

@@ -2522,6 +2522,39 @@ describe('файлы в переписке', () => {
       'up-20',
     ]);
     expect(vi.mocked(sendMyMessage).mock.calls[3]?.[0].attachmentIds).toEqual(['up-21']);
+    expect(vi.mocked(sendMyMessage).mock.calls[2]?.[0].clientMessageId).toBe(
+      vi.mocked(sendMyMessage).mock.calls[1]?.[0].clientMessageId,
+    );
+  });
+
+  it('эхо сохранённого сообщения пачки не возвращает уже доставленные файлы в черновик', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `echo-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockImplementationOnce(async (body) => {
+        emit('onMessage', 'conv-1', saved(body, 2));
+        throw new Error('сеть');
+      });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`эхо-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Не удалось отправить все файлы. Отправьте ещё раз.')).not.toBeInTheDocument();
+    expect(screen.queryByText('эхо-11.txt')).not.toBeInTheDocument();
+    expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
   });
 
   it('готовые файлы уходят при ошибке 429, а неудавшиеся остаются с повтором', async () => {
@@ -2847,6 +2880,7 @@ describe('файлы в переписке', () => {
       bookingId: 'booking-1',
       text: '',
       attachmentIds: ['born-11'],
+      clientMessageId: vi.mocked(sendToClient).mock.calls[1]?.[1].clientMessageId,
     });
     expect(sendToClient).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('заявка-11.txt')).not.toBeInTheDocument();
