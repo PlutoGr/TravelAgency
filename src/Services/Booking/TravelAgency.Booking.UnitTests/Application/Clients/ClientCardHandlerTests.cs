@@ -34,6 +34,10 @@ public class ClientCardHandlerTests
         _notes.Setup(repo => repo.ListByClientAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<ClientNote>());
         _unitOfWork.Setup(uow => uow.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        _identity.Setup(client => client.GetUsersSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                IdentityUsersRead.Ok(ids.Select(id => new UserSummary(
+                    id.ToString(), "manager@example.com", "Test", "Manager", AppRoles.Manager)).ToList()));
     }
 
     [Fact]
@@ -375,6 +379,10 @@ public class ClientCardHandlerTests
         _current.SetupGet(user => user.UserId).Returns(userId);
         _current.SetupGet(user => user.Role).Returns(role);
         _current.SetupGet(user => user.IsAuthenticated).Returns(true);
+        _current.SetupGet(user => user.Rights).Returns(
+            role == AppRoles.Admin ? ManagerRights.All :
+            role == AppRoles.Manager ? ManagerRights.ExistingManagers :
+            []);
     }
 
     private void StubBookings(params BookingEntity[] bookings)

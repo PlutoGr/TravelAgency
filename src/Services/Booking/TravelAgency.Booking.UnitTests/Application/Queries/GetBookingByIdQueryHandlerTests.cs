@@ -54,7 +54,7 @@ public class GetBookingByIdQueryHandlerTests
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
         _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
 
-        var booking = CreateBookingForClient(ClientId);
+        var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null, ManagerId);
         var bookingId = booking.Id;
 
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))

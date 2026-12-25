@@ -64,7 +64,8 @@ public sealed class IdentityGrpcService(IUserRepository userRepository)
         LastName = user.LastName ?? string.Empty,
         Role = user.Role.ToRoleString(),
         AvatarUrl = ProfileMapper.BuildAvatarUrl(user.AvatarMediaFileId) ?? string.Empty,
-        DisplayName = user.DisplayName
+        DisplayName = user.DisplayName,
+        IsBlocked = user.IsBlocked
     };
 
     public override async Task<UserPhoneResponse> GetUserPhone(

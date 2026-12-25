@@ -1,8 +1,21 @@
 namespace TravelAgency.Booking.Application.Abstractions;
 
-public record UserSummary(string UserId, string Email, string FirstName, string LastName, string Role);
+public record UserSummary(
+    string UserId,
+    string Email,
+    string FirstName,
+    string LastName,
+    string Role,
+    bool IsBlocked = false);
 
-public readonly record struct UserRoleLookup(bool UserFound, string Role);
+public readonly record struct UserRoleLookup(bool UserFound, string Role, bool IsBlocked = false);
+
+public readonly record struct IdentityUsersRead(IdentityReadKind Kind, IReadOnlyList<UserSummary> Users)
+{
+    public static IdentityUsersRead Ok(IReadOnlyList<UserSummary> users) => new(IdentityReadKind.Found, users);
+
+    public static IdentityUsersRead Unavailable() => new(IdentityReadKind.Unavailable, []);
+}
 
 public enum IdentityReadKind
 {
@@ -39,4 +52,11 @@ public interface IIdentityGrpcClient
     /// Номер учётной записи. Пустая строка при Found значит, что номера нет. NotFound — это не пустой номер.
     /// </summary>
     Task<UserPhoneRead> ReadUserPhoneAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Пакет сводок. Неизвестные идентификаторы пропускаются. Сбой вызова не маскируется пустым списком.
+    /// </summary>
+    Task<IdentityUsersRead> GetUsersSummariesAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken ct = default);
 }

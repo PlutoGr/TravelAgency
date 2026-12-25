@@ -53,6 +53,7 @@ public class TakeBookingCommandHandlerTests
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
         _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
+        _currentUserMock.Setup(u => u.Rights).Returns([ManagerRights.TakeQueue]);
         _identityGrpcMock
             .Setup(c => c.GetUserSummaryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSummary(ManagerId.ToString(), "manager@example.com", "Test", "Manager", AppRoles.Manager));
@@ -80,15 +81,15 @@ public class TakeBookingCommandHandlerTests
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
         _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
+        _currentUserMock.Setup(u => u.Rights).Returns([ManagerRights.TakeQueue]);
 
         var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null);
-        booking.AssignManager(Guid.NewGuid(), Guid.NewGuid(), null, null);
         _bookingRepoMock
             .Setup(r => r.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
         var act = async () => await _handler.Handle(
-            new TakeBookingCommand(booking.Id, new TakeBookingRequest(null)),
+            new TakeBookingCommand(booking.Id, new TakeBookingRequest(Guid.NewGuid())),
             CancellationToken.None);
 
         await act.Should().ThrowAsync<BookingAssignmentConflictException>();

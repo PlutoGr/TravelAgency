@@ -51,7 +51,7 @@ public sealed class ClientCardHandlers(
     public async Task<ClientCardDto> Handle(GetClientCardQuery query, CancellationToken cancellationToken)
     {
         var clientId = ParseClientId(query.ClientId);
-        var bookings = await RequireBookingsAsync(clientId, cancellationToken);
+        var bookings = await RequireVisibleBookingsAsync(clientId, cancellationToken);
         var profile = await RequireClientAsync(clientId, cancellationToken);
         var phone = await PhoneForViewerAsync(clientId, bookings, cancellationToken);
         var notes = await noteRepository.ListByClientAsync(clientId, cancellationToken);
@@ -88,11 +88,15 @@ public sealed class ClientCardHandlers(
         CancellationToken cancellationToken)
     {
         var bookings = await bookingRepository.GetAllForManagersAsync(cancellationToken);
+        var managers = await LoadManagersAsync(bookings, cancellationToken);
         var rows = new List<(DateTime Latest, ClientListItemDto Item)>();
 
         foreach (var group in bookings.GroupBy(b => b.ClientId))
         {
             var clientBookings = group.ToList();
+            if (!ClientAccessPolicy.CanView(currentUser, clientBookings, managers))
+                continue;
+
             var read = await identityGrpcClient.ReadCardProfileAsync(group.Key, cancellationToken);
             if (read.Kind == IdentityReadKind.Unavailable)
                 throw new UpstreamUnavailableException();
@@ -121,7 +125,7 @@ public sealed class ClientCardHandlers(
     {
         var text = ClientCardMessages.NormalizeNote(command.Text);
         var clientId = ParseClientId(command.ClientId);
-        await RequireBookingsAsync(clientId, cancellationToken);
+        await RequireVisibleBookingsAsync(clientId, cancellationToken);
         await RequireClientAsync(clientId, cancellationToken);
         var authorName = await AuthorNameAsync(currentUser.UserId, cancellationToken);
 
@@ -137,7 +141,7 @@ public sealed class ClientCardHandlers(
         IReadOnlyList<Domain.Entities.Booking> bookings,
         CancellationToken cancellationToken)
     {
-        if (!AllowsPhone(currentUser.Role, currentUser.UserId, bookings))
+        if (!ClientAccessPolicy.AllowsPhone(currentUser, bookings))
             return null;
 
         var read = await identityGrpcClient.ReadUserPhoneAsync(clientId, cancellationToken);
@@ -147,19 +151,6 @@ public sealed class ClientCardHandlers(
             throw new UpstreamUnavailableException();
 
         return string.IsNullOrEmpty(read.Phone) ? null : read.Phone;
-    }
-
-    internal static bool AllowsPhone(
-        string role,
-        Guid viewerId,
-        IReadOnlyList<Domain.Entities.Booking> bookings)
-    {
-        if (role == AppRoles.Admin)
-            return true;
-        if (role != AppRoles.Manager)
-            return false;
-
-        return bookings.Any(booking => booking.AssignedManagerId == viewerId);
     }
 
     private async Task<IdentityCardProfile> RequireClientAsync(Guid clientId, CancellationToken cancellationToken)
@@ -173,7 +164,7 @@ public sealed class ClientCardHandlers(
         return read.Profile;
     }
 
-    private async Task<IReadOnlyList<Domain.Entities.Booking>> RequireBookingsAsync(
+    private async Task<IReadOnlyList<Domain.Entities.Booking>> RequireVisibleBookingsAsync(
         Guid clientId,
         CancellationToken cancellationToken)
     {
@@ -181,7 +172,38 @@ public sealed class ClientCardHandlers(
         if (bookings.Count == 0)
             throw new NotFoundException(ClientCardMessages.NotFound);
 
+        var managers = await LoadManagersAsync(bookings, cancellationToken);
+        if (!ClientAccessPolicy.CanView(currentUser, bookings, managers))
+            throw new NotFoundException(ClientCardMessages.NotFound);
+
         return bookings;
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, UserSummary>> LoadManagersAsync(
+        IReadOnlyList<Domain.Entities.Booking> bookings,
+        CancellationToken cancellationToken)
+    {
+        var ids = bookings
+            .Select(booking => booking.AssignedManagerId)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+        if (ids.Length == 0)
+            return new Dictionary<Guid, UserSummary>();
+
+        var read = await identityGrpcClient.GetUsersSummariesAsync(ids, cancellationToken);
+        if (read.Kind == IdentityReadKind.Unavailable)
+            throw new UpstreamUnavailableException();
+
+        var managers = new Dictionary<Guid, UserSummary>();
+        foreach (var user in read.Users)
+        {
+            if (Guid.TryParse(user.UserId, out var id))
+                managers[id] = user;
+        }
+
+        return managers;
     }
 
     private async Task<string> AuthorNameAsync(Guid authorId, CancellationToken cancellationToken)

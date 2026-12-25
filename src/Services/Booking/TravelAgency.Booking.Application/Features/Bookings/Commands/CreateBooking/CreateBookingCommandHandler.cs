@@ -60,6 +60,6 @@ public sealed class CreateBookingCommandHandler(
             return null;
 
         var role = await identityGrpcClient.GetUserRoleAsync(managerId, cancellationToken);
-        return role.UserFound && role.Role == AppRoles.Manager ? managerId : null;
+        return role.UserFound && role.Role == AppRoles.Manager && !role.IsBlocked ? managerId : null;
     }
 }

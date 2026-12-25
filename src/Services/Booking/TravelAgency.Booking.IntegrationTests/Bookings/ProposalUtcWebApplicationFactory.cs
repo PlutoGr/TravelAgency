@@ -169,6 +169,11 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
             IdentityGrpcClientMock
                 .Setup(c => c.GetUserSummaryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((UserSummary?)null);
+            IdentityGrpcClientMock
+                .Setup(c => c.GetUsersSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                    IdentityUsersRead.Ok(ids.Select(id => new UserSummary(
+                        id.ToString(), "manager@example.com", "Test", "Manager", "Manager")).ToList()));
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
 

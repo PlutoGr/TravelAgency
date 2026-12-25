@@ -36,7 +36,7 @@ public class CreateProposalCommandHandlerTests
 
     private BookingEntity CreateInProgressBooking()
     {
-        var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null);
+        var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null, ManagerId);
         booking.TransitionTo(BookingStatus.InProgress, ManagerId);
         return booking;
     }

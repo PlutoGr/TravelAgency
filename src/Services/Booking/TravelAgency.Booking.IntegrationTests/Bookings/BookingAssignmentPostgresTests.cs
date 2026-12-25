@@ -59,10 +59,14 @@ public class BookingAssignmentPostgresTests
             httpB.PostAsJsonAsync($"/bookings/{booking.Id}/take", new TakeBookingRequest(null)));
 
         responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
-        var conflict = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
-        using var conflictJson = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync());
-        conflictJson.RootElement.GetProperty("detail").GetString()
-            .Should().Be(BookingAssignmentConflictException.DefaultMessage);
+        var loser = responses.Single(r => r.StatusCode != HttpStatusCode.OK);
+        loser.StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.Forbidden);
+        if (loser.StatusCode == HttpStatusCode.Conflict)
+        {
+            using var conflictJson = JsonDocument.Parse(await loser.Content.ReadAsStringAsync());
+            conflictJson.RootElement.GetProperty("detail").GetString()
+                .Should().Be(BookingAssignmentConflictException.DefaultMessage);
+        }
 
         var winner = responses[0].StatusCode == HttpStatusCode.OK ? httpA : httpB;
         var queuedAfter = await winner.GetFromJsonAsync<List<BookingDto>>("/bookings?assigned=queue");

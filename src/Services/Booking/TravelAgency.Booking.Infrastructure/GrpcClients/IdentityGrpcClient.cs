@@ -32,7 +32,8 @@ public class IdentityGrpcClient : IIdentityGrpcClient
                 response.Email,
                 response.FirstName ?? string.Empty,
                 response.LastName ?? string.Empty,
-                response.Role ?? string.Empty);
+                response.Role ?? string.Empty,
+                response.IsBlocked);
         }
         catch (RpcException ex)
         {
@@ -48,7 +49,7 @@ public class IdentityGrpcClient : IIdentityGrpcClient
             var request = new GetUserSummaryRequest { UserId = userId.ToString() };
             var callOptions = _callOptionsFactory.Create(ct);
             var response = await _client.GetUserSummaryAsync(request, callOptions);
-            return new UserRoleLookup(true, response.Role ?? string.Empty);
+            return new UserRoleLookup(true, response.Role ?? string.Empty, response.IsBlocked);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
@@ -104,6 +105,48 @@ public class IdentityGrpcClient : IIdentityGrpcClient
                 ex.StatusCode,
                 userId);
             return new UserPhoneRead(IdentityReadKind.Unavailable, string.Empty);
+        }
+    }
+
+    public async Task<IdentityUsersRead> GetUsersSummariesAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken ct = default)
+    {
+        var ids = userIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return IdentityUsersRead.Ok([]);
+
+        try
+        {
+            var users = new List<UserSummary>(ids.Length);
+            foreach (var batch in ids.Chunk(100))
+            {
+                var request = new GetUsersSummaryRequest();
+                foreach (var id in batch)
+                    request.UserIds.Add(id.ToString());
+
+                var response = await _client.GetUsersSummaryAsync(request, _callOptionsFactory.Create(ct));
+                foreach (var user in response.Users)
+                {
+                    users.Add(new UserSummary(
+                        user.UserId,
+                        user.Email ?? string.Empty,
+                        user.FirstName ?? string.Empty,
+                        user.LastName ?? string.Empty,
+                        user.Role ?? string.Empty,
+                        user.IsBlocked));
+                }
+            }
+
+            return IdentityUsersRead.Ok(users);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(
+                "gRPC GetUsersSummary failed with {StatusCode} for {Count} users",
+                ex.StatusCode,
+                ids.Length);
+            return IdentityUsersRead.Unavailable();
         }
     }
 }

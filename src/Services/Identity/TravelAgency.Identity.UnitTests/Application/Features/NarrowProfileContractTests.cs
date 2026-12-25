@@ -75,7 +75,7 @@ public class NarrowProfileContractTests
 
         UserSummaryResponse.Descriptor.Fields.InDeclarationOrder()
             .Select(field => field.Name)
-            .Should().Equal("user_id", "email", "first_name", "last_name", "role", "avatar_url", "display_name");
+            .Should().Equal("user_id", "email", "first_name", "last_name", "role", "avatar_url", "display_name", "is_blocked");
         UserPhoneResponse.Descriptor.Fields.InDeclarationOrder()
             .Select(field => field.Name)
             .Should().Equal("user_id", "phone");

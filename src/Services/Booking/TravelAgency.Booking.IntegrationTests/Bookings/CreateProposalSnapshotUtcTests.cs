@@ -45,6 +45,8 @@ public class CreateProposalSnapshotUtcTests
 
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", JwtTokenHelper.GenerateToken(_managerId, AppRoles.Manager));
+        var taken = await _client.PostAsJsonAsync($"/bookings/{booking!.Id}/take", new TakeBookingRequest(null));
+        taken.StatusCode.Should().Be(HttpStatusCode.OK, await taken.Content.ReadAsStringAsync());
         var proposalResponse = await _client.PostAsJsonAsync(
             $"/bookings/{booking!.Id}/proposal",
             new CreateProposalRequest("Снимок в UTC"));

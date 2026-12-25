@@ -127,6 +127,7 @@ public sealed class GetUsersSummaryPostgresTests : IAsyncLifetime
         batch.Role.Should().Be(single.Role);
         batch.AvatarUrl.Should().Be(single.AvatarUrl);
         batch.DisplayName.Should().Be(single.DisplayName);
+        batch.IsBlocked.Should().Be(single.IsBlocked);
     }
 
     private sealed class CommandCounter : DbCommandInterceptor

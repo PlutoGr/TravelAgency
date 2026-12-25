@@ -26,6 +26,8 @@ public sealed class TakeBookingCommandHandler(
         var booking = await bookingRepository.GetByIdAsync(command.BookingId, cancellationToken)
             ?? throw new NotFoundException($"Booking '{command.BookingId}' was not found.");
 
+        BookingAccessPolicy.EnsureCanTake(currentUser, booking);
+
         var previousManagerId = booking.AssignedManagerId;
         var changed = booking.AssignManager(
             currentUser.UserId,
