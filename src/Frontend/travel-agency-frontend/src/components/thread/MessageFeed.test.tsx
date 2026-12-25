@@ -293,8 +293,143 @@ describe('лента сообщений', () => {
     const dialog = screen.getByRole('dialog', { name: 'Просмотр изображения' });
     expect(dialog.querySelector('img')).toHaveAttribute('src', '/api/v1/media/pic');
     expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/pic');
+    expect(screen.getByText('1 из 1')).toBeInTheDocument();
+    expect(screen.getByText('Отель.jpg')).toBeInTheDocument();
+    expect(screen.getByText('2 КБ')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+  });
+
+  it('листает картинки диалога стрелками, клавишами и свайпом, пропуская проверку и блокировку', () => {
+    installScroll();
+    const photo = (id: string, name: string, scanStatus: ThreadFileView['scanStatus'] = 'clean'): ThreadFileView => ({
+      id,
+      name,
+      sizeBytes: id === 'c' ? 4096 : 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus,
+    });
+    render(
+      feed([
+        { ...message('первое'), text: '', files: [photo('a', 'Первое.jpg')] },
+        {
+          ...message('альбом'),
+          text: '',
+          files: [
+            photo('b', 'Альбом.jpg'),
+            photo('b2', 'Альбом 2.jpg'),
+            photo('wait', 'Ждёт.jpg', 'pending'),
+            photo('bad', 'Плохое.jpg', 'blocked'),
+          ],
+        },
+        { ...message('третье'), text: '', files: [photo('c', 'Третье.jpg')] },
+      ]),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Альбом.jpg' }));
+    expect(screen.getByText('2 из 4')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/b');
+    expect(screen.queryByRole('button', { name: 'Открыть фото Ждёт.jpg' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
+    expect(screen.getByText('3 из 4')).toBeInTheDocument();
+    expect(screen.getByText('Альбом 2.jpg')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
+    expect(screen.getByText('4 из 4')).toBeInTheDocument();
+    expect(screen.getByText('Третье.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/c');
+    expect(screen.getByText('4 КБ')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(screen.getByText('3 из 4')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(screen.getByText('1 из 4')).toBeInTheDocument();
+    expect(screen.getByText('Первое.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Предыдущее фото' })).toBeDisabled();
+
+    const stage = screen.getByTestId('chat-image-stage');
+    fireEvent.pointerDown(stage, { clientX: 180, clientY: 40, pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerUp(stage, { clientX: 40, clientY: 44, pointerId: 1, pointerType: 'touch' });
+    expect(screen.getByText('2 из 4')).toBeInTheDocument();
+    fireEvent.pointerDown(stage, { clientX: 40, clientY: 40, pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerUp(stage, { clientX: 190, clientY: 38, pointerId: 1, pointerType: 'touch' });
+    expect(screen.getByText('1 из 4')).toBeInTheDocument();
+  });
+
+  it('увеличивает картинку и сбрасывает масштаб при листании и по кнопке 100%', () => {
+    installScroll();
+    const photo = (id: string, name: string): ThreadFileView => ({
+      id,
+      name,
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    });
+    render(
+      feed([
+        { ...message('первое'), text: '', files: [photo('a', 'Первое.jpg')] },
+        { ...message('второе'), text: '', files: [photo('b', 'Второе.jpg')] },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Первое.jpg' }));
+    const stage = screen.getByTestId('chat-image-stage');
+    expect(stage).toHaveAttribute('data-scale', '1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
+    expect(stage).toHaveAttribute('data-scale', '1.5');
+    fireEvent.click(screen.getByRole('button', { name: 'Уменьшить' }));
+    expect(stage).toHaveAttribute('data-scale', '1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Исходный масштаб' }));
+    expect(stage).toHaveAttribute('data-scale', '1');
+
+    fireEvent.wheel(stage, { deltaY: -80 });
+    expect(stage).toHaveAttribute('data-scale', '1.5');
+    fireEvent.doubleClick(stage);
+    expect(stage).toHaveAttribute('data-scale', '1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Увеличить' }));
+    fireEvent.pointerDown(stage, { clientX: 180, clientY: 40, pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerMove(stage, { clientX: 40, clientY: 44, pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerUp(stage, { clientX: 40, clientY: 44, pointerId: 1, pointerType: 'touch' });
+    expect(screen.getByText('1 из 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
+    expect(screen.getByText('2 из 2')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-image-stage')).toHaveAttribute('data-scale', '1');
+  });
+
+  it('после закрытия галереи оставляет ленту на том же месте', () => {
+    installScroll();
+    render(
+      feed([
+        {
+          ...message('одно'),
+          text: '',
+          files: [
+            {
+              id: 'pic',
+              name: 'Отель.jpg',
+              sizeBytes: 2048,
+              contentType: 'image/jpeg',
+              kind: 'image',
+              scanStatus: 'clean',
+            },
+          ],
+        },
+      ]),
+    );
+    const list = screen.getByTestId('chat-message-list');
+    list.scrollTop = 36;
+    fireEvent.scroll(list);
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+    expect(list.scrollTop).toBe(36);
   });
 
   it('сообщает только видимые проверяемые вложения', () => {

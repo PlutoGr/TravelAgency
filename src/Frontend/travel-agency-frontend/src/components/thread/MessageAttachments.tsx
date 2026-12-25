@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
   AlertCircle,
   Download,
@@ -13,7 +13,6 @@ import {
 import clsx from 'clsx';
 import { formatByteSize, mediaFeedPreviewUrl, mediaOriginalUrl, showsRasterPreview } from '@/utils/media';
 import HighlightedText from './HighlightedText';
-import ImagePreview from './ImagePreview';
 
 export type ThreadFileView = {
   id: string;
@@ -27,6 +26,9 @@ export type ThreadFileView = {
 type MessageAttachmentsProps = {
   files: ThreadFileView[];
   own: boolean;
+  failed: Record<string, true>;
+  onFail: (id: string) => void;
+  onOpen: (file: ThreadFileView) => void;
   onLayout?: () => void;
   query?: string;
   current?: boolean;
@@ -90,13 +92,14 @@ function albumTileClass(count: number, index: number): string {
 export default function MessageAttachments({
   files,
   own,
+  failed,
+  onFail,
+  onOpen,
   onLayout,
   query = '',
   current = false,
   caption,
 }: MessageAttachmentsProps) {
-  const [failed, setFailed] = useState<Record<string, true>>({});
-  const [open, setOpen] = useState<ThreadFileView | null>(null);
   const muted = own ? 'text-white/75' : 'text-warm-gray';
   const album = files.filter((file) => isAlbumTile(file, failed));
   const grouped = album.length >= 2;
@@ -124,9 +127,9 @@ export default function MessageAttachments({
               own={own}
               className={albumTileClass(album.length, index)}
               square={!(album.length === 3 && index === 0)}
-              onOpen={() => setOpen(file)}
+              onOpen={() => onOpen(file)}
               onLayout={onLayout}
-              onFail={() => setFailed((prev) => ({ ...prev, [file.id]: true }))}
+              onFail={() => onFail(file.id)}
             />
           ))}
         </div>
@@ -146,14 +149,14 @@ export default function MessageAttachments({
                     own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
                   )}
                   aria-label={`Открыть фото ${name}`}
-                  onClick={() => setOpen(file)}
+                  onClick={() => onOpen(file)}
                 >
                   <img
                     src={mediaFeedPreviewUrl(file.id)}
                     alt=""
                     className="max-h-48 w-full object-cover"
                     onLoad={onLayout}
-                    onError={() => setFailed((prev) => ({ ...prev, [file.id]: true }))}
+                    onError={() => onFail(file.id)}
                   />
                 </button>
               );
@@ -174,14 +177,6 @@ export default function MessageAttachments({
         </div>
       )}
       {grouped && caption ? <div className="mt-1">{caption}</div> : null}
-      {open && (
-        <ImagePreview
-          mediaId={open.id}
-          name={displayName(open)}
-          sizeBytes={open.sizeBytes}
-          onClose={() => setOpen(null)}
-        />
-      )}
     </div>
   );
 }

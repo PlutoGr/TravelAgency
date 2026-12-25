@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
+import { collectChatGalleryImages } from './chatGallery';
+import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
 
@@ -115,6 +117,13 @@ export default function MessageFeed({
   const revealedToken = useRef<string | null>(null);
   const searchToken = useRef(0);
   const lastSearchId = useRef<string | null>(null);
+  const savedScroll = useRef<number | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [failed, setFailed] = useState<Record<string, true>>({});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const gallery = useMemo(() => collectChatGalleryImages(messages, failed), [failed, messages]);
+  const openIndex = openId ? gallery.findIndex((image) => image.id === openId) : -1;
+  const viewing = openIndex >= 0;
   let lastDay = '';
 
   useLayoutEffect(() => {
@@ -227,6 +236,26 @@ export default function MessageFeed({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (viewing || savedScroll.current == null) return;
+    const element = scrollerRef.current;
+    if (element) element.scrollTop = savedScroll.current;
+    savedScroll.current = null;
+    openerRef.current?.focus();
+    openerRef.current = null;
+  }, [viewing]);
+
+  function openImage(file: ThreadFileView) {
+    const element = scrollerRef.current;
+    savedScroll.current = element ? element.scrollTop : 0;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpenId(file.id);
+  }
+
+  function closeImage() {
+    setOpenId(null);
+  }
+
   return (
     <div
       ref={scrollerRef}
@@ -336,6 +365,9 @@ export default function MessageFeed({
                     <MessageAttachments
                       files={message.files}
                       own={message.own}
+                      failed={failed}
+                      onFail={(id) => setFailed((prev) => ({ ...prev, [id]: true }))}
+                      onOpen={openImage}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
                       caption={
@@ -408,6 +440,17 @@ export default function MessageFeed({
         </p>
       )}
       </div>
+      {viewing && (
+        <ImagePreview
+          images={gallery}
+          index={openIndex}
+          onIndexChange={(next) => {
+            const image = gallery[next];
+            if (image) setOpenId(image.id);
+          }}
+          onClose={closeImage}
+        />
+      )}
     </div>
   );
 }
