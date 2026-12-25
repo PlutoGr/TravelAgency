@@ -19,6 +19,7 @@ import { Card, Button, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
 import { PageTransition } from '@/components/common';
 import { formatDate, formatBookingId } from '@/utils/format';
+import { managerHasNoRights, RIGHTS_GRANT_HINT } from '@/domain/rights';
 
 const KPI_CONFIG: {
   key: BookingStatus;
@@ -97,6 +98,67 @@ export default function ManagerDashboardPage() {
   const greeting = user
     ? `Добро пожаловать, ${user.firstName}!`
     : 'Добро пожаловать!';
+
+  if (managerHasNoRights(user?.role, user?.rights)) {
+    return (
+      <PageTransition>
+        <div className="space-y-6">
+          <div>
+            <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">Дашборд</h1>
+            <p className="mt-2 text-sm text-warm-gray">
+              {user ? `Здравствуйте, ${user.firstName}. ` : ''}
+              Пока вам включены только базовые возможности. Дополнительные права выдаёт администратор
+              или главный менеджер.
+            </p>
+          </div>
+          <Card className="border-l-4 border-l-primary p-5">
+            <p className="text-sm text-dark">
+              <span className="font-medium">Как начать. </span>
+              Новые обращения клиентов без заявки видны всем менеджерам в «Сообщениях», вкладка
+              «Общие»: можно ответить первым. Чтобы брать заявки из очереди и работать с чужими
+              клиентами, попросите включить нужные права.
+            </p>
+          </Card>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card className="p-5">
+              <h2 className="font-heading text-lg font-semibold text-dark">Вам доступно</h2>
+              <ul className="mt-4 space-y-3 text-sm text-dark">
+                <li>Свои клиенты и заявки: те, что закреплены за вами</li>
+                <li>Новые клиенты без заявки: чат во вкладке «Общие»</li>
+                <li>Телефоны своих клиентов</li>
+                <li>Своя визитка и фото на странице менеджера</li>
+              </ul>
+            </Card>
+            <Card className="p-5">
+              <h2 className="font-heading text-lg font-semibold text-dark">Пока не включено</h2>
+              <ul className="mt-4 space-y-3 text-sm text-dark">
+                <li>
+                  <span className="font-medium">Брать заявки из очереди</span>
+                  <span className="mt-0.5 block text-warm-gray">очередь заявок без менеджера вам не показывается</span>
+                </li>
+                <li>
+                  <span className="font-medium">Клиенты других менеджеров</span>
+                  <span className="mt-0.5 block text-warm-gray">чужие чаты, клиенты и заявки закрыты</span>
+                </li>
+                <li className="font-medium">Телефоны чужих клиентов</li>
+                <li className="font-medium">Вести чужие заявки</li>
+                <li>
+                  <span className="font-medium">
+                    Витрина, модерация отзывов, управление правами и сотрудниками, настройки сайта
+                  </span>
+                  <span className="mt-0.5 block text-warm-gray">эти разделы скрыты</span>
+                </li>
+              </ul>
+            </Card>
+          </div>
+          <Card className="p-5">
+            <h2 className="font-heading text-lg font-semibold text-dark">Кто выдаёт права</h2>
+            <p className="mt-2 text-sm text-warm-gray">{RIGHTS_GRANT_HINT} Напишите, что вам нужно.</p>
+          </Card>
+        </div>
+      </PageTransition>
+    );
+  }
 
   if (isError) {
     return (

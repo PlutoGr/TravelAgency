@@ -86,6 +86,8 @@ export type User = {
   avatar?: string;
   role: 'client' | 'manager' | 'admin';
   createdAt: string;
+  /** Снимок кодов прав из `GET /auth/me`. У клиента пусто, у администратора все девять. */
+  rights?: string[];
 };
 
 export type BookingStatus =

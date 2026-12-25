@@ -8,7 +8,8 @@ export type StaffRouteDef = {
 /** Панель менеджера. Админ входит по иерархии, даже если в списке только manager. */
 export const MANAGER_AREA_ROLES = ['manager', 'admin'] as const satisfies readonly AppRole[];
 
-export const ADMIN_AREA_ROLES = ['admin'] as const satisfies readonly AppRole[];
+/** Кабинет администрирования: администратор и менеджер. Пункт дальше решает право. */
+export const ADMIN_AREA_ROLES = ['manager', 'admin'] as const satisfies readonly AppRole[];
 
 export const MANAGER_ROUTE_DEFS: readonly StaffRouteDef[] = [
   { path: 'manager', url: '/manager' },
@@ -20,6 +21,8 @@ export const MANAGER_ROUTE_DEFS: readonly StaffRouteDef[] = [
   { path: 'manager/tours', url: '/manager/tours' },
   { path: 'manager/clients', url: '/manager/clients' },
   { path: 'manager/clients/:id', url: '/manager/clients/11111111-1111-1111-1111-111111111111' },
+  { path: 'manager/managers', url: '/manager/managers' },
+  { path: 'manager/managers/:userId', url: '/manager/managers/11111111-1111-1111-1111-111111111111' },
 ];
 
 export const ADMIN_ROUTE_DEFS: readonly StaffRouteDef[] = [

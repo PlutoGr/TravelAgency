@@ -20,6 +20,8 @@ import { PageTransition } from '@/components/common';
 import DateField from '@/components/common/DateField';
 import { bookingTourTitle } from '@/api/bookings';
 import { formatDate, formatBookingId } from '@/utils/format';
+import { hasRight, RIGHT } from '@/domain/rights';
+import { useAuthStore } from '@/store/authStore';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Все статусы' },
@@ -38,6 +40,11 @@ const BREADCRUMBS = [
 ];
 
 export default function ManagerBookingsPage() {
+  const user = useAuthStore((state) => state.user);
+  const hidesQueueAndForeign =
+    user?.role === 'manager' &&
+    !hasRight(user.role, user.rights, RIGHT.takeQueue) &&
+    !hasRight(user.role, user.rights, RIGHT.manageForeignBookings);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -261,12 +268,25 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  <p className="text-base font-medium">
-                    Бронирования не найдены
-                  </p>
-                  <p className="mt-1 text-sm">
-                    Попробуйте изменить параметры поиска
-                  </p>
+                  {hidesQueueAndForeign && !searchQuery.trim() && !statusFilter && !createdFrom && !createdTo ? (
+                    <>
+                      <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
+                      <p className="mx-auto mt-2 max-w-xl text-sm">
+                        Здесь появятся заявки, закреплённые за вами. Очередь заявок без менеджера и
+                        заявки других менеджеров вам не показываются, пока не включены права «Брать
+                        заявки из очереди» и «Вести чужие заявки».
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-base font-medium">
+                        Бронирования не найдены
+                      </p>
+                      <p className="mt-1 text-sm">
+                        Попробуйте изменить параметры поиска
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </Card>
@@ -311,9 +331,20 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  <p className="text-base font-medium">
-                    Бронирования не найдены
-                  </p>
+                  {hidesQueueAndForeign && !searchQuery.trim() && !statusFilter && !createdFrom && !createdTo ? (
+                    <>
+                      <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
+                      <p className="mx-auto mt-2 max-w-xl text-sm">
+                        Здесь появятся заявки, закреплённые за вами. Очередь заявок без менеджера и
+                        заявки других менеджеров вам не показываются, пока не включены права «Брать
+                        заявки из очереди» и «Вести чужие заявки».
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-base font-medium">
+                      Бронирования не найдены
+                    </p>
+                  )}
                 </div>
               )}
             </div>

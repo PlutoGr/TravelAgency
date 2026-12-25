@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { snapshotForRole } from '@/domain/rights';
 import type {
   LoginRequest,
   RegisterRequest,
@@ -16,6 +17,7 @@ type UserProfileDto = {
   role: string;
   createdAt: string;
   avatarUrl?: string | null;
+  rights?: string[] | null;
 };
 
 export type UserRole = 'client' | 'manager' | 'admin';
@@ -31,6 +33,7 @@ export function mapUserProfileDtoToUser(dto: UserProfileDto): User {
     avatar: dto.avatarUrl ?? undefined,
     role: dto.role.toLowerCase() as UserRole,
     createdAt: dto.createdAt,
+    rights: snapshotForRole(dto.role.toLowerCase(), dto.rights),
   };
 }
 

@@ -56,6 +56,7 @@ describe('auth API', () => {
         phone: '',
         role: 'client',
         createdAt: '2025-01-01T00:00:00Z',
+        rights: [],
       });
     });
 
@@ -142,7 +143,36 @@ describe('auth API', () => {
         phone: '',
         role: 'admin',
         createdAt: '2025-01-03T00:00:00Z',
+        rights: [
+          'others-clients',
+          'foreign-phones',
+          'take-queue',
+          'manage-foreign-bookings',
+          'showcase',
+          'moderate-reviews',
+          'manage-manager-rights',
+          'manage-staff',
+          'site-settings',
+        ],
       });
+    });
+
+    it('кладёт снимок прав менеджера из /auth/me и отбрасывает неизвестный код', async () => {
+      mockApiClient.get.mockResolvedValue({
+        data: {
+          id: 'u-rights',
+          email: 'mgr@b.com',
+          firstName: 'Мария',
+          lastName: 'Лебедева',
+          phone: null,
+          role: 'manager',
+          createdAt: '2025-01-03T00:00:00Z',
+          rights: ['take-queue', 'unknown', 'others-clients'],
+        },
+      });
+
+      const result = await auth.getMe();
+      expect(result.rights).toEqual(['others-clients', 'take-queue']);
     });
 
     it('maps null phone to empty string', async () => {
@@ -308,6 +338,20 @@ describe('auth API', () => {
           avatar: '/api/v1/media/files/abc/a256',
           role: role.toLowerCase(),
           createdAt: '2026-01-01T00:00:00Z',
+          rights:
+            role === 'Admin'
+              ? [
+                  'others-clients',
+                  'foreign-phones',
+                  'take-queue',
+                  'manage-foreign-bookings',
+                  'showcase',
+                  'moderate-reviews',
+                  'manage-manager-rights',
+                  'manage-staff',
+                  'site-settings',
+                ]
+              : [],
         });
         expect(mapped).not.toHaveProperty('city');
         expect(mapped).not.toHaveProperty('passport');

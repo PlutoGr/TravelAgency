@@ -31,7 +31,7 @@ export default function Header() {
   const { user, isAuthenticated, isLoading, logout, profileUnread, retryProfile } = useAuthStore();
   useChatUnread(user?.role);
   const unread = useUnreadStore();
-  const chrome = cabinetChrome(pathname, user?.role);
+  const chrome = cabinetChrome(pathname, user?.role, user?.rights);
   const cabinetItems = withMessageBadges(chrome.items, user?.role, unread);
   const menuHasUnread = cabinetItems.some((item) => (item.badge ?? 0) > 0);
   const { isMobileMenuOpen, toggleMobileMenu, closeMobileMenu, openAuthModal } =
