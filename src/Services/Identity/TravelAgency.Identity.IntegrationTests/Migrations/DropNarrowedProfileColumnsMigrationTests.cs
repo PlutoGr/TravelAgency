@@ -137,7 +137,7 @@ public class DropNarrowedProfileColumnsMigrationTests : IAsyncLifetime
             await db.Database.EnsureDeletedAsync();
             await db.Database.MigrateAsync(beforeCard);
             db.GetService<IMigrationsAssembly>().Migrations.Last().Key
-                .Should().Be("20261225203434_AddUserAdminRightsAudit");
+                .Should().Be("20261225213946_AddPendingReturnAndQueueAudit");
 
             await db.Database.ExecuteSqlRawAsync(
                 """
