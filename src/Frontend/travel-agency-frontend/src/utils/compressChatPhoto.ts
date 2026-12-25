@@ -81,6 +81,77 @@ function orientationFromExif(app1: Uint8Array): number | null {
   return null;
 }
 
+/** Размер кадра JPEG из SOF. Пусто, если маркера нет. */
+export function readJpegSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    const marker = bytes[offset + 1] ?? 0;
+    if (marker === 0xda || marker === 0xd9) break;
+    const size = ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
+    if (size < 2 || offset + 2 + size > bytes.length) break;
+    if (marker >= 0xc0 && marker <= 0xc3 && size >= 7) {
+      const height = ((bytes[offset + 5] ?? 0) << 8) | (bytes[offset + 6] ?? 0);
+      const width = ((bytes[offset + 7] ?? 0) << 8) | (bytes[offset + 8] ?? 0);
+      if (width > 0 && height > 0) return { width, height };
+    }
+    offset += 2 + size;
+  }
+  return null;
+}
+
+/** Браузер уже применил EXIF: стороны совпали с повёрнутым кадром, а не с SOF. */
+export function browserAlreadyOriented(
+  decodedWidth: number,
+  decodedHeight: number,
+  stored: { width: number; height: number } | null,
+  orientation: number,
+): boolean {
+  if (!stored || orientation < 5 || orientation > 8) return false;
+  if (stored.width === stored.height) return false;
+  return decodedWidth === stored.height && decodedHeight === stored.width;
+}
+
+/** Рисует кадр на холст уже с учётом ориентации EXIF. Размер холста — ориентированный. */
+export function drawOrientedImage(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  orientation: number,
+  targetWidth: number,
+  targetHeight: number,
+): void {
+  ctx.save();
+  switch (orientation) {
+    case 2:
+      ctx.transform(-1, 0, 0, 1, targetWidth, 0);
+      break;
+    case 3:
+      ctx.transform(-1, 0, 0, -1, targetWidth, targetHeight);
+      break;
+    case 4:
+      ctx.transform(1, 0, 0, -1, 0, targetHeight);
+      break;
+    case 5:
+      ctx.transform(0, 1, 1, 0, 0, 0);
+      break;
+    case 6:
+      ctx.transform(0, 1, -1, 0, targetWidth, 0);
+      break;
+    case 7:
+      ctx.transform(0, -1, -1, 0, targetWidth, targetHeight);
+      break;
+    case 8:
+      ctx.transform(0, -1, 1, 0, 0, targetHeight);
+      break;
+    default:
+      break;
+  }
+  const swap = orientation >= 5 && orientation <= 8;
+  ctx.drawImage(image, 0, 0, swap ? targetHeight : targetWidth, swap ? targetWidth : targetHeight);
+  ctx.restore();
+}
+
 /** Анимированный WebP: чанк ANIM или флаг анимации в VP8X. */
 export function isAnimatedWebp(bytes: Uint8Array): boolean {
   if (bytes.length < 16) return false;
@@ -152,41 +223,61 @@ type OrientedBitmap = {
   close: () => void;
 };
 
+function orientedBitmap(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  orientation: number,
+  close: () => void,
+): OrientedBitmap {
+  return {
+    width,
+    height,
+    draw: (ctx, targetWidth, targetHeight) =>
+      drawOrientedImage(ctx, source, orientation, targetWidth, targetHeight),
+    close,
+  };
+}
+
 async function decodeOriented(file: File, bytes: Uint8Array): Promise<OrientedBitmap> {
+  const orientation = readJpegOrientation(bytes);
+  const stored = readJpegSize(bytes);
+
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      return {
-        width: bitmap.width,
-        height: bitmap.height,
-        draw: (ctx, width, height) => ctx.drawImage(bitmap, 0, 0, width, height),
-        close: () => bitmap.close(),
-      };
+      return orientedBitmap(bitmap, bitmap.width, bitmap.height, 1, () => bitmap.close());
     } catch {
-      // Дальше запасной путь через Image и ручной поворот.
+      // Дальше сырой кадр или Image.
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const already = browserAlreadyOriented(bitmap.width, bitmap.height, stored, orientation);
+      const swap = !already && orientation >= 5 && orientation <= 8;
+      return orientedBitmap(
+        bitmap,
+        swap ? bitmap.height : bitmap.width,
+        swap ? bitmap.width : bitmap.height,
+        already ? 1 : orientation,
+        () => bitmap.close(),
+      );
+    } catch {
+      // Дальше Image.
     }
   }
 
-  const orientation = readJpegOrientation(bytes);
   const url = URL.createObjectURL(file);
   try {
     const image = await loadImage(url);
-    const swap = orientation >= 5 && orientation <= 8;
-    const width = swap ? image.height : image.width;
-    const height = swap ? image.width : image.height;
-    return {
-      width,
-      height,
-      draw: (ctx, targetWidth, targetHeight) => {
-        ctx.save();
-        applyOrientation(ctx, orientation, targetWidth, targetHeight);
-        const drawWidth = swap ? targetHeight : targetWidth;
-        const drawHeight = swap ? targetWidth : targetHeight;
-        ctx.drawImage(image, 0, 0, drawWidth, drawHeight);
-        ctx.restore();
-      },
-      close: () => undefined,
-    };
+    const already = browserAlreadyOriented(image.naturalWidth, image.naturalHeight, stored, orientation);
+    const swap = !already && orientation >= 5 && orientation <= 8;
+    return orientedBitmap(
+      image,
+      swap ? image.naturalHeight : image.naturalWidth,
+      swap ? image.naturalWidth : image.naturalHeight,
+      already ? 1 : orientation,
+      () => undefined,
+    );
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -199,47 +290,6 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     image.onerror = () => reject(new Error('image'));
     image.src = url;
   });
-}
-
-function applyOrientation(
-  ctx: CanvasRenderingContext2D,
-  orientation: number,
-  width: number,
-  height: number,
-): void {
-  switch (orientation) {
-    case 2:
-      ctx.translate(width, 0);
-      ctx.scale(-1, 1);
-      break;
-    case 3:
-      ctx.translate(width, height);
-      ctx.rotate(Math.PI);
-      break;
-    case 4:
-      ctx.translate(0, height);
-      ctx.scale(1, -1);
-      break;
-    case 5:
-      ctx.rotate(0.5 * Math.PI);
-      ctx.scale(1, -1);
-      break;
-    case 6:
-      ctx.rotate(0.5 * Math.PI);
-      ctx.translate(0, -height);
-      break;
-    case 7:
-      ctx.rotate(0.5 * Math.PI);
-      ctx.translate(width, -height);
-      ctx.scale(-1, 1);
-      break;
-    case 8:
-      ctx.rotate(-0.5 * Math.PI);
-      ctx.translate(-width, 0);
-      break;
-    default:
-      break;
-  }
 }
 
 async function encodeCanvas(

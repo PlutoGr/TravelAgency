@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  browserAlreadyOriented,
   canSendChatPhoto,
   compressChatPhoto,
+  drawOrientedImage,
   fitChatPhotoSize,
   isAnimatedWebp,
   readJpegOrientation,
@@ -61,6 +63,26 @@ describe('compressChatPhoto helpers', () => {
     expect(isAnimatedWebp(webpWithAnim())).toBe(true);
     expect(isAnimatedWebp(new Uint8Array([0x52, 0x49, 0x46, 0x46]))).toBe(false);
   });
+
+  it('не крутит повторно кадр, который браузер уже повернул', () => {
+    expect(browserAlreadyOriented(100, 200, { width: 200, height: 100 }, 6)).toBe(true);
+    expect(browserAlreadyOriented(200, 100, { width: 200, height: 100 }, 6)).toBe(false);
+    expect(browserAlreadyOriented(100, 200, { width: 200, height: 100 }, 1)).toBe(false);
+  });
+
+  it('для ориентации 6 ставит матрицу по ориентированному холсту и рисует неповернутый кадр', () => {
+    const transform = vi.fn();
+    const drawImage = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      transform,
+      drawImage,
+    } as unknown as CanvasRenderingContext2D;
+    drawOrientedImage(ctx, {} as CanvasImageSource, 6, 120, 160);
+    expect(transform).toHaveBeenCalledWith(0, 1, -1, 0, 120, 0);
+    expect(drawImage).toHaveBeenCalledWith({}, 0, 0, 160, 120);
+  });
 });
 
 describe('compressChatPhoto', () => {
@@ -91,7 +113,7 @@ describe('compressChatPhoto', () => {
     const canvas = {
       width: 0,
       height: 0,
-      getContext: () => ({ drawImage }),
+      getContext: () => ({ drawImage, save: vi.fn(), restore: vi.fn(), transform: vi.fn() }),
       toBlob: (callback: (blob: Blob | null) => void) => {
         callback(new Blob([new ArrayBuffer(200)], { type: 'image/jpeg' }));
       },
