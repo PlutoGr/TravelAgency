@@ -2557,6 +2557,88 @@ describe('файлы в переписке', () => {
     expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
   });
 
+  it('правка черновика после сбоя пачки не повторяет старый clientMessageId', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `edit-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`правка-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('правка-11.txt')).toBeInTheDocument();
+    const failedId = vi.mocked(sendMyMessage).mock.calls[1]?.[0].clientMessageId;
+    fireEvent.change(screen.getByLabelText('Сообщение'), { target: { value: 'Новая подпись' } });
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => saved(body, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(sendMyMessage).mock.calls[2]?.[0]).toMatchObject({
+      text: 'Новая подпись',
+      attachmentIds: ['edit-11'],
+    });
+    expect(vi.mocked(sendMyMessage).mock.calls[2]?.[0].clientMessageId).not.toBe(failedId);
+  });
+
+  it('повтор пачки не прячет уже сохранённое сообщение после эха', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `hide-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`эхо-повтор-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('эхо-повтор-11.txt')).toBeInTheDocument();
+    const failed = vi.mocked(sendMyMessage).mock.calls[1]?.[0];
+    await act(async () => {
+      emit('onMessage', 'conv-1', {
+        ...saved({ clientMessageId: failed?.clientMessageId ?? '', text: '' }, 2),
+        attachments: [
+          {
+            mediaId: 'hide-11',
+            fileName: 'эхо-повтор-11.txt',
+            sizeBytes: 4,
+            contentType: 'text/plain',
+            kind: 'file',
+            scanStatus: 'pending',
+          },
+        ],
+      });
+    });
+    expect(await screen.findAllByText('эхо-повтор-11.txt')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument());
+    expect(sendMyMessage).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('эхо-повтор-11.txt')).toHaveLength(1);
+    expect(screen.queryByText('не отправлено')).not.toBeInTheDocument();
+  });
+
   it('готовые файлы уходят при ошибке 429, а неудавшиеся остаются с повтором', async () => {
     vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
       if (file.name === 'лимит.txt') {

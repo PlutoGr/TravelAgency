@@ -15,22 +15,28 @@ export type ComposerFile = {
   file: File | null;
 };
 
+export type ComposerRetry = {
+  clientMessageId: string;
+  text: string;
+  attachmentIds: string[];
+};
+
 export type ComposerSnapshot = {
   text: string;
   files: ComposerFile[];
   notice: string | null;
-  retryClientMessageId: string | null;
+  retry: ComposerRetry | null;
 };
 
 type Bucket = {
   text: string;
   files: ComposerFile[];
   notice: string | null;
-  retryClientMessageId: string | null;
+  retry: ComposerRetry | null;
 };
 
 const EMPTY_FILES: ComposerFile[] = [];
-const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null, retryClientMessageId: null };
+const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null, retry: null };
 /** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
 export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
 
@@ -105,12 +111,22 @@ export function writeComposerNotice(key: string, notice: string | null): void {
   notify(name);
 }
 
-export function writeComposerRetryId(key: string, retryClientMessageId: string | null): void {
+export function writeComposerRetry(key: string, retry: ComposerRetry | null): void {
   const name = resolveKey(key);
   const bucket = ensure(name);
-  if (bucket.retryClientMessageId === retryClientMessageId) return;
-  bucket.retryClientMessageId = retryClientMessageId;
+  bucket.retry = retry;
   notify(name);
+}
+
+export function sameComposerRetry(
+  retry: ComposerRetry | null,
+  text: string,
+  attachments: { mediaId: string }[],
+): boolean {
+  if (!retry) return false;
+  if (retry.text !== text) return false;
+  if (retry.attachmentIds.length !== attachments.length) return false;
+  return retry.attachmentIds.every((id, index) => id === attachments[index]?.mediaId);
 }
 
 export function enqueueComposerFiles(
@@ -189,7 +205,7 @@ export function composerDraftEpoch(): number {
 export function takeOutgoing(key: string): {
   text: string;
   attachments: ThreadAttachment[];
-  retryClientMessageId: string | null;
+  retry: ComposerRetry | null;
 } | null {
   const name = resolveKey(key);
   const bucket = buckets.get(name);
@@ -200,14 +216,14 @@ export function takeOutgoing(key: string): {
   const ready = bucket.files.filter((item) => item.phase === 'ready' && item.mediaId);
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
-  const retryClientMessageId = bucket.retryClientMessageId;
+  const retry = bucket.retry;
   bucket.text = '';
-  bucket.retryClientMessageId = null;
+  bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
   notify(name);
   return {
     text,
-    retryClientMessageId,
+    retry,
     attachments: ready.map((item) => ({
       mediaId: item.mediaId ?? '',
       fileName: item.name,
@@ -252,7 +268,7 @@ export function adoptComposerDraft(from: string, to: string): void {
   const target = ensure(targetKey);
   if (target.text === '') target.text = source.text;
   if (target.notice == null) target.notice = source.notice;
-  if (target.retryClientMessageId == null) target.retryClientMessageId = source.retryClientMessageId;
+  if (target.retry == null) target.retry = source.retry;
   const present = new Set(target.files.map((item) => item.key));
   target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
   buckets.delete(sourceKey);
@@ -297,7 +313,7 @@ export function resetComposerDraftsForTests(): void {
 function ensure(key: string): Bucket {
   const existing = buckets.get(key);
   if (existing) return existing;
-  const created: Bucket = { text: '', files: [], notice: null, retryClientMessageId: null };
+  const created: Bucket = { text: '', files: [], notice: null, retry: null };
   buckets.set(key, created);
   return created;
 }

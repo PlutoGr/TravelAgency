@@ -38,10 +38,11 @@ import {
   removeComposerFile,
   restoreOutgoingAttachments,
   retryComposerFile,
+  sameComposerRetry,
   subscribeComposerDraft,
   takeOutgoing,
   writeComposerNotice,
-  writeComposerRetryId,
+  writeComposerRetry,
   writeComposerText,
   type ComposerFile,
 } from '@/store/composerDraft';
@@ -78,6 +79,16 @@ function visibleIn(options: SessionOptions, message: ThreadMessage): boolean {
 
 function fullThread(options: SessionOptions): boolean {
   return !options.bookingId && !options.withoutBooking;
+}
+
+function confirmedByClientId(list: ThreadMessage[], clientMessageId: string): ThreadMessage | undefined {
+  return list.find(
+    (item) =>
+      item.clientMessageId === clientMessageId &&
+      !item.id.startsWith('local:') &&
+      item.delivery !== 'failed' &&
+      item.delivery !== 'sending',
+  );
 }
 
 function queryOf(options: SessionOptions, extra: MessageQuery = {}): MessageQuery {
@@ -418,7 +429,11 @@ export function useConversationSession(options: SessionOptions) {
       attachments,
       delivery: 'sending',
     };
-    remember(upsertMessage(messagesRef.current, draftMessage));
+    // Уже сохранённое сообщение с тем же clientMessageId не подменяется локальным
+    // пузырём: иначе повтор после эха прячет подтверждённую строку при новом отказе.
+    if (!confirmedByClientId(messagesRef.current, clientMessageId)) {
+      remember(upsertMessage(messagesRef.current, draftMessage));
+    }
     let timedOut = false;
     const timer = window.setTimeout(() => {
       timedOut = true;
@@ -480,6 +495,7 @@ export function useConversationSession(options: SessionOptions) {
     if (chunks.length === 0) chunks.push([]);
     const started = composerDraftEpoch();
     const bornLater = !current.exists || !current.conversationId;
+    const reuseRetry = sameComposerRetry(outgoing.retry, outgoing.text, chunks[0] ?? []);
     sendingBatch.current = true;
     setSending(true);
     void (async () => {
@@ -490,17 +506,19 @@ export function useConversationSession(options: SessionOptions) {
           if (composerDraftEpoch() !== started) return;
           const text = index === 0 ? outgoing.text : '';
           const clientMessageId =
-            index === 0 && outgoing.retryClientMessageId ? outgoing.retryClientMessageId : newClientMessageId();
+            index === 0 && reuseRetry && outgoing.retry
+              ? outgoing.retry.clientMessageId
+              : newClientMessageId();
+          const already = confirmedByClientId(messagesRef.current, clientMessageId);
+          if (already) {
+            sentAny = true;
+            if (bornLater && !born) born = already;
+            continue;
+          }
           const result = await deliver(clientMessageId, text, chunks[index] ?? [], false);
           if (composerDraftEpoch() !== started) return;
           if (!result.ok) {
-            const delivered = messagesRef.current.find(
-              (item) =>
-                item.clientMessageId === clientMessageId &&
-                !item.id.startsWith('local:') &&
-                item.delivery !== 'failed' &&
-                item.delivery !== 'sending',
-            );
+            const delivered = confirmedByClientId(messagesRef.current, clientMessageId);
             if (delivered) {
               sentAny = true;
               if (bornLater && !born) born = delivered;
@@ -518,7 +536,11 @@ export function useConversationSession(options: SessionOptions) {
               restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover]);
               if (index === 0 && outgoing.text !== '') writeComposerText(restoreKey, outgoing.text);
               writeComposerNotice(restoreKey, BATCH_SEND_FAILED);
-              writeComposerRetryId(restoreKey, clientMessageId);
+              writeComposerRetry(restoreKey, {
+                clientMessageId,
+                text: index === 0 ? outgoing.text : '',
+                attachmentIds: failedChunk.map((item) => item.mediaId),
+              });
               remember(
                 messagesRef.current.filter(
                   (item) =>
