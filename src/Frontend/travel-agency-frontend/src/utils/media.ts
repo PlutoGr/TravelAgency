@@ -44,7 +44,7 @@ export function mediaFeedPreviewUrl(mediaId: string): string {
 /** 25 МиБ включительно — предел вложения чата. */
 export const CHAT_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
 
-/** Сколько файлов уходит одним сообщением. В API верхняя граница 100. */
+/** Сколько файлов уходит одним сообщением. Выбранные сверх этого делятся на следующие сообщения. В API верхняя граница 100. */
 export const CHAT_ATTACHMENTS_PER_MESSAGE = 10;
 
 const RASTER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);

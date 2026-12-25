@@ -425,6 +425,7 @@ export default function ConversationPane({
         value={session.draft}
         onChange={session.changeDraft}
         onSubmit={session.sendDraft}
+        disabled={session.sending}
         autoFocus={!showBack && !dialogSearch.open}
         notice={session.fileNotice}
         attachments={session.files.map((item) => ({

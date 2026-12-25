@@ -36,7 +36,7 @@ function failureOf(error: unknown): ChatUploadError {
       return new ChatUploadError('Файл не принят. Проверьте размер: не больше 25 МБ.', false);
     }
     if (status === 403) return new ChatUploadError('Этот файл нельзя прикрепить в этот диалог.', false);
-    if (status === 429) return new ChatUploadError('Слишком много файлов за час. Попробуйте позже.', false);
+    if (status === 429) return new ChatUploadError('Слишком много файлов за час. Попробуйте позже.', true);
     if (status === 503) return new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true);
   }
   return new ChatUploadError('Не удалось загрузить файл. Попробуйте ещё раз.', true);

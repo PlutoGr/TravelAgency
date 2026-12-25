@@ -1,10 +1,6 @@
 import { ChatUploadError, deleteChatAttachment, uploadChatAttachment } from '@/api/chatAttachment';
 import { type ThreadAttachment } from '@/api/chatModel';
-import {
-  CHAT_ATTACHMENTS_PER_MESSAGE,
-  guessAttachmentKind,
-  localAttachmentProblem,
-} from '@/utils/media';
+import { guessAttachmentKind, localAttachmentProblem } from '@/utils/media';
 
 export type ComposerFile = {
   key: string;
@@ -19,18 +15,28 @@ export type ComposerFile = {
   file: File | null;
 };
 
+export type ComposerRetry = {
+  clientMessageId: string;
+  text: string;
+  attachmentIds: string[];
+};
+
 export type ComposerSnapshot = {
   text: string;
   files: ComposerFile[];
+  notice: string | null;
+  retry: ComposerRetry | null;
 };
 
 type Bucket = {
   text: string;
   files: ComposerFile[];
+  notice: string | null;
+  retry: ComposerRetry | null;
 };
 
 const EMPTY_FILES: ComposerFile[] = [];
-const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES };
+const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null, retry: null };
 /** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
 export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
 
@@ -97,6 +103,32 @@ export function writeComposerText(key: string, text: string): void {
   notify(name);
 }
 
+export function writeComposerNotice(key: string, notice: string | null): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  if (bucket.notice === notice) return;
+  bucket.notice = notice;
+  notify(name);
+}
+
+export function writeComposerRetry(key: string, retry: ComposerRetry | null): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  bucket.retry = retry;
+  notify(name);
+}
+
+export function sameComposerRetry(
+  retry: ComposerRetry | null,
+  text: string,
+  attachments: { mediaId: string }[],
+): boolean {
+  if (!retry) return false;
+  if (retry.text !== text) return false;
+  if (retry.attachmentIds.length !== attachments.length) return false;
+  return retry.attachmentIds.every((id, index) => id === attachments[index]?.mediaId);
+}
+
 export function enqueueComposerFiles(
   key: string,
   incoming: File[],
@@ -105,13 +137,9 @@ export function enqueueComposerFiles(
   if (incoming.length === 0) return null;
   const name = resolveKey(key);
   const bucket = ensure(name);
-  const room = CHAT_ATTACHMENTS_PER_MESSAGE - bucket.files.length;
-  if (room <= 0) return 'В одном сообщении не больше 10 файлов.';
-  const accepted = incoming.slice(0, room);
-  const overflow = incoming.length > room;
   const started = epoch;
   const added: ComposerFile[] = [];
-  for (const file of accepted) {
+  for (const file of incoming) {
     const local = localAttachmentProblem(file);
     const missingClient = target.clientId === '' ? 'Не удалось определить клиента диалога.' : null;
     const problem = local ?? missingClient;
@@ -137,7 +165,7 @@ export function enqueueComposerFiles(
   }
   pumpUploads();
   notify(name);
-  return overflow ? 'В одном сообщении не больше 10 файлов. Лишние не добавлены.' : null;
+  return null;
 }
 
 export function retryComposerFile(
@@ -169,8 +197,16 @@ export function removeComposerFile(key: string, fileKey: string): void {
   pumpUploads();
 }
 
+export function composerDraftEpoch(): number {
+  return epoch;
+}
+
 /** Забирает текст и готовые файлы. Неготовые остаются в черновике. */
-export function takeOutgoing(key: string): { text: string; attachments: ThreadAttachment[] } | null {
+export function takeOutgoing(key: string): {
+  text: string;
+  attachments: ThreadAttachment[];
+  retry: ComposerRetry | null;
+} | null {
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   if (!bucket) {
@@ -180,11 +216,14 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
   const ready = bucket.files.filter((item) => item.phase === 'ready' && item.mediaId);
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
+  const retry = bucket.retry;
   bucket.text = '';
+  bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
   notify(name);
   return {
     text,
+    retry,
     attachments: ready.map((item) => ({
       mediaId: item.mediaId ?? '',
       fileName: item.name,
@@ -194,6 +233,64 @@ export function takeOutgoing(key: string): { text: string; attachments: ThreadAt
       scanStatus: 'pending' as const,
     })),
   };
+}
+
+/** Снимает из черновика уже доставленное сообщение: файлы, подпись этого куска и пустой отказ. */
+export function settleDeliveredComposerMessage(
+  key: string,
+  message: { clientMessageId: string | null; text: string; attachments: { mediaId: string }[] },
+): void {
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
+  if (!bucket) return;
+  const beforeFiles = bucket.files;
+  const beforeText = bucket.text;
+  const beforeNotice = bucket.notice;
+  const beforeRetry = bucket.retry;
+  const drop = new Set(message.attachments.map((item) => item.mediaId).filter((id) => id !== ''));
+  if (drop.size > 0) {
+    bucket.files = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
+  }
+  if (bucket.retry && message.clientMessageId && bucket.retry.clientMessageId === message.clientMessageId) {
+    if (bucket.text === bucket.retry.text) bucket.text = '';
+    bucket.retry = null;
+  }
+  const pending = bucket.files.some(
+    (item) => item.phase === 'ready' || item.phase === 'queued' || item.phase === 'uploading',
+  );
+  if (!pending && bucket.text.trim() === '') {
+    bucket.notice = null;
+    bucket.retry = null;
+  }
+  if (
+    bucket.files !== beforeFiles ||
+    bucket.text !== beforeText ||
+    bucket.notice !== beforeNotice ||
+    bucket.retry !== beforeRetry
+  ) {
+    notify(name);
+  }
+}
+
+/** Возвращает уже загруженные файлы в черновик, сохраняя их порядок перед новыми строками. */
+export function restoreOutgoingAttachments(key: string, attachments: ThreadAttachment[]): void {
+  if (attachments.length === 0) return;
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  const rows: ComposerFile[] = attachments.map((item) => ({
+    key: nextKey(),
+    name: item.fileName,
+    sizeBytes: item.sizeBytes,
+    contentType: item.contentType,
+    phase: 'ready',
+    progress: 100,
+    error: null,
+    canRetry: false,
+    mediaId: item.mediaId,
+    file: null,
+  }));
+  bucket.files = [...rows, ...bucket.files];
+  notify(name);
 }
 
 /** Первое сообщение переносит черновик с ключа клиента на id диалога. */
@@ -207,6 +304,8 @@ export function adoptComposerDraft(from: string, to: string): void {
   if (!source) return;
   const target = ensure(targetKey);
   if (target.text === '') target.text = source.text;
+  if (target.notice == null) target.notice = source.notice;
+  if (target.retry == null) target.retry = source.retry;
   const present = new Set(target.files.map((item) => item.key));
   target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
   buckets.delete(sourceKey);
@@ -251,7 +350,7 @@ export function resetComposerDraftsForTests(): void {
 function ensure(key: string): Bucket {
   const existing = buckets.get(key);
   if (existing) return existing;
-  const created: Bucket = { text: '', files: [] };
+  const created: Bucket = { text: '', files: [], notice: null, retry: null };
   buckets.set(key, created);
   return created;
 }

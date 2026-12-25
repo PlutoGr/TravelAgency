@@ -31,18 +31,26 @@ import {
 } from '@/api/chatModel';
 import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
 import {
+  composerDraftEpoch,
   draftKey,
+  settleDeliveredComposerMessage,
   enqueueComposerFiles,
   readComposerDraft,
   removeComposerFile,
+  restoreOutgoingAttachments,
   retryComposerFile,
+  sameComposerRetry,
   subscribeComposerDraft,
   takeOutgoing,
+  writeComposerNotice,
+  writeComposerRetry,
   writeComposerText,
   type ComposerFile,
 } from '@/store/composerDraft';
+import { CHAT_ATTACHMENTS_PER_MESSAGE } from '@/utils/media';
 
 const SEND_TIMEOUT_MS = 15_000;
+const BATCH_SEND_FAILED = 'Не удалось отправить все файлы. Отправьте ещё раз.';
 const TYPING_HIDE_MS = 5_000;
 const CATCH_UP_PAGES = 20;
 
@@ -74,6 +82,16 @@ function fullThread(options: SessionOptions): boolean {
   return !options.bookingId && !options.withoutBooking;
 }
 
+function confirmedByClientId(list: ThreadMessage[], clientMessageId: string): ThreadMessage | undefined {
+  return list.find(
+    (item) =>
+      item.clientMessageId === clientMessageId &&
+      !item.id.startsWith('local:') &&
+      item.delivery !== 'failed' &&
+      item.delivery !== 'sending',
+  );
+}
+
 function queryOf(options: SessionOptions, extra: MessageQuery = {}): MessageQuery {
   return {
     ...extra,
@@ -96,7 +114,8 @@ export function useConversationSession(options: SessionOptions) {
   const bucket = draftKey(options.conversationId, options.clientId);
   const [draft, setDraft] = useState(() => readComposerDraft(bucket).text);
   const [files, setFiles] = useState<ComposerFile[]>(() => readComposerDraft(bucket).files);
-  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(() => readComposerDraft(bucket).notice);
+  const [sending, setSending] = useState(false);
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
   const [reloadToken, setReloadToken] = useState(0);
@@ -124,6 +143,16 @@ export function useConversationSession(options: SessionOptions) {
   const typingTimer = useRef<number | null>(null);
   const lastTyping = useRef(0);
   const joinedId = useRef<string | null>(null);
+  const sendingBatch = useRef(false);
+  const batchClientIds = useRef(new Set<string>());
+  const pendingBirthIds = useRef(new Set<string>());
+  const pendingBorn = useRef<ThreadMessage | null>(null);
+
+  const settleSaved = useCallback((messages: ThreadMessage[]) => {
+    const current = optionsRef.current;
+    const key = draftKey(current.conversationId, current.clientId);
+    for (const message of messages) settleDeliveredComposerMessage(key, message);
+  }, []);
 
   const apply = useCallback((list: ThreadMessage[]) => {
     const { viewerId, viewerIsClient } = optionsRef.current;
@@ -167,9 +196,25 @@ export function useConversationSession(options: SessionOptions) {
     return subscribeChat({
       onMessage: (conversationId, message) => {
         const current = optionsRef.current;
-        if (conversationId !== current.conversationId || !visibleIn(current, message)) return;
-        if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) return;
+        // До рождения диалога conversationId ещё пуст, но эхо своего сообщения
+        // уже приходит в группу пользователя или сотрудников.
+        const ownBirthEcho =
+          !current.conversationId &&
+          Boolean(message.clientMessageId) &&
+          (batchClientIds.current.has(message.clientMessageId ?? '') ||
+            pendingBirthIds.current.has(message.clientMessageId ?? '') ||
+            messagesRef.current.some((item) => item.clientMessageId === message.clientMessageId));
+        if ((conversationId !== current.conversationId && !ownBirthEcho) || !visibleIn(current, message)) return;
+        if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) {
+          settleSaved([message]);
+          return;
+        }
         remember(upsertMessage(messagesRef.current, message));
+        settleSaved([message]);
+        if (ownBirthEcho) {
+          if (sendingBatch.current) pendingBorn.current = message;
+          else current.onConversationBorn?.(message);
+        }
         if (fullThread(current) && otherSide(message, current.viewerIsClient, current.viewerId)) {
           markSeen(message.seq);
         }
@@ -208,6 +253,7 @@ export function useConversationSession(options: SessionOptions) {
             const page = await getConversationMessages(conversationId, queryOf(optionsRef.current, { afterSeq }));
             if (optionsRef.current.conversationId !== conversationId) return;
             remember(upsertAll(messagesRef.current, page.messages));
+            settleSaved(page.messages);
             if (!page.hasMoreAfter) return;
             const nextSeq = maxSeq(messagesRef.current);
             if (nextSeq <= afterSeq) return;
@@ -216,7 +262,7 @@ export function useConversationSession(options: SessionOptions) {
         })().catch(() => {});
       },
     });
-  }, [markSeen, remember]);
+  }, [markSeen, remember, settleSaved]);
 
   useEffect(() => {
     const id = options.conversationId;
@@ -281,6 +327,7 @@ export function useConversationSession(options: SessionOptions) {
             !arrived.has(item.clientMessageId),
         );
         const stamped = remember(upsertAll(page.messages, keep));
+        settleSaved(page.messages);
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
         hasMoreAfterRef.current = page.hasMoreAfter;
@@ -333,6 +380,7 @@ export function useConversationSession(options: SessionOptions) {
     reloadToken,
     bumpWindow,
     remember,
+    settleSaved,
   ]);
 
   useEffect(() => () => {
@@ -350,6 +398,7 @@ export function useConversationSession(options: SessionOptions) {
       const next = readComposerDraft(bucket);
       setDraft((prev) => (prev === next.text ? prev : next.text));
       setFiles((prev) => (prev === next.files ? prev : next.files));
+      setFileNotice((prev) => (prev === next.notice ? prev : next.notice));
     };
     sync();
     return subscribeComposerDraft(bucket, sync);
@@ -372,12 +421,9 @@ export function useConversationSession(options: SessionOptions) {
 
   const addFiles = useCallback((list: File[]) => {
     const current = optionsRef.current;
-    const notice = enqueueComposerFiles(
-      draftKey(current.conversationId, current.clientId),
-      list,
-      uploadTarget(),
-    );
-    setFileNotice(notice);
+    const key = draftKey(current.conversationId, current.clientId);
+    const notice = enqueueComposerFiles(key, list, uploadTarget());
+    if (notice) writeComposerNotice(key, notice);
   }, [uploadTarget]);
 
   const removeFile = useCallback((fileKey: string) => {
@@ -390,7 +436,12 @@ export function useConversationSession(options: SessionOptions) {
     retryComposerFile(draftKey(current.conversationId, current.clientId), fileKey, uploadTarget());
   }, [uploadTarget]);
 
-  const deliver = useCallback(async (clientMessageId: string, text: string, attachments: ThreadAttachment[] = []) => {
+  const deliver = useCallback(async (
+    clientMessageId: string,
+    text: string,
+    attachments: ThreadAttachment[] = [],
+    announceBorn = true,
+  ): Promise<{ ok: boolean; saved?: ThreadMessage }> => {
     const current = optionsRef.current;
     const draftMessage: ThreadMessage = {
       id: `local:${clientMessageId}`,
@@ -407,7 +458,11 @@ export function useConversationSession(options: SessionOptions) {
       attachments,
       delivery: 'sending',
     };
-    remember(upsertMessage(messagesRef.current, draftMessage));
+    // Уже сохранённое сообщение с тем же clientMessageId не подменяется локальным
+    // пузырём: иначе повтор после эха прячет подтверждённую строку при новом отказе.
+    if (!confirmedByClientId(messagesRef.current, clientMessageId)) {
+      remember(upsertMessage(messagesRef.current, draftMessage));
+    }
     let timedOut = false;
     const timer = window.setTimeout(() => {
       timedOut = true;
@@ -441,7 +496,8 @@ export function useConversationSession(options: SessionOptions) {
       } else if (!timedOut) {
         remember(upsertMessage(messagesRef.current, { ...saved, delivery: 'sent' }));
       }
-      if (!current.exists || !current.conversationId) current.onConversationBorn?.(saved);
+      if (announceBorn && (!current.exists || !current.conversationId)) current.onConversationBorn?.(saved);
+      return { ok: true, saved };
     } catch {
       window.clearTimeout(timer);
       const failed = messagesRef.current.map((item) =>
@@ -450,15 +506,99 @@ export function useConversationSession(options: SessionOptions) {
           : item,
       );
       remember(failed);
+      return { ok: false };
     }
   }, [bumpWindow, remember]);
 
   const sendDraft = useCallback(() => {
+    if (sendingBatch.current) return;
     const current = optionsRef.current;
-    const outgoing = takeOutgoing(draftKey(current.conversationId, current.clientId));
+    const key = draftKey(current.conversationId, current.clientId);
+    const outgoing = takeOutgoing(key);
     if (!outgoing) return;
-    setFileNotice(null);
-    void deliver(newClientMessageId(), outgoing.text, outgoing.attachments);
+    writeComposerNotice(key, null);
+    const chunks: ThreadAttachment[][] = [];
+    for (let offset = 0; offset < outgoing.attachments.length; offset += CHAT_ATTACHMENTS_PER_MESSAGE) {
+      chunks.push(outgoing.attachments.slice(offset, offset + CHAT_ATTACHMENTS_PER_MESSAGE));
+    }
+    if (chunks.length === 0) chunks.push([]);
+    const started = composerDraftEpoch();
+    const bornLater = !current.exists || !current.conversationId;
+    const reuseRetry = sameComposerRetry(outgoing.retry, outgoing.text, chunks[0] ?? []);
+    sendingBatch.current = true;
+    setSending(true);
+    void (async () => {
+      let born: ThreadMessage | undefined;
+      let sentAny = false;
+      try {
+        for (let index = 0; index < chunks.length; index += 1) {
+          if (composerDraftEpoch() !== started) return;
+          const text = index === 0 ? outgoing.text : '';
+          const clientMessageId =
+            index === 0 && reuseRetry && outgoing.retry
+              ? outgoing.retry.clientMessageId
+              : newClientMessageId();
+          batchClientIds.current.add(clientMessageId);
+          pendingBirthIds.current.add(clientMessageId);
+          const already = confirmedByClientId(messagesRef.current, clientMessageId);
+          if (already) {
+            sentAny = true;
+            if (bornLater && !born) born = already;
+            continue;
+          }
+          const result = await deliver(clientMessageId, text, chunks[index] ?? [], false);
+          if (composerDraftEpoch() !== started) return;
+          if (!result.ok) {
+            const delivered = confirmedByClientId(messagesRef.current, clientMessageId);
+            if (delivered) {
+              sentAny = true;
+              if (bornLater && !born) born = delivered;
+              continue;
+            }
+            const leftover = chunks.slice(index + 1).flat();
+            const failedChunk = chunks[index] ?? [];
+            const restoreKey = draftKey(optionsRef.current.conversationId, optionsRef.current.clientId);
+            if (chunks.length > 1) {
+              // Неудавшийся кусок и остаток возвращаются в черновик в порядке выбора.
+              // Пузырь «не отправлено» снимается: иначе в карточке заявки те же файлы
+              // остаются и в ленте, и в черновике, а отправка остатка ломает порядок.
+              // Повтор первого куска идёт с тем же clientMessageId: отказ HTTP не значит,
+              // что сервер сообщение не сохранил.
+              restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover]);
+              if (index === 0 && outgoing.text !== '') writeComposerText(restoreKey, outgoing.text);
+              writeComposerNotice(restoreKey, BATCH_SEND_FAILED);
+              writeComposerRetry(restoreKey, {
+                clientMessageId,
+                text: index === 0 ? outgoing.text : '',
+                attachmentIds: failedChunk.map((item) => item.mediaId),
+              });
+              remember(
+                messagesRef.current.filter(
+                  (item) =>
+                    !(
+                      item.clientMessageId === clientMessageId &&
+                      (item.id.startsWith('local:') || item.delivery === 'failed' || item.delivery === 'sending')
+                    ),
+                ),
+              );
+            } else {
+              restoreOutgoingAttachments(restoreKey, leftover);
+            }
+            break;
+          }
+          sentAny = true;
+          if (bornLater && result.saved && !born) born = result.saved;
+        }
+        if (!born && pendingBorn.current) born = pendingBorn.current;
+        pendingBorn.current = null;
+        if (born && composerDraftEpoch() === started) optionsRef.current.onConversationBorn?.(born);
+        if (born) pendingBirthIds.current.clear();
+      } finally {
+        sendingBatch.current = false;
+        batchClientIds.current.clear();
+        setSending(false);
+      }
+    })();
   }, [deliver]);
 
   const retry = useCallback((id: string) => {
@@ -485,6 +625,7 @@ export function useConversationSession(options: SessionOptions) {
       .then((page) => {
         if (token !== windowGen.current) return page;
         remember(upsertAll(page.messages, messagesRef.current));
+        settleSaved(page.messages);
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
         return page;
@@ -496,7 +637,7 @@ export function useConversationSession(options: SessionOptions) {
       });
     inflightOlder.current.set(beforeSeq, promise);
     return promise;
-  }, [remember]);
+  }, [remember, settleSaved]);
 
   const loadOlder = useCallback(() => {
     const current = optionsRef.current;
@@ -520,6 +661,7 @@ export function useConversationSession(options: SessionOptions) {
       .then((page) => {
         if (token !== windowGen.current || optionsRef.current.conversationId !== conversationId) return;
         remember(upsertAll(messagesRef.current, page.messages));
+        settleSaved(page.messages);
         hasMoreAfterRef.current = page.hasMoreAfter;
         setHasMoreAfter(page.hasMoreAfter);
         windowEndSeq.current = Math.max(windowEndSeq.current, maxSeq(page.messages), afterSeq);
@@ -530,7 +672,7 @@ export function useConversationSession(options: SessionOptions) {
       });
     inflightNewer.current.set(afterSeq, promise);
     void promise.catch(() => {});
-  }, [remember]);
+  }, [remember, settleSaved]);
 
   const settleDeferredLoadError = useCallback(() => {
     if (!deferredLoadError.current) return;
@@ -573,6 +715,7 @@ export function useConversationSession(options: SessionOptions) {
       setLoading(false);
       const pending = messagesRef.current.filter((message) => message.id.startsWith('local:'));
       remember(upsertAll(page.messages, pending));
+      settleSaved(page.messages);
       hasMoreBeforeRef.current = page.hasMoreBefore;
       setHasMoreBefore(page.hasMoreBefore);
       hasMoreAfterRef.current = page.hasMoreAfter;
@@ -593,7 +736,7 @@ export function useConversationSession(options: SessionOptions) {
       }
       if (!aroundPending.current) settleDeferredLoadError();
     }
-  }, [bumpWindow, remember, settleDeferredLoadError]);
+  }, [bumpWindow, remember, settleDeferredLoadError, settleSaved]);
 
   const locateBooking = useCallback(async (bookingId: string): Promise<string | null | undefined> => {
     const gen = ++locateGen.current;
@@ -647,6 +790,7 @@ export function useConversationSession(options: SessionOptions) {
     draft,
     files,
     fileNotice,
+    sending,
     changeDraft,
     addFiles,
     removeFile,
