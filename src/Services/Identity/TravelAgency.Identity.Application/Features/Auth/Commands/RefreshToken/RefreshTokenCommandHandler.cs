@@ -47,6 +47,7 @@ public sealed class RefreshTokenCommandHandler(
             throw new UnauthorizedException("Invalid or expired refresh token.");
         }
 
+        var sessionVersion = user.SessionVersion;
         var accessTokenDto = jwtTokenService.GenerateAccessToken(user);
         var newRefreshTokenString = jwtTokenService.GenerateRefreshToken();
         var newRefreshToken = Domain.Entities.RefreshToken.Create(
@@ -62,6 +63,15 @@ public sealed class RefreshTokenCommandHandler(
 
         if (!rotated)
             throw new UnauthorizedException("Invalid or expired refresh token.");
+
+        await userRepository.ReloadAsync(user, cancellationToken);
+        if (user.IsBlocked
+            || user.PendingReturnOperationId is not null
+            || user.SessionVersion != sessionVersion)
+        {
+            await refreshTokenRepository.RevokeAllByUserIdAsync(user.Id, cancellationToken);
+            throw new UnauthorizedException("Invalid or expired refresh token.");
+        }
 
         return new AuthTokensDto(
             accessTokenDto.AccessToken,

@@ -56,6 +56,11 @@ public sealed class LoginCommandHandler(
         if (user.PendingReturnOperationId is not null)
             throw new UnauthorizedException("Invalid credentials.");
 
+        var sessionVersion = user.SessionVersion;
+        await userRepository.ReloadAsync(user, cancellationToken);
+        if (SessionClosed(user, sessionVersion))
+            throw new UnauthorizedException("Invalid credentials.");
+
         user.MarkLoggedIn(DateTime.UtcNow);
         var accessTokenDto = jwtTokenService.GenerateAccessToken(user);
         var refreshTokenString = jwtTokenService.GenerateRefreshToken();
@@ -68,10 +73,22 @@ public sealed class LoginCommandHandler(
         refreshTokenRepository.Stage(refreshToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
+        await userRepository.ReloadAsync(user, cancellationToken);
+        if (SessionClosed(user, sessionVersion))
+        {
+            await refreshTokenRepository.RevokeAllByUserIdAsync(user.Id, cancellationToken);
+            throw new UnauthorizedException("Invalid credentials.");
+        }
+
         return new AuthTokensDto(
             accessTokenDto.AccessToken,
             refreshTokenString,
             accessTokenDto.ExpiresAt,
             refreshToken.ExpiresAt);
     }
+
+    private static bool SessionClosed(User user, long sessionVersion) =>
+        user.IsBlocked
+        || user.PendingReturnOperationId is not null
+        || user.SessionVersion != sessionVersion;
 }

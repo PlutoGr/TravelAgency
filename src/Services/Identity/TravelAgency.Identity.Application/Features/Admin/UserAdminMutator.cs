@@ -128,6 +128,11 @@ public sealed class UserAdminMutator(
                 now));
             target.ClearPendingReturnOperation();
         }
+        else
+        {
+            // Повышение или иная смена роли не продолжает возврат: иначе вход остаётся закрытым.
+            target.ClearPendingReturnOperation();
+        }
 
         if (downgrade)
             await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
@@ -175,6 +180,10 @@ public sealed class UserAdminMutator(
                 currentUser.UserId,
                 count,
                 now));
+            target.ClearPendingReturnOperation();
+        }
+        else
+        {
             target.ClearPendingReturnOperation();
         }
 

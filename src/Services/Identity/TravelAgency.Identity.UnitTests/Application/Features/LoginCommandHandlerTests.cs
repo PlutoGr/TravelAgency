@@ -177,4 +177,35 @@ public class LoginCommandHandlerTests
         _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
         user.LastLoginAt.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Handle_WhenReloadShowsPendingReturn_DoesNotKeepRefreshToken()
+    {
+        var user = User.Create("manager@example.com", "hashedPw", "Мария", "Иванова", null, UserRole.Manager);
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+        var reloads = 0;
+        _userRepoMock.Setup(r => r.ReloadAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                reloads++;
+                if (reloads >= 2)
+                    user.EnsurePendingReturnOperation();
+            })
+            .Returns(Task.CompletedTask);
+        _jwtServiceMock.Setup(j => j.GenerateAccessToken(user))
+            .Returns(new AuthTokensDto("access", "refresh", DateTime.UtcNow.AddMinutes(15), DateTime.UtcNow.AddDays(7)));
+        _jwtServiceMock.Setup(j => j.GenerateRefreshToken()).Returns("refresh");
+        _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        _refreshTokenRepoMock.Setup(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("manager@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
 }

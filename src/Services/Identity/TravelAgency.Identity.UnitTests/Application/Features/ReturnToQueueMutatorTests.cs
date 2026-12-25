@@ -141,6 +141,22 @@ public class ReturnToQueueMutatorTests
     }
 
     [Fact]
+    public async Task PromoteManager_AfterFailedReturn_ClearsPendingReturn()
+    {
+        var manager = User.Create("manager-promote-pending@example.com", "hash", "Мария", "Иванова", null, UserRole.Manager);
+        manager.EnsurePendingReturnOperation();
+        SetupUsers(manager);
+
+        var result = await _mutator.ChangeRoleAsync(manager.Id, "Admin", CancellationToken.None);
+
+        result.User.Role.Should().Be("Admin");
+        manager.PendingReturnOperationId.Should().BeNull();
+        _booking.Verify(
+            b => b.ReturnManagerBookingsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task BookingUnavailable_LeavesRoleAndBlockUnchanged()
     {
         var manager = User.Create("manager-down@example.com", "hash", "Мария", "Иванова", null, UserRole.Manager);
