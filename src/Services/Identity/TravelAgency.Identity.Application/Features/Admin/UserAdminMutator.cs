@@ -88,7 +88,7 @@ public sealed class UserAdminMutator(
             throw new BadRequestException(UserAdminText.SelfDowngrade);
 
         var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
-        EnsureStaffTarget(actor, target, newRole);
+        EnsureStaffTarget(actor, target, newRole, blocking: false);
 
         if (RemovesActiveAdmin(target, newRole, blocking: false)
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)
@@ -126,11 +126,12 @@ public sealed class UserAdminMutator(
         var target = await RequireTargetAsync(targetId, cancellationToken);
         if (currentUser.UserId == target.Id)
             throw new BadRequestException(UserAdminText.SelfBlock);
-        if (target.IsBlocked)
-            throw new ConflictException(UserAdminText.AlreadyBlocked);
 
         var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
-        EnsureStaffTarget(actor, target, newRole: null);
+        EnsureStaffTarget(actor, target, newRole: null, blocking: true);
+
+        if (target.IsBlocked)
+            throw new ConflictException(UserAdminText.AlreadyBlocked);
 
         if (RemovesActiveAdmin(target, newRole: null, blocking: true)
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)
@@ -153,11 +154,11 @@ public sealed class UserAdminMutator(
     private async Task<MutationOutcome> UnblockCore(Guid targetId, CancellationToken cancellationToken)
     {
         var target = await RequireTargetAsync(targetId, cancellationToken);
+        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
+        EnsureStaffTarget(actor, target, newRole: null, blocking: true);
+
         if (!target.IsBlocked)
             throw new ConflictException(UserAdminText.NotBlocked);
-
-        var actor = await EnsureActorCanManageStaffAsync(cancellationToken);
-        EnsureStaffTarget(actor, target, newRole: null);
 
         var now = DateTime.UtcNow;
         target.Unblock(now);
@@ -274,12 +275,16 @@ public sealed class UserAdminMutator(
         return new ActorSnapshot(actor, rights);
     }
 
-    private void EnsureStaffTarget(ActorSnapshot actor, User target, UserRole? newRole)
+    private void EnsureStaffTarget(ActorSnapshot actor, User target, UserRole? newRole, bool blocking)
     {
         if (actor.Role == UserRole.Admin)
             return;
 
         if (target.Role == UserRole.Admin || newRole == UserRole.Admin)
+            throw new ForbiddenException(UserAdminText.ActorNotAdmin);
+
+        // Право 8 блокирует менеджеров; клиента оно только назначает менеджером.
+        if (blocking && target.Role != UserRole.Manager)
             throw new ForbiddenException(UserAdminText.ActorNotAdmin);
 
         if (target.Role == UserRole.Manager

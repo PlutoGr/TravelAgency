@@ -260,6 +260,20 @@ public class RightsManagementHttpTests : IClassFixture<CustomWebApplicationFacto
             new { reason = "проверка" });
         block.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        var blockedClient = await SeedAsync("client-block-staff@example.com", UserRole.Client);
+        var blockClient = await SendAsync(
+            HttpMethod.Post,
+            $"/identity/admin/users/{blockedClient.Id}/block",
+            staff,
+            new { reason = "проверка" });
+        blockClient.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var unblockClient = await SendAsync(
+            HttpMethod.Post,
+            $"/identity/admin/users/{blockedClient.Id}/unblock",
+            staff);
+        unblockClient.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
         var blockSenior = await SendAsync(
             HttpMethod.Post,
             $"/identity/admin/users/{senior.Id}/block",
@@ -280,6 +294,7 @@ public class RightsManagementHttpTests : IClassFixture<CustomWebApplicationFacto
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await db.Users.AsNoTracking().SingleAsync(user => user.Id == senior.Id)).IsBlocked.Should().BeFalse();
+        (await db.Users.AsNoTracking().SingleAsync(user => user.Id == blockedClient.Id)).IsBlocked.Should().BeFalse();
         (await db.Users.AsNoTracking().SingleAsync(user => user.Id == admin.Id)).Role.Should().Be(UserRole.Admin);
         (await CodesAsync(db, ordinary.Id)).Should().Equal(ManagerRights.TakeQueue);
     }
