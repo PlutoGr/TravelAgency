@@ -180,12 +180,25 @@ public class MediaFileRepositoryTests
             uploadedAt: uploadedAt,
             chatClientId: Guid.NewGuid(),
             scanStatus: ScanStatuses.Pending);
-        db.MediaFiles.Add(file);
+        file.AddThumbnail("quarantine/owner/a.jpg-preview-feed", 80, 40, MediaPurposes.ChatPreviewSize);
+        var neighbour = MediaFile.Create(
+            "b.jpg",
+            "image/jpeg",
+            10,
+            "quarantine/owner/b.jpg",
+            "owner",
+            MediaPurposes.ChatAttachment,
+            uploadedAt: uploadedAt,
+            chatClientId: Guid.NewGuid(),
+            scanStatus: ScanStatuses.Pending);
+        neighbour.AddThumbnail("quarantine/owner/b.jpg-preview-feed", 80, 40, MediaPurposes.ChatPreviewSize);
+        db.MediaFiles.AddRange(file, neighbour);
         await db.SaveChangesAsync();
 
         var repository = new MediaFileRepository(db);
         var listed = await repository.ListExpiredChatAttachmentsAsync(uploadedAt.AddHours(24), 32);
-        listed.Should().ContainSingle();
+        listed.Should().HaveCount(2);
+        db.ChangeTracker.Entries<MediaFileThumbnail>().Should().HaveCount(2);
 
         await using (var scan = new MediaDbContext(options))
         {
@@ -200,7 +213,8 @@ public class MediaFileRepositoryTests
 
         var fresh = await repository.ReloadByIdAsync(file.Id);
         fresh!.StorageKey.Should().Be("owner/a.jpg");
-        fresh.Thumbnails.Should().ContainSingle(thumb => thumb.StorageKey == "owner/a.jpg-preview-feed");
+        fresh.Thumbnails.Should().Contain(thumb => thumb.StorageKey == "owner/a.jpg-preview-feed");
+        db.ChangeTracker.Entries<MediaFile>().Should().Contain(entry => entry.Entity.Id == neighbour.Id);
     }
 
     [Fact]

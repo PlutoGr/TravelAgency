@@ -594,6 +594,36 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Cleanup_RetryUnpurged_ReloadsTrackedRowsWithThumbnails()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var first = await SeedDeletedUnpurgedChatFileAsync(
+            uploadedAt,
+            "owner/clean/left.jpg",
+            [
+                ("owner/clean/left.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize),
+                ("owner/clean/left.jpg-preview-feed-lg", 800, 400, MediaPurposes.ChatPreviewLargeSize)
+            ]);
+        var second = await SeedDeletedUnpurgedChatFileAsync(
+            uploadedAt.AddMinutes(1),
+            "owner/clean/right.jpg",
+            [
+                ("owner/clean/right.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize)
+            ]);
+
+        _factory.Clock.UtcNow = uploadedAt.AddHours(24);
+        await CleanupAsync();
+
+        (await LoadAsync(first.Id)).StorageKey.Should().Be($"purged/{first.Id:N}");
+        (await LoadAsync(second.Id)).StorageKey.Should().Be($"purged/{second.Id:N}");
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/left.jpg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/left.jpg-preview-feed", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/left.jpg-preview-feed-lg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/right.jpg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.Received().DeleteAsync("owner/clean/right.jpg-preview-feed", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Cleanup_SentChatAttachment_IsKeptAfterTtl()
     {
         var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
@@ -926,6 +956,20 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         var repo = scope.ServiceProvider.GetRequiredService<IMediaFileRepository>();
         await repo.AddAsync(file);
         await repo.SaveChangesAsync();
+        return file;
+    }
+
+    private async Task<MediaFile> SeedDeletedUnpurgedChatFileAsync(
+        DateTimeOffset uploadedAt,
+        string storageKey,
+        IReadOnlyList<(string Key, int Width, int Height, string SizeCode)> thumbnails)
+    {
+        var file = await SeedChatFileAsync(uploadedAt, storageKey, ScanStatuses.Clean, thumbnails);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MediaDbContext>();
+        var row = await db.MediaFiles.SingleAsync(item => item.Id == file.Id);
+        row.MarkAsDeleted();
+        await db.SaveChangesAsync();
         return file;
     }
 

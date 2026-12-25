@@ -34,13 +34,20 @@ public sealed class MediaFileRepository : IMediaFileRepository
 
     public async Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default)
     {
-        foreach (var entry in _db.ChangeTracker.Entries<MediaFile>().Where(item => item.Entity.Id == id).ToList())
-            entry.State = EntityState.Detached;
+        // EF.Property читает теневой ключ только в запросе к базе. В перечислении
+        // ChangeTracker ключ берётся через EntityEntry, иначе проход падает, когда
+        // в контексте уже есть миниатюры другой отслеживаемой строки.
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFileThumbnail>().ToList())
+        {
+            if (entry.Property<Guid>("MediaFileId").CurrentValue == id)
+                entry.State = EntityState.Detached;
+        }
 
-        foreach (var entry in _db.ChangeTracker.Entries<MediaFileThumbnail>()
-                     .Where(item => EF.Property<Guid>(item.Entity, "MediaFileId") == id)
-                     .ToList())
-            entry.State = EntityState.Detached;
+        foreach (var entry in _db.ChangeTracker.Entries<MediaFile>().ToList())
+        {
+            if (entry.Entity.Id == id)
+                entry.State = EntityState.Detached;
+        }
 
         return await GetByIdAsync(id, ct);
     }
