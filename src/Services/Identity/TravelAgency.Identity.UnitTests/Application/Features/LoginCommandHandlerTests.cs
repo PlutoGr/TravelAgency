@@ -9,6 +9,7 @@ using TravelAgency.Identity.Application.Features.Auth.Commands.Login;
 using TravelAgency.Identity.Application.Interfaces;
 using TravelAgency.Identity.Application.Settings;
 using TravelAgency.Identity.Domain.Entities;
+using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
 
 namespace TravelAgency.Identity.UnitTests.Application.Features;
@@ -22,6 +23,7 @@ public class LoginCommandHandlerTests
     private readonly Mock<ILockoutService> _lockoutMock = new();
     private readonly Mock<ISiteSettingsRepository> _settingsMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
+    private readonly Mock<IUserSessionLock> _sessionLockMock = new();
     private readonly LoginCommandHandler _handler;
 
     private readonly JwtSettings _jwtSettings = new()
@@ -36,6 +38,9 @@ public class LoginCommandHandlerTests
     public LoginCommandHandlerTests()
     {
         _lockoutMock.Setup(l => l.IsLockedOut(It.IsAny<string>())).Returns(false);
+        _sessionLockMock
+            .Setup(l => l.ExecuteAsync(It.IsAny<Guid>(), It.IsAny<Func<CancellationToken, Task<AuthTokensDto>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<CancellationToken, Task<AuthTokensDto>> action, CancellationToken ct) => action(ct));
         _handler = new LoginCommandHandler(
             _userRepoMock.Object,
             _refreshTokenRepoMock.Object,
@@ -44,6 +49,7 @@ public class LoginCommandHandlerTests
             _lockoutMock.Object,
             _settingsMock.Object,
             _unitOfWorkMock.Object,
+            _sessionLockMock.Object,
             Options.Create(_jwtSettings));
     }
 
@@ -157,5 +163,73 @@ public class LoginCommandHandlerTests
         error.Which.Message.Should().Be(AccountAccessText.Blocked("+79990001122"));
         _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
         user.LastLoginAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenReturnToQueueIsPending_ThrowsUnauthorized()
+    {
+        var user = User.Create("manager@example.com", "hashedPw", "Мария", "Иванова", null, UserRole.Manager);
+        user.EnsurePendingReturnOperation();
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("manager@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
+        user.LastLoginAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenReloadShowsPendingReturn_DoesNotKeepRefreshToken()
+    {
+        var user = User.Create("manager@example.com", "hashedPw", "Мария", "Иванова", null, UserRole.Manager);
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+        var reloads = 0;
+        _userRepoMock.Setup(r => r.ReloadAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                reloads++;
+                if (reloads >= 2)
+                    user.EnsurePendingReturnOperation();
+            })
+            .Returns(Task.CompletedTask);
+        _jwtServiceMock.Setup(j => j.GenerateAccessToken(user))
+            .Returns(new AuthTokensDto("access", "refresh", DateTime.UtcNow.AddMinutes(15), DateTime.UtcNow.AddDays(7)));
+        _jwtServiceMock.Setup(j => j.GenerateRefreshToken()).Returns("refresh");
+        _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        _refreshTokenRepoMock.Setup(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("manager@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.RevokeAllByUserIdAsync(user.Id, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task Handle_WhenPasswordChangesBeforeLock_ThrowsUnauthorized()
+    {
+        var user = User.Create("user@example.com", "hashedPw", "John", "Doe", null);
+        _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock.Setup(h => h.Verify("myPassword", "hashedPw")).Returns(true);
+        _userRepoMock.Setup(r => r.ReloadAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() => user.ChangePassword("new-hash"))
+            .Returns(Task.CompletedTask);
+
+        var act = async () => await _handler.Handle(
+            new LoginCommand(new LoginRequest("user@example.com", "myPassword")),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _refreshTokenRepoMock.Verify(r => r.Stage(It.IsAny<RefreshToken>()), Times.Never);
     }
 }

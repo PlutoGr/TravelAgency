@@ -60,5 +60,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.SessionVersion)
             .IsRequired()
             .HasDefaultValue(0L);
+
+        builder.Property(u => u.PendingReturnOperationId);
+        builder.Property(u => u.PendingReturnedCount).IsRequired().HasDefaultValue(0);
+        builder.Property(u => u.PendingReturnCountedOperationId);
     }
 }

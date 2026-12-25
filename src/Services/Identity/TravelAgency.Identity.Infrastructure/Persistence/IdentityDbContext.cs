@@ -18,6 +18,17 @@ public class IdentityDbContext : DbContext, IUnitOfWork
 
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 
+    public async Task CommitCurrentAndContinueAsync(CancellationToken cancellationToken = default)
+    {
+        var current = Database.CurrentTransaction;
+        if (current is null)
+            return;
+
+        await current.CommitAsync(cancellationToken);
+        await current.DisposeAsync();
+        await Database.BeginTransactionAsync(cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(IdentityDbContext).Assembly);

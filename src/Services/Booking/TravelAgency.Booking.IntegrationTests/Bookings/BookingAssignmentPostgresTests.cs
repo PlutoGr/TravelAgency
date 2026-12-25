@@ -216,7 +216,8 @@ public class BookingAssignmentPostgresTests
     private static BookingGrpcService CreateGrpc(IServiceProvider services) =>
         new(
             services.GetRequiredService<IBookingRepository>(),
-            services.GetRequiredService<IIdentityGrpcClient>());
+            services.GetRequiredService<IIdentityGrpcClient>(),
+            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
 
     private static async Task<BookingDto> CreateBookingAsync(HttpClient client)
     {

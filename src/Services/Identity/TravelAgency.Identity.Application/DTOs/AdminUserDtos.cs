@@ -21,7 +21,10 @@ public sealed record AdminUserListDto(
     IReadOnlyList<AdminUserDto> Items,
     int Total,
     int Page,
-    int PageSize);
+    int PageSize,
+    bool? QueueWithoutHandler = null);
+
+public sealed record UnfinishedBookingsCountDto(int Count);
 
 public sealed record UserAdminAuditItemDto(
     Guid Id,

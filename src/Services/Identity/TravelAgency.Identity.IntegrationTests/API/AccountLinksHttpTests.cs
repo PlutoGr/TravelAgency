@@ -206,7 +206,8 @@ public class AccountLinksHttpTests : IClassFixture<CustomWebApplicationFactory>,
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        db.Users.Update(user);
+        var stored = await db.Users.SingleAsync(item => item.Id == user.Id);
+        db.Entry(stored).CurrentValues.SetValues(user);
         await db.SaveChangesAsync();
     }
 

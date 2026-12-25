@@ -126,6 +126,44 @@ public class Booking
         return true;
     }
 
+    /// <summary>
+    /// Незавершённые статусы: New, InProgress, ProposalSent, Confirmed.
+    /// Closed и Cancelled остаются за менеджером.
+    /// </summary>
+    public static bool IsUnfinished(BookingStatus status) =>
+        status is BookingStatus.New
+            or BookingStatus.InProgress
+            or BookingStatus.ProposalSent
+            or BookingStatus.Confirmed;
+
+    /// <summary>
+    /// Снимает закрепление и возвращает незавершённую заявку в очередь.
+    /// Возвращает false, если ответственного уже нет.
+    /// </summary>
+    public bool ReturnToQueue(Guid changedByUserId)
+    {
+        if (changedByUserId == Guid.Empty)
+            throw new BookingDomainException("changedByUserId must not be empty.");
+
+        if (!IsUnfinished(Status))
+            throw new BookingDomainException(
+                $"Cannot return a booking with status '{Status}' to the queue.");
+
+        if (AssignedManagerId is null)
+            return false;
+
+        var previousManagerId = AssignedManagerId;
+        var changedAt = DateTime.UtcNow;
+        AssignedManagerId = null;
+        AssignedAt = null;
+        UpdatedAt = changedAt;
+
+        _assignmentHistory.Add(BookingAssignmentHistory.Create(
+            Id, previousManagerId, null, changedByUserId, null));
+
+        return true;
+    }
+
     public void TransitionTo(BookingStatus newStatus, Guid changedByUserId)
     {
         if (!IsValidTransition(Status, newStatus))

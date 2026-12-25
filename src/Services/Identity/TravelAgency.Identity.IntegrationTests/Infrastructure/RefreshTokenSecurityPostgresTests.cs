@@ -250,6 +250,7 @@ public class RefreshTokenSecurityPostgresTests : IAsyncLifetime
             new UserRepository(db),
             repository,
             new JwtTokenService(options, new ManagerRightsStore(db)),
+            new UserSessionLock(db),
             options,
             logger ?? NullLogger<RefreshTokenCommandHandler>.Instance);
     }
@@ -266,6 +267,12 @@ public class RefreshTokenSecurityPostgresTests : IAsyncLifetime
             await afterRead();
             return found;
         }
+
+        public Task<RefreshToken?> GetByHashAsync(string tokenHash, CancellationToken ct = default) =>
+            inner.GetByHashAsync(tokenHash, ct);
+
+        public Task RevokeAsync(RefreshToken refreshToken, CancellationToken ct = default) =>
+            inner.RevokeAsync(refreshToken, ct);
 
         public Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken ct = default) =>
             inner.GetActiveByUserIdAsync(userId, ct);

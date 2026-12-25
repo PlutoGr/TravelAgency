@@ -80,6 +80,38 @@ public class BookingRepository : IBookingRepository
             .FirstOrDefaultAsync(ct);
     }
 
+    public async Task<IReadOnlyList<Domain.Entities.Booking>> ListUnfinishedByManagerAsync(
+        Guid managerId,
+        CancellationToken ct = default)
+    {
+        return await _context.Bookings
+            .Include(b => b.AssignmentHistory)
+            .Where(b => b.AssignedManagerId == managerId
+                && (b.Status == Domain.Enums.BookingStatus.New
+                    || b.Status == Domain.Enums.BookingStatus.InProgress
+                    || b.Status == Domain.Enums.BookingStatus.ProposalSent
+                    || b.Status == Domain.Enums.BookingStatus.Confirmed))
+            .ToListAsync(ct);
+    }
+
+    public Task<int> CountUnfinishedByManagerAsync(Guid managerId, CancellationToken ct = default) =>
+        _context.Bookings.CountAsync(
+            b => b.AssignedManagerId == managerId
+                && (b.Status == Domain.Enums.BookingStatus.New
+                    || b.Status == Domain.Enums.BookingStatus.InProgress
+                    || b.Status == Domain.Enums.BookingStatus.ProposalSent
+                    || b.Status == Domain.Enums.BookingStatus.Confirmed),
+            ct);
+
+    public Task<int> CountUnfinishedQueueAsync(CancellationToken ct = default) =>
+        _context.Bookings.CountAsync(
+            b => b.AssignedManagerId == null
+                && (b.Status == Domain.Enums.BookingStatus.New
+                    || b.Status == Domain.Enums.BookingStatus.InProgress
+                    || b.Status == Domain.Enums.BookingStatus.ProposalSent
+                    || b.Status == Domain.Enums.BookingStatus.Confirmed),
+            ct);
+
     public void Stage(Domain.Entities.Booking booking)
     {
         _context.Bookings.Add(booking);

@@ -7,7 +7,7 @@ public class BookingAssignmentHistory
     public Guid Id { get; private set; }
     public Guid BookingId { get; private set; }
     public Guid? PreviousManagerId { get; private set; }
-    public Guid NewManagerId { get; private set; }
+    public Guid? NewManagerId { get; private set; }
     public Guid ChangedByUserId { get; private set; }
     public DateTime ChangedAt { get; private set; }
     public string? Comment { get; private set; }
@@ -17,7 +17,7 @@ public class BookingAssignmentHistory
     public static BookingAssignmentHistory Create(
         Guid bookingId,
         Guid? previousManagerId,
-        Guid newManagerId,
+        Guid? newManagerId,
         Guid changedByUserId,
         string? comment)
     {

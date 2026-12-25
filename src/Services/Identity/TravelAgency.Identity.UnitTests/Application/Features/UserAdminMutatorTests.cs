@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using TravelAgency.Identity.Application.Abstractions;
 using TravelAgency.Identity.Application.Exceptions;
 using TravelAgency.Identity.Application.Features.Admin;
 using TravelAgency.Identity.Application.Interfaces;
@@ -22,6 +23,7 @@ public class UserAdminMutatorTests
     private readonly Mock<IUserAdminAuditRepository> _audit = new();
     private readonly Mock<IRefreshTokenRepository> _refresh = new();
     private readonly Mock<ISessionRevocationStore> _sessions = new();
+    private readonly Mock<IBookingQueueClient> _booking = new();
     private readonly UserAdminMutator _mutator;
     private readonly Guid _actorId = Guid.NewGuid();
 
@@ -41,6 +43,14 @@ public class UserAdminMutatorTests
             .Returns(Task.CompletedTask);
         _sessions.Setup(s => s.PublishAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        _booking.Setup(b => b.ReturnManagerBookingsAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BookingReturnRead.Ok(0));
+        _booking.Setup(b => b.CountUnfinishedByManagerAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BookingCountRead.Ok(0));
         _mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,
@@ -48,8 +58,10 @@ public class UserAdminMutatorTests
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),
+            new ImmediateSessionLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
+            _booking.Object,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             NullLogger<UserAdminMutator>.Instance);
     }
@@ -82,12 +94,15 @@ public class UserAdminMutatorTests
         var result = await _mutator.ChangeRoleAsync(target.Id, "Client", CancellationToken.None);
 
         result.User.Role.Should().Be("Client");
-        target.SessionVersion.Should().Be(1);
-        _refresh.Verify(r => r.RevokeAllByUserIdAsync(target.Id, It.IsAny<CancellationToken>()), Times.Once);
+        target.SessionVersion.Should().Be(2);
+        _refresh.Verify(r => r.RevokeAllByUserIdAsync(target.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _sessions.Verify(
             s => s.SetAsync(target.Id, 1, false, TimeSpan.FromMinutes(17), It.IsAny<CancellationToken>()),
             Times.Once);
-        _sessions.Verify(s => s.PublishAsync(target.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _sessions.Verify(
+            s => s.SetAsync(target.Id, 2, false, TimeSpan.FromMinutes(17), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _sessions.Verify(s => s.PublishAsync(target.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -186,8 +201,10 @@ public class UserAdminMutatorTests
             _audit.Object,
             _refresh.Object,
             new ImmediateLock(),
+            new ImmediateSessionLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
+            _booking.Object,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             logger);
         _sessions.Setup(s => s.SetAsync(
@@ -285,6 +302,15 @@ public class UserAdminMutatorTests
     private sealed class ImmediateLock : IUserAdminLock
     {
         public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+            action(cancellationToken);
+    }
+
+    private sealed class ImmediateSessionLock : IUserSessionLock
+    {
+        public Task<T> ExecuteAsync<T>(Guid userId, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+            action(cancellationToken);
+
+        public Task ExecuteAsync(Guid userId, Func<CancellationToken, Task> action, CancellationToken cancellationToken) =>
             action(cancellationToken);
     }
 

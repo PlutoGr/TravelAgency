@@ -49,6 +49,7 @@ internal sealed class IdentityExceptionMapper : IExceptionMapper
             403 => "Forbidden",
             404 => "Not Found",
             409 => "Conflict",
+            503 => "Service Unavailable",
             _ => "Application Error"
         };
 

@@ -8,6 +8,7 @@ using TravelAgency.Identity.Application.Features.Admin.Commands.ChangeUserRole;
 using TravelAgency.Identity.Application.Features.Admin.Commands.UnblockUser;
 using TravelAgency.Identity.Application.Features.Admin.Queries.GetAdminUser;
 using TravelAgency.Identity.Application.Features.Admin.Queries.GetAdminUsers;
+using TravelAgency.Identity.Application.Features.Admin.Queries.GetUnfinishedBookings;
 using TravelAgency.Shared.Contracts.Authorization;
 
 namespace TravelAgency.Identity.API.Controllers;
@@ -44,6 +45,19 @@ public class AdminUsersController(IMediator mediator) : ControllerBase
     {
         NoStore();
         var result = await mediator.Send(new GetAdminUserQuery(id), cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/unfinished-bookings")]
+    [ProducesResponseType(typeof(UnfinishedBookingsCountDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> UnfinishedBookings(Guid id, CancellationToken cancellationToken)
+    {
+        NoStore();
+        var result = await mediator.Send(new GetUnfinishedBookingsQuery(id), cancellationToken);
         return Ok(result);
     }
 

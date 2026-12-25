@@ -43,6 +43,8 @@ public interface IAccountLinkStore
     Task ApplySettingsPasswordAsync(
         User user,
         string passwordHash,
+        long expectedSessionVersion,
+        string expectedPasswordHash,
         Func<User, RefreshToken> stageRefresh,
         CancellationToken cancellationToken = default);
 }

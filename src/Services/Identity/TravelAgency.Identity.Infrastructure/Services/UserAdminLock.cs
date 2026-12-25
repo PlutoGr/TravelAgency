@@ -44,17 +44,46 @@ public sealed class UserAdminLock(IdentityDbContext dbContext, ILogger<UserAdmin
         Func<CancellationToken, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (dbContext.Database.IsNpgsql())
+        // Сессионная блокировка держится и после промежуточной фиксации
+        // идентификатора возврата: xact-lock снимался бы вместе с транзакцией.
+        await dbContext.Database.OpenConnectionAsync(cancellationToken);
+        var locked = false;
+        try
         {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({PostgresKey})",
-                cancellationToken);
-        }
+            if (dbContext.Database.IsNpgsql())
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_lock({PostgresKey})",
+                    cancellationToken);
+                locked = true;
+            }
 
-        var result = await action(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+            await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                var result = await action(cancellationToken);
+                if (dbContext.Database.CurrentTransaction is { } current)
+                    await current.CommitAsync(cancellationToken);
+                return result;
+            }
+            catch
+            {
+                if (dbContext.Database.CurrentTransaction is { } current)
+                    await current.RollbackAsync(cancellationToken);
+                throw;
+            }
+        }
+        finally
+        {
+            if (locked)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_unlock({PostgresKey})",
+                    CancellationToken.None);
+            }
+
+            await dbContext.Database.CloseConnectionAsync();
+        }
     }
 
     private static bool IsSerializationConflict(Exception exception)

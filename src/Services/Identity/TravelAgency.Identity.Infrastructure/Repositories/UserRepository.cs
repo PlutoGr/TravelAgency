@@ -15,6 +15,9 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
         return await dbContext.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
     }
 
+    public Task ReloadAsync(User user, CancellationToken ct = default) =>
+        dbContext.Entry(user).ReloadAsync(ct);
+
     public async Task<User?> GetByEmailAsync(string email, CancellationToken ct = default)
     {
         var normalizedEmail = email.ToLowerInvariant();
@@ -116,6 +119,12 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
 
     public Task<int> CountActiveAdminsAsync(CancellationToken ct = default) =>
         dbContext.Users.CountAsync(user => user.Role == UserRole.Admin && user.BlockedAt == null, ct);
+
+    public async Task<IReadOnlyList<Guid>> ListActiveManagerIdsAsync(CancellationToken ct = default) =>
+        await dbContext.Users.AsNoTracking()
+            .Where(user => user.Role == UserRole.Manager && user.BlockedAt == null)
+            .Select(user => user.Id)
+            .ToListAsync(ct);
 
     public async Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
         IReadOnlyCollection<Guid> ids,

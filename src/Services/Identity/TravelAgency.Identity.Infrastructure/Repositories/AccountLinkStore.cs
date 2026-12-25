@@ -30,10 +30,18 @@ public sealed class AccountLinkStore(IdentityDbContext db) : IAccountLinkStore
         DetachReset(tokenId);
         var now = DateTime.UtcNow;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockUserAsync(user.Id, cancellationToken);
         var affected = await db.PasswordResetTokens
             .Where(token => token.Id == tokenId && token.ConsumedAt == null && token.ExpiresAt > now)
             .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.ConsumedAt, now), cancellationToken);
         if (affected != 1)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        await db.Entry(user).ReloadAsync(cancellationToken);
+        if (user.IsBlocked || user.PendingReturnOperationId is not null)
         {
             await transaction.RollbackAsync(cancellationToken);
             return false;
@@ -159,16 +167,39 @@ public sealed class AccountLinkStore(IdentityDbContext db) : IAccountLinkStore
     public async Task ApplySettingsPasswordAsync(
         User user,
         string passwordHash,
+        long expectedSessionVersion,
+        string expectedPasswordHash,
         Func<User, RefreshToken> stageRefresh,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var ownsTransaction = db.Database.CurrentTransaction is null;
+        await using var transaction = ownsTransaction
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await LockUserAsync(user.Id, cancellationToken);
+        await db.Entry(user).ReloadAsync(cancellationToken);
+        if (user.IsBlocked
+            || user.PendingReturnOperationId is not null
+            || user.SessionVersion != expectedSessionVersion
+            || !string.Equals(user.PasswordHash, expectedPasswordHash, StringComparison.Ordinal))
+            throw new TravelAgency.Identity.Application.Exceptions.UnauthorizedException("User is not authenticated.");
         user.ChangePassword(passwordHash);
         user.RevokeSessions();
         await RevokeRefreshAsync(user.Id, keepId: null, cancellationToken);
         db.RefreshTokens.Add(stageRefresh(user));
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task LockUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsNpgsql())
+            return;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Users\" WHERE \"Id\" = {userId} FOR UPDATE",
+            cancellationToken);
     }
 
     private async Task RevokeRefreshAsync(Guid userId, Guid? keepId, CancellationToken cancellationToken)

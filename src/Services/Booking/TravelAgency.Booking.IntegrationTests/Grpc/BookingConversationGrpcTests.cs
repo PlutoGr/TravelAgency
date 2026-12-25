@@ -128,7 +128,10 @@ public class BookingConversationGrpcTests
         accepted.Bookings.Should().Contain(item => item.BookingId == bookingId.ToString());
 
         var guard = new GuardBookingRepository();
-        var limited = new BookingGrpcService(guard, scope.ServiceProvider.GetRequiredService<IIdentityGrpcClient>());
+        var limited = new BookingGrpcService(
+            guard,
+            scope.ServiceProvider.GetRequiredService<IIdentityGrpcClient>(),
+            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
         var rejected = new GetClientBookingsRequest();
         rejected.ClientIds.AddRange(Enumerable.Range(0, 101).Select(_ => Guid.NewGuid().ToString()));
         var act = async () => await limited.GetClientBookings(rejected, new TestServerCallContext());
@@ -205,7 +208,8 @@ public class BookingConversationGrpcTests
 
     private static BookingGrpcService CreateGrpc(IServiceProvider services) =>
         new(services.GetRequiredService<TravelAgency.Booking.Domain.Interfaces.IBookingRepository>(),
-            services.GetRequiredService<IIdentityGrpcClient>());
+            services.GetRequiredService<IIdentityGrpcClient>(),
+            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
 
     private static async Task<IReadOnlyList<Guid>> ClientIds(
         BookingGrpcService grpc,
@@ -273,6 +277,17 @@ public class BookingConversationGrpcTests
 
         public Task<Guid?> GetPreferredManagerIdAsync(Guid clientId, CancellationToken ct = default) =>
             Task.FromException<Guid?>(new InvalidOperationException());
+
+        public Task<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>> ListUnfinishedByManagerAsync(
+            Guid managerId,
+            CancellationToken ct = default) =>
+            Task.FromException<IReadOnlyList<TravelAgency.Booking.Domain.Entities.Booking>>(new InvalidOperationException());
+
+        public Task<int> CountUnfinishedByManagerAsync(Guid managerId, CancellationToken ct = default) =>
+            Task.FromException<int>(new InvalidOperationException());
+
+        public Task<int> CountUnfinishedQueueAsync(CancellationToken ct = default) =>
+            Task.FromException<int>(new InvalidOperationException());
 
         public void Stage(TravelAgency.Booking.Domain.Entities.Booking booking) =>
             throw new InvalidOperationException();

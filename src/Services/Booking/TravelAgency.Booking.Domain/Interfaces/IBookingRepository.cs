@@ -23,5 +23,13 @@ public interface IBookingRepository
     /// </summary>
     Task<Guid?> GetPreferredManagerIdAsync(Guid clientId, CancellationToken ct = default);
 
+    /// <summary>Незавершённые заявки менеджера: New, InProgress, ProposalSent, Confirmed.</summary>
+    Task<IReadOnlyList<BookingEntity>> ListUnfinishedByManagerAsync(Guid managerId, CancellationToken ct = default);
+
+    Task<int> CountUnfinishedByManagerAsync(Guid managerId, CancellationToken ct = default);
+
+    /// <summary>Незавершённые заявки без ответственного.</summary>
+    Task<int> CountUnfinishedQueueAsync(CancellationToken ct = default);
+
     void Stage(BookingEntity booking);
 }

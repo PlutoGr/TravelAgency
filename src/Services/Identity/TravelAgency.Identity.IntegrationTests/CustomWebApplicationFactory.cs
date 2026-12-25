@@ -44,6 +44,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public FakeTripPhotoMediaClient TripPhotos { get; } = new();
 
+    public FakeBookingQueueClient BookingQueue { get; } = new();
+
     public CapturingAccountMail Mail { get; } = new();
 
     /// <summary>
@@ -99,6 +101,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton<ITripPhotoMediaClient>(TripPhotos);
             services.RemoveAll<IAccountMailSender>();
             services.AddSingleton<IAccountMailSender>(Mail);
+            services.RemoveAll<IBookingQueueClient>();
+            services.AddSingleton<IBookingQueueClient>(BookingQueue);
 
             services.RemoveAll<IUserAdminLock>();
             services.AddScoped<UserAdminLock>();

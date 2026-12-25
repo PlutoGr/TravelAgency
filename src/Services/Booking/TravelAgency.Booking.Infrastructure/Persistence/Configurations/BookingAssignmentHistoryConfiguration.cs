@@ -17,7 +17,7 @@ public class BookingAssignmentHistoryConfiguration : IEntityTypeConfiguration<Bo
 
         builder.Property(h => h.BookingId).IsRequired();
         builder.Property(h => h.PreviousManagerId);
-        builder.Property(h => h.NewManagerId).IsRequired();
+        builder.Property(h => h.NewManagerId);
         builder.Property(h => h.ChangedByUserId).IsRequired();
         builder.Property(h => h.ChangedAt).IsRequired();
         builder.Property(h => h.Comment).HasMaxLength(500);

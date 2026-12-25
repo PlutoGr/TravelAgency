@@ -132,10 +132,17 @@ public class AdminUsersControllerIntegrationTests : IClassFixture<CustomWebAppli
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        var audit = await db.UserAdminAudits.AsNoTracking().SingleAsync(row => row.TargetUserId == manager.Id);
-        audit.OldRole.Should().Be("Manager");
-        audit.NewRole.Should().Be("Client");
-        audit.ActorUserId.Should().Be(admin.Id);
+        var audits = await db.UserAdminAudits.AsNoTracking()
+            .Where(row => row.TargetUserId == manager.Id)
+            .ToListAsync();
+        audits.Should().Contain(row =>
+            row.Action == UserAdminAudit.ActionRoleChanged
+            && row.OldRole == "Manager"
+            && row.NewRole == "Client"
+            && row.ActorUserId == admin.Id);
+        audits.Should().Contain(row =>
+            row.Action == UserAdminAudit.ActionBookingsReturnedToQueue
+            && row.Reason == "возвращено в очередь: 0 заявок");
     }
 
     [Fact]
@@ -398,11 +405,13 @@ public class AdminUsersControllerIntegrationTests : IClassFixture<CustomWebAppli
         await db.SaveChangesAsync();
     }
 
-    private static async Task ResetAsync(IdentityDbContext db)
+    private async Task ResetAsync(IdentityDbContext db)
     {
         db.UserAdminAudits.RemoveRange(await db.UserAdminAudits.ToListAsync());
+        db.ManagerRights.RemoveRange(await db.ManagerRights.ToListAsync());
         db.RefreshTokens.RemoveRange(await db.RefreshTokens.ToListAsync());
         db.Users.RemoveRange(await db.Users.ToListAsync());
+        _factory.BookingQueue.Reset();
         var settings = await db.SiteSettings.SingleOrDefaultAsync();
         if (settings is null)
             db.SiteSettings.Add(SiteSettings.CreateDefault(SiteSettings.SeedUpdatedAt));

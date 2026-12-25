@@ -8,6 +8,7 @@ public sealed class UserAdminAudit
     public const string ActionBlocked = "Blocked";
     public const string ActionUnblocked = "Unblocked";
     public const string ActionRightsChanged = "RightsChanged";
+    public const string ActionBookingsReturnedToQueue = "BookingsReturnedToQueue";
 
     public Guid Id { get; private set; }
     public Guid TargetUserId { get; private set; }
@@ -64,6 +65,21 @@ public sealed class UserAdminAudit
             TargetUserId = targetUserId,
             ActorUserId = actorUserId,
             Action = ActionUnblocked,
+            CreatedAt = createdAt
+        };
+
+    public static UserAdminAudit BookingsReturnedToQueue(
+        Guid targetUserId,
+        Guid actorUserId,
+        int returnedCount,
+        DateTime createdAt) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            TargetUserId = targetUserId,
+            ActorUserId = actorUserId,
+            Action = ActionBookingsReturnedToQueue,
+            Reason = $"возвращено в очередь: {returnedCount} заявок",
             CreatedAt = createdAt
         };
 

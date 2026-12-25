@@ -19,6 +19,7 @@ public sealed class LoginCommandHandler(
     ILockoutService lockoutService,
     ISiteSettingsRepository siteSettingsRepository,
     IUnitOfWork unitOfWork,
+    IUserSessionLock sessionLock,
     IOptions<JwtSettings> jwtSettings)
     : IRequestHandler<LoginCommand, AuthTokensDto>
 {
@@ -53,22 +54,49 @@ public sealed class LoginCommandHandler(
             throw new AccountBlockedException(AccountAccessText.Blocked(settings?.SupportPhone));
         }
 
-        user.MarkLoggedIn(DateTime.UtcNow);
-        var accessTokenDto = jwtTokenService.GenerateAccessToken(user);
-        var refreshTokenString = jwtTokenService.GenerateRefreshToken();
+        if (user.PendingReturnOperationId is not null)
+            throw new UnauthorizedException("Invalid credentials.");
 
-        var refreshToken = TravelAgency.Identity.Domain.Entities.RefreshToken.Create(
-            user.Id,
-            refreshTokenString,
-            DateTime.UtcNow.AddDays(_jwtSettings.RefreshTokenExpirationDays));
+        var verifiedHash = user.PasswordHash;
+        return await sessionLock.ExecuteAsync(user.Id, async ct =>
+        {
+            await userRepository.ReloadAsync(user, ct);
+            if (user.IsBlocked
+                || user.PendingReturnOperationId is not null
+                || !string.Equals(user.PasswordHash, verifiedHash, StringComparison.Ordinal)
+                || !passwordHasher.Verify(request.Password, user.PasswordHash))
+                throw new UnauthorizedException("Invalid credentials.");
 
-        refreshTokenRepository.Stage(refreshToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            var sessionVersion = user.SessionVersion;
+            user.MarkLoggedIn(DateTime.UtcNow);
+            var accessTokenDto = jwtTokenService.GenerateAccessToken(user);
+            var refreshTokenString = jwtTokenService.GenerateRefreshToken();
 
-        return new AuthTokensDto(
-            accessTokenDto.AccessToken,
-            refreshTokenString,
-            accessTokenDto.ExpiresAt,
-            refreshToken.ExpiresAt);
+            var refreshToken = TravelAgency.Identity.Domain.Entities.RefreshToken.Create(
+                user.Id,
+                refreshTokenString,
+                DateTime.UtcNow.AddDays(_jwtSettings.RefreshTokenExpirationDays));
+
+            refreshTokenRepository.Stage(refreshToken);
+            await unitOfWork.SaveChangesAsync(ct);
+
+            await userRepository.ReloadAsync(user, ct);
+            if (SessionClosed(user, sessionVersion))
+            {
+                await refreshTokenRepository.RevokeAllByUserIdAsync(user.Id, ct);
+                throw new UnauthorizedException("Invalid credentials.");
+            }
+
+            return new AuthTokensDto(
+                accessTokenDto.AccessToken,
+                refreshTokenString,
+                accessTokenDto.ExpiresAt,
+                refreshToken.ExpiresAt);
+        }, cancellationToken);
     }
+
+    private static bool SessionClosed(User user, long sessionVersion) =>
+        user.IsBlocked
+        || user.PendingReturnOperationId is not null
+        || user.SessionVersion != sessionVersion;
 }

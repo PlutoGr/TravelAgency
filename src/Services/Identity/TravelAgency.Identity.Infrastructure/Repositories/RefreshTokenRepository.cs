@@ -16,6 +16,16 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
         return await dbContext.RefreshTokens.FirstOrDefaultAsync(rt => rt.Token == hash, ct);
     }
 
+    public Task<RefreshToken?> GetByHashAsync(string tokenHash, CancellationToken ct = default) =>
+        dbContext.RefreshTokens.FirstOrDefaultAsync(rt => rt.Token == tokenHash, ct);
+
+    public async Task RevokeAsync(RefreshToken refreshToken, CancellationToken ct = default)
+    {
+        if (!refreshToken.IsRevoked)
+            refreshToken.Revoke();
+        await dbContext.SaveChangesAsync(ct);
+    }
+
     public async Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken ct = default)
     {
         return await dbContext.RefreshTokens
@@ -66,7 +76,10 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
         var replacementHash = RefreshToken.Hash(replacementPlaintext);
 
         // Условный UPDATE: второй параллельный запрос меняет 0 строк и не получает новый токен.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var ownsTransaction = dbContext.Database.CurrentTransaction is null;
+        await using var transaction = ownsTransaction
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
         var affected = await dbContext.RefreshTokens
             .Where(token => token.Id == activeTokenId && token.RevokedAt == null)
             .ExecuteUpdateAsync(
@@ -77,13 +90,15 @@ public sealed class RefreshTokenRepository(IdentityDbContext dbContext) : IRefre
 
         if (affected != 1)
         {
-            await transaction.RollbackAsync(ct);
+            if (transaction is not null)
+                await transaction.RollbackAsync(ct);
             return false;
         }
 
         dbContext.RefreshTokens.Add(replacement);
         await dbContext.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         return true;
     }
 }
