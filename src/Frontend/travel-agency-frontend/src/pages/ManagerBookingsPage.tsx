@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useId } from 'react';
+import { useState, useEffect, useMemo, useCallback, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -55,21 +55,26 @@ export default function ManagerBookingsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const createdFromId = useId();
   const createdToId = useId();
+  const loadGeneration = useRef(0);
 
   const loadBookings = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     setIsLoading(true);
     setLoadError(false);
     try {
       const data = await getAllBookings({
         status: (statusFilter || undefined) as BookingStatus | undefined,
       });
+      if (generation !== loadGeneration.current) return;
       setBookings(data);
+      setLoadError(false);
     } catch {
+      if (generation !== loadGeneration.current) return;
       toast.error('Не удалось загрузить бронирования');
       setBookings([]);
       setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (generation === loadGeneration.current) setIsLoading(false);
     }
   }, [statusFilter]);
 

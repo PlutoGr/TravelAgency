@@ -101,6 +101,47 @@ describe('менеджер без прав видит пояснение', () =>
     ).toBeGreaterThan(0);
   });
 
+  it('устаревший отказ загрузки не прячет уже полученные бронирования', async () => {
+    let rejectFirst: (reason?: unknown) => void = () => undefined;
+    const first = new Promise<never>((_, reject) => {
+      rejectFirst = reject;
+    });
+    vi.mocked(getAllBookings)
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce([
+        {
+          id: 'b-new',
+          clientId: 'c1',
+          tourId: 't1',
+          comment: '',
+          status: 'new',
+          createdAt: '2026-11-02T09:00:00Z',
+          updatedAt: null,
+          proposals: [],
+          clientName: 'Анна Соколова',
+          clientEmail: 'anna@example.com',
+          clientPhone: null,
+          assignedManagerId: 'manager-1',
+          assignedManagerName: 'Мария',
+        } as never,
+      ]);
+
+    render(
+      <MemoryRouter>
+        <ManagerBookingsPage />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Все статусы' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Новые' }));
+    expect((await screen.findAllByText('Анна Соколова')).length).toBeGreaterThan(0);
+
+    rejectFirst(new Error('stale'));
+    await Promise.resolve();
+    expect(screen.queryByText('Не удалось загрузить бронирования')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Анна Соколова').length).toBeGreaterThan(0);
+  });
+
   it('ошибка загрузки бронирований не выдаёт себя за пустой список без прав', async () => {
     vi.mocked(getAllBookings).mockRejectedValueOnce(new Error('network'));
     render(
