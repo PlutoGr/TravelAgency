@@ -33,6 +33,7 @@ import { earliestBookingMessage, isBookingCreatedMessage } from './bookingJump';
 import {
   composerDraftEpoch,
   draftKey,
+  dropDeliveredComposerFiles,
   enqueueComposerFiles,
   readComposerDraft,
   removeComposerFile,
@@ -143,6 +144,7 @@ export function useConversationSession(options: SessionOptions) {
   const lastTyping = useRef(0);
   const joinedId = useRef<string | null>(null);
   const sendingBatch = useRef(false);
+  const batchClientIds = useRef(new Set<string>());
 
   const apply = useCallback((list: ThreadMessage[]) => {
     const { viewerId, viewerIsClient } = optionsRef.current;
@@ -186,9 +188,22 @@ export function useConversationSession(options: SessionOptions) {
     return subscribeChat({
       onMessage: (conversationId, message) => {
         const current = optionsRef.current;
-        if (conversationId !== current.conversationId || !visibleIn(current, message)) return;
+        // До рождения диалога conversationId ещё пуст, но эхо своего сообщения
+        // уже приходит в группу пользователя или сотрудников.
+        const ownBirthEcho =
+          !current.conversationId &&
+          Boolean(message.clientMessageId) &&
+          (batchClientIds.current.has(message.clientMessageId ?? '') ||
+            messagesRef.current.some((item) => item.clientMessageId === message.clientMessageId));
+        if ((conversationId !== current.conversationId && !ownBirthEcho) || !visibleIn(current, message)) return;
         if (hasMoreAfterRef.current && message.seq > windowEndSeq.current) return;
         remember(upsertMessage(messagesRef.current, message));
+        if (message.attachments.length > 0) {
+          dropDeliveredComposerFiles(
+            draftKey(current.conversationId, current.clientId),
+            message.attachments.map((item) => item.mediaId),
+          );
+        }
         if (fullThread(current) && otherSide(message, current.viewerIsClient, current.viewerId)) {
           markSeen(message.seq);
         }
@@ -300,6 +315,10 @@ export function useConversationSession(options: SessionOptions) {
             !arrived.has(item.clientMessageId),
         );
         const stamped = remember(upsertAll(page.messages, keep));
+        dropDeliveredComposerFiles(
+          draftKey(current.conversationId, current.clientId),
+          page.messages.flatMap((item) => item.attachments.map((file) => file.mediaId)),
+        );
         hasMoreBeforeRef.current = page.hasMoreBefore;
         setHasMoreBefore(page.hasMoreBefore);
         hasMoreAfterRef.current = page.hasMoreAfter;
@@ -509,6 +528,7 @@ export function useConversationSession(options: SessionOptions) {
             index === 0 && reuseRetry && outgoing.retry
               ? outgoing.retry.clientMessageId
               : newClientMessageId();
+          batchClientIds.current.add(clientMessageId);
           const already = confirmedByClientId(messagesRef.current, clientMessageId);
           if (already) {
             sentAny = true;
@@ -561,6 +581,7 @@ export function useConversationSession(options: SessionOptions) {
         if (born && composerDraftEpoch() === started) optionsRef.current.onConversationBorn?.(born);
       } finally {
         sendingBatch.current = false;
+        batchClientIds.current.clear();
         setSending(false);
       }
     })();

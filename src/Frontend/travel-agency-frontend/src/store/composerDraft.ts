@@ -235,6 +235,19 @@ export function takeOutgoing(key: string): {
   };
 }
 
+/** Убирает из черновика файлы, которые уже есть в сохранённом сообщении. На сервере их не удаляет. */
+export function dropDeliveredComposerFiles(key: string, mediaIds: string[]): void {
+  if (mediaIds.length === 0) return;
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
+  if (!bucket) return;
+  const drop = new Set(mediaIds.filter((id) => id !== ''));
+  const next = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
+  if (next.length === bucket.files.length) return;
+  bucket.files = next;
+  notify(name);
+}
+
 /** Возвращает уже загруженные файлы в черновик, сохраняя их порядок перед новыми строками. */
 export function restoreOutgoingAttachments(key: string, attachments: ThreadAttachment[]): void {
   if (attachments.length === 0) return;

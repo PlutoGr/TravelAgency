@@ -2631,11 +2631,10 @@ describe('файлы в переписке', () => {
         ],
       });
     });
-    expect(await screen.findAllByText('эхо-повтор-11.txt')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
-    await waitFor(() => expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument());
-    expect(sendMyMessage).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('эхо-повтор-11.txt')).toBeInTheDocument();
     expect(screen.getAllByText('эхо-повтор-11.txt')).toHaveLength(1);
+    expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
+    expect(sendMyMessage).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('не отправлено')).not.toBeInTheDocument();
   });
 
@@ -2966,6 +2965,58 @@ describe('файлы в переписке', () => {
     });
     expect(sendToClient).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('заявка-11.txt')).not.toBeInTheDocument();
+  });
+
+  it('эхо сохранённого куска первого диалога не возвращает файлы в черновик', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `born-echo-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(getClientConversation).mockResolvedValue(details({ id: null, exists: false }));
+    vi.mocked(sendToClient)
+      .mockImplementationOnce(async (_clientId, body) => {
+        vi.mocked(getClientConversation).mockResolvedValue(details({ id: 'conv-born', exists: true }));
+        return { ...saved(body, 1), conversationId: 'conv-born' };
+      })
+      .mockImplementationOnce(async (_clientId, body) => {
+        emit('onMessage', 'conv-born', {
+          ...saved(body, 2),
+          conversationId: 'conv-born',
+          bookingId: 'booking-1',
+          attachments: (body.attachmentIds ?? []).map((id) => ({
+            mediaId: id,
+            fileName: 'заявка-эхо-11.txt',
+            sizeBytes: 4,
+            contentType: 'text/plain',
+            kind: 'file' as const,
+            scanStatus: 'pending' as const,
+          })),
+        });
+        throw new Error('сеть');
+      });
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Сообщения по этой заявке')).toBeInTheDocument();
+    const picked = Array.from({ length: 11 }, (_, index) => fileOf(`заявка-эхо-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => expect(sendToClient).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Не удалось отправить все файлы. Отправьте ещё раз.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/готов к отправке/)).not.toBeInTheDocument();
+    expect(await screen.findByText('заявка-эхо-11.txt')).toBeInTheDocument();
+    expect(screen.getAllByText('заявка-эхо-11.txt')).toHaveLength(1);
   });
 
   it('первое сообщение из карточки заявки переносит неотправленный файл', async () => {
