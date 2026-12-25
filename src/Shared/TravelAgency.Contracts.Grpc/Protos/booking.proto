@@ -9,6 +9,9 @@ service BookingService {
   rpc GetBookingAssignment (GetBookingAssignmentRequest) returns (GetBookingAssignmentResponse);
   rpc ListManagerClientIds (ListManagerClientIdsRequest) returns (ListManagerClientIdsResponse);
   rpc GetClientBookings (GetClientBookingsRequest) returns (GetClientBookingsResponse);
+  rpc CountUnfinishedBookings (CountUnfinishedBookingsRequest) returns (CountUnfinishedBookingsResponse);
+  rpc ReturnManagerBookingsToQueue (ReturnManagerBookingsToQueueRequest) returns (ReturnManagerBookingsToQueueResponse);
+  rpc CountUnfinishedQueueBookings (CountUnfinishedQueueBookingsRequest) returns (CountUnfinishedQueueBookingsResponse);
 }
 
 message ValidateBookingAccessRequest {
@@ -53,4 +56,29 @@ message ClientBookingItem {
 
 message GetClientBookingsResponse {
   repeated ClientBookingItem bookings = 1;
+}
+
+message CountUnfinishedBookingsRequest {
+  string manager_id = 1;
+}
+
+message CountUnfinishedBookingsResponse {
+  int32 count = 1;
+}
+
+message ReturnManagerBookingsToQueueRequest {
+  string manager_id = 1;
+  string operation_id = 2;
+  string changed_by_user_id = 3;
+}
+
+message ReturnManagerBookingsToQueueResponse {
+  int32 returned_count = 1;
+}
+
+message CountUnfinishedQueueBookingsRequest {
+}
+
+message CountUnfinishedQueueBookingsResponse {
+  int32 count = 1;
 }

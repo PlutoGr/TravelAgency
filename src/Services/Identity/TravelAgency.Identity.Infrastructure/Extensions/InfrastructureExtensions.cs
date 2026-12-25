@@ -14,6 +14,8 @@ using TravelAgency.Identity.Infrastructure.Caching;
 using TravelAgency.Identity.Infrastructure.Persistence;
 using TravelAgency.Identity.Infrastructure.Repositories;
 using TravelAgency.Identity.Infrastructure.Seeding;
+using TravelAgency.Contracts.Grpc.Booking;
+using TravelAgency.Identity.Infrastructure.GrpcClients;
 using TravelAgency.Identity.Infrastructure.Http;
 using TravelAgency.Identity.Infrastructure.Services;
 using TravelAgency.Shared.Infrastructure.Authorization;
@@ -101,6 +103,13 @@ public static class InfrastructureExtensions
         services.AddSessionRevocation(configuration);
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
+        services.AddGrpcAuthCallOptionsFactory();
+
+        var bookingGrpcAddress = configuration["GrpcClients:BookingServiceUrl"]
+            ?? "http://booking-service:8081";
+        services.AddGrpcClient<BookingService.BookingServiceClient>(o => o.Address = new Uri(bookingGrpcAddress));
+        services.AddScoped<IBookingQueueClient, BookingQueueGrpcClient>();
+
         services.AddHostedService<IdentityDataSeeder>();
 
         services.Configure<MediaClientSettings>(configuration.GetSection(MediaClientSettings.SectionName));

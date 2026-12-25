@@ -22,6 +22,7 @@ public sealed class UserAdminMutator(
     IUserAdminLock adminLock,
     IUnitOfWork unitOfWork,
     ISessionRevocationStore sessionRevocationStore,
+    IBookingQueueClient bookingQueue,
     IOptions<JwtSettings> jwtSettings,
     ILogger<UserAdminMutator> logger)
 {
@@ -96,6 +97,10 @@ public sealed class UserAdminMutator(
 
         var oldRole = target.Role;
         var downgrade = oldRole.IsDowngradeTo(newRole);
+        int? returnedCount = null;
+        if (oldRole == UserRole.Manager && newRole == UserRole.Client)
+            returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
+
         var now = DateTime.UtcNow;
         target.ChangeRole(newRole);
         ApplyRightsRow(target.Id, oldRole, newRole);
@@ -108,6 +113,16 @@ public sealed class UserAdminMutator(
             oldRole.ToRoleString(),
             newRole.ToRoleString(),
             now));
+
+        if (returnedCount is int count)
+        {
+            auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
+                target.Id,
+                currentUser.UserId,
+                count,
+                now));
+            target.ClearPendingReturnOperation();
+        }
 
         if (downgrade)
             await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
@@ -137,9 +152,23 @@ public sealed class UserAdminMutator(
             && await userRepository.CountActiveAdminsAsync(cancellationToken) <= 1)
             throw new BadRequestException(UserAdminText.LastAdmin);
 
+        int? returnedCount = null;
+        if (target.Role == UserRole.Manager)
+            returnedCount = await ReturnManagerBookingsAsync(target, cancellationToken);
+
         var now = DateTime.UtcNow;
         target.Block(reason, currentUser.UserId, now);
         auditRepository.Stage(UserAdminAudit.Blocked(target.Id, currentUser.UserId, target.BlockReason!, now));
+        if (returnedCount is int count)
+        {
+            auditRepository.Stage(UserAdminAudit.BookingsReturnedToQueue(
+                target.Id,
+                currentUser.UserId,
+                count,
+                now));
+            target.ClearPendingReturnOperation();
+        }
+
         await refreshTokenRepository.RevokeAllByUserIdAsync(target.Id, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -241,6 +270,23 @@ public sealed class UserAdminMutator(
         {
             rightsStore.Delete(userId);
         }
+    }
+
+    private async Task<int> ReturnManagerBookingsAsync(User target, CancellationToken cancellationToken)
+    {
+        var operationId = target.EnsurePendingReturnOperation();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.CommitCurrentAndContinueAsync(cancellationToken);
+
+        var result = await bookingQueue.ReturnManagerBookingsAsync(
+            target.Id,
+            operationId,
+            currentUser.UserId,
+            cancellationToken);
+        if (!result.Available)
+            throw new ServiceUnavailableException(UserAdminText.BookingUnavailable);
+
+        return result.ReturnedCount;
     }
 
     private async Task<User> RequireTargetAsync(Guid targetId, CancellationToken cancellationToken)

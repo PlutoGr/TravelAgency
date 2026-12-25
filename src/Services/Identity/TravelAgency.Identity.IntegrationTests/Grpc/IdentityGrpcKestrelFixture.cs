@@ -120,6 +120,9 @@ public sealed class IdentityGrpcKestrelFixture : IAsyncLifetime
         public Task<int> CountActiveAdminsAsync(CancellationToken ct = default) =>
             Task.FromResult(1);
 
+        public Task<IReadOnlyList<Guid>> ListActiveManagerIdsAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
         public Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
             IReadOnlyCollection<Guid> ids,
             CancellationToken ct = default) =>

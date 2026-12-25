@@ -10,7 +10,7 @@ internal static class BookingManagerAssigned
     public static OutboxMessage CreateMessage(
         Guid bookingId,
         Guid? previousManagerId,
-        Guid newManagerId,
+        Guid? newManagerId,
         Guid changedBy)
     {
         var payload = JsonSerializer.Serialize(new

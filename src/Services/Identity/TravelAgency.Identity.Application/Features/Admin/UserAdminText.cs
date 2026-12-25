@@ -26,6 +26,9 @@ public static class UserAdminText
     public const string UserNotFound = "Пользователь не найден";
     public const string ReasonRequired = "Укажите причину блокировки";
     public const string ReasonTooLong = "Причина не длиннее 500 символов";
+    public const string BookingUnavailable = "Сервис заявок недоступен. Роль и блокировка не изменены.";
+    public const string BookingCountUnavailable = "Сервис заявок недоступен. Число заявок получить нельзя.";
+    public const string UnfinishedOnlyForManager = "Число незавершённых заявок есть только у менеджера";
     public const string ActiveStatus = "Active";
     public const string BlockedStatus = "Blocked";
 

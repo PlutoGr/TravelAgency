@@ -90,7 +90,7 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<Guid>("NewManagerId")
+                    b.Property<Guid?>("NewManagerId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("PreviousManagerId")
@@ -173,6 +173,27 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Favorites", (string)null);
+                });
+
+            modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.ManagerBookingReturn", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ManagerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ReturnedCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("OperationId");
+
+                    b.HasIndex("ManagerId");
+
+                    b.ToTable("ManagerBookingReturns", (string)null);
                 });
 
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.OutboxMessage", b =>

@@ -8,7 +8,8 @@
       "applicationUrl": "http://localhost:5010",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ServiceListen__GrpcPort": "5011"
+        "ServiceListen__GrpcPort": "5011",
+        "GrpcClients__BookingServiceUrl": "http://localhost:5031"
       }
     },
     "https": {
@@ -18,7 +19,8 @@
       "applicationUrl": "https://localhost:7010;http://localhost:5010",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ServiceListen__GrpcPort": "5011"
+        "ServiceListen__GrpcPort": "5011",
+        "GrpcClients__BookingServiceUrl": "http://localhost:5031"
       }
     }
   }

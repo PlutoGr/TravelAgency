@@ -117,6 +117,12 @@ public sealed class UserRepository(IdentityDbContext dbContext) : IUserRepositor
     public Task<int> CountActiveAdminsAsync(CancellationToken ct = default) =>
         dbContext.Users.CountAsync(user => user.Role == UserRole.Admin && user.BlockedAt == null, ct);
 
+    public async Task<IReadOnlyList<Guid>> ListActiveManagerIdsAsync(CancellationToken ct = default) =>
+        await dbContext.Users.AsNoTracking()
+            .Where(user => user.Role == UserRole.Manager && user.BlockedAt == null)
+            .Select(user => user.Id)
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
         IReadOnlyCollection<Guid> ids,
         CancellationToken ct = default)

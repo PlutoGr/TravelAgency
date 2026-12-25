@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using TravelAgency.Identity.Application.Abstractions;
 using TravelAgency.Identity.Application.Exceptions;
 using TravelAgency.Identity.Application.Features.Admin;
 using TravelAgency.Identity.Application.Interfaces;
@@ -22,6 +23,7 @@ public class UserAdminMutatorTests
     private readonly Mock<IUserAdminAuditRepository> _audit = new();
     private readonly Mock<IRefreshTokenRepository> _refresh = new();
     private readonly Mock<ISessionRevocationStore> _sessions = new();
+    private readonly Mock<IBookingQueueClient> _booking = new();
     private readonly UserAdminMutator _mutator;
     private readonly Guid _actorId = Guid.NewGuid();
 
@@ -41,6 +43,12 @@ public class UserAdminMutatorTests
             .Returns(Task.CompletedTask);
         _sessions.Setup(s => s.PublishAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        _booking.Setup(b => b.ReturnManagerBookingsAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BookingReturnRead.Ok(0));
         _mutator = new UserAdminMutator(
             _current.Object,
             _users.Object,
@@ -50,6 +58,7 @@ public class UserAdminMutatorTests
             new ImmediateLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
+            _booking.Object,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             NullLogger<UserAdminMutator>.Instance);
     }
@@ -188,6 +197,7 @@ public class UserAdminMutatorTests
             new ImmediateLock(),
             Mock.Of<TravelAgency.Identity.Application.Abstractions.IUnitOfWork>(),
             _sessions.Object,
+            _booking.Object,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             logger);
         _sessions.Setup(s => s.SetAsync(

@@ -24,6 +24,9 @@ public interface IUserRepository
 
     Task<int> CountActiveAdminsAsync(CancellationToken ct = default);
 
+    /// <summary>Активные менеджеры: роль Manager и нет блокировки.</summary>
+    Task<IReadOnlyList<Guid>> ListActiveManagerIdsAsync(CancellationToken ct = default);
+
     Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
         IReadOnlyCollection<Guid> ids,
         CancellationToken ct = default);

@@ -44,7 +44,7 @@ public sealed class UserAdminLock(IdentityDbContext dbContext, ILogger<UserAdmin
         Func<CancellationToken, Task<T>> action,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (dbContext.Database.IsNpgsql())
         {
             await dbContext.Database.ExecuteSqlInterpolatedAsync(
@@ -52,9 +52,19 @@ public sealed class UserAdminLock(IdentityDbContext dbContext, ILogger<UserAdmin
                 cancellationToken);
         }
 
-        var result = await action(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        try
+        {
+            var result = await action(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } current)
+                await current.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch
+        {
+            if (dbContext.Database.CurrentTransaction is { } current)
+                await current.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
     private static bool IsSerializationConflict(Exception exception)

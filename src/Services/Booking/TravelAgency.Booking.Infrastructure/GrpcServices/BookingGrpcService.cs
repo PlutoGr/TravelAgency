@@ -1,6 +1,7 @@
 using System.Globalization;
 using Grpc.Core;
 using TravelAgency.Booking.Application.Abstractions;
+using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Contracts.Grpc.Booking;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -14,11 +15,16 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
 {
     private readonly IBookingRepository _bookingRepository;
     private readonly IIdentityGrpcClient _identityGrpcClient;
+    private readonly IManagerBookingQueue _managerBookingQueue;
 
-    public BookingGrpcService(IBookingRepository bookingRepository, IIdentityGrpcClient identityGrpcClient)
+    public BookingGrpcService(
+        IBookingRepository bookingRepository,
+        IIdentityGrpcClient identityGrpcClient,
+        IManagerBookingQueue managerBookingQueue)
     {
         _bookingRepository = bookingRepository;
         _identityGrpcClient = identityGrpcClient;
+        _managerBookingQueue = managerBookingQueue;
     }
 
     public override async Task<ValidateBookingAccessResponse> ValidateBookingAccess(
@@ -96,6 +102,46 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
         return response;
     }
 
+    public override async Task<CountUnfinishedBookingsResponse> CountUnfinishedBookings(
+        CountUnfinishedBookingsRequest request,
+        ServerCallContext context)
+    {
+        var managerId = ParseRequiredId(request.ManagerId, "manager_id");
+        var count = await _managerBookingQueue.CountUnfinishedByManagerAsync(managerId, context.CancellationToken);
+        return new CountUnfinishedBookingsResponse { Count = count };
+    }
+
+    public override async Task<ReturnManagerBookingsToQueueResponse> ReturnManagerBookingsToQueue(
+        ReturnManagerBookingsToQueueRequest request,
+        ServerCallContext context)
+    {
+        var managerId = ParseRequiredId(request.ManagerId, "manager_id");
+        var operationId = ParseRequiredId(request.OperationId, "operation_id");
+        var changedByUserId = ParseRequiredId(request.ChangedByUserId, "changed_by_user_id");
+
+        try
+        {
+            var count = await _managerBookingQueue.ReturnToQueueAsync(
+                managerId,
+                operationId,
+                changedByUserId,
+                context.CancellationToken);
+            return new ReturnManagerBookingsToQueueResponse { ReturnedCount = count };
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
+        }
+    }
+
+    public override async Task<CountUnfinishedQueueBookingsResponse> CountUnfinishedQueueBookings(
+        CountUnfinishedQueueBookingsRequest request,
+        ServerCallContext context)
+    {
+        var count = await _managerBookingQueue.CountUnfinishedQueueAsync(context.CancellationToken);
+        return new CountUnfinishedQueueBookingsResponse { Count = count };
+    }
+
     public const int MaxClientIds = 100;
 
     public override async Task<GetClientBookingsResponse> GetClientBookings(
@@ -153,6 +199,13 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
 
         if (seen.Add(id))
             response.PreviousManagerIds.Add(id.ToString());
+    }
+
+    private static Guid ParseRequiredId(string raw, string field)
+    {
+        if (!Guid.TryParse(raw, out var id) || id == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, $"{field} is invalid."));
+        return id;
     }
 
     private static bool TryParseIds(string bookingId, string userId, out Guid parsedBookingId, out Guid parsedUserId)

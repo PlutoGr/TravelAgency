@@ -31,6 +31,7 @@ public class User
     public string? BlockReason { get; private set; }
     public Guid? BlockedByUserId { get; private set; }
     public long SessionVersion { get; private set; }
+    public Guid? PendingReturnOperationId { get; private set; }
 
     public bool IsBlocked => BlockedAt.HasValue;
 
@@ -158,6 +159,20 @@ public class User
         BlockedAt = utcNow;
         UpdatedAt = utcNow;
         SessionVersion++;
+    }
+
+    public Guid EnsurePendingReturnOperation()
+    {
+        if (PendingReturnOperationId is Guid existing && existing != Guid.Empty)
+            return existing;
+
+        PendingReturnOperationId = Guid.NewGuid();
+        return PendingReturnOperationId.Value;
+    }
+
+    public void ClearPendingReturnOperation()
+    {
+        PendingReturnOperationId = null;
     }
 
     public void Unblock(DateTime utcNow)

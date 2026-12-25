@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using TravelAgency.Identity.Application.Abstractions;
 using TravelAgency.Identity.Application.DTOs;
 using TravelAgency.Identity.Domain.Enums;
 using TravelAgency.Identity.Domain.Interfaces;
@@ -39,7 +40,8 @@ public sealed class GetAdminUsersQueryValidator : AbstractValidator<GetAdminUser
 public sealed class GetAdminUsersQueryHandler(
     IUserRepository userRepository,
     IManagerRightsStore rightsStore,
-    ICurrentUserService currentUser)
+    ICurrentUserService currentUser,
+    IBookingQueueClient bookingQueue)
     : IRequestHandler<GetAdminUsersQuery, AdminUserListDto>
 {
     public async Task<AdminUserListDto> Handle(GetAdminUsersQuery query, CancellationToken cancellationToken)
@@ -71,12 +73,32 @@ public sealed class GetAdminUsersQueryHandler(
             managersOnly: managersOnly);
 
         var rights = await rightsStore.ReadManyAsync(items.Select(item => item.Id).ToList(), cancellationToken);
+        var queueWithoutHandler = await QueueWithoutHandlerAsync(actor, cancellationToken);
         return new AdminUserListDto(
             items.Select(item => AdminUserMapper.ToDto(
                 item,
                 rights.TryGetValue(item.Id, out var codes) ? codes : [])).ToList(),
             total,
             query.Page,
-            UserAdminText.PageSize);
+            UserAdminText.PageSize,
+            queueWithoutHandler);
+    }
+
+    private async Task<bool?> QueueWithoutHandlerAsync(AdminActor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdmin)
+            return null;
+
+        var queue = await bookingQueue.CountUnfinishedQueueAsync(cancellationToken);
+        if (!queue.Available)
+            return null;
+
+        if (queue.Count == 0)
+            return false;
+
+        var managerIds = await userRepository.ListActiveManagerIdsAsync(cancellationToken);
+        var managerRights = await rightsStore.ReadManyAsync(managerIds, cancellationToken);
+        var hasTakeQueue = managerRights.Values.Any(codes => codes.Contains(ManagerRights.TakeQueue));
+        return !hasTakeQueue;
     }
 }
