@@ -99,21 +99,33 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
   const goPrev = useCallback(() => goTo(index - 1), [goTo, index]);
   const goNext = useCallback(() => goTo(index + 1), [goTo, index]);
 
+  const clampOffset = useCallback((nextX: number, nextY: number, nextScale: number): { x: number; y: number } => {
+    const stage = stageRef.current;
+    const image = stage?.querySelector('img');
+    if (!stage || !image || nextScale <= MIN_SCALE) return { x: 0, y: 0 };
+    const maxX = Math.max(0, (image.clientWidth * nextScale - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (image.clientHeight * nextScale - stage.clientHeight) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, nextX)),
+      y: Math.min(maxY, Math.max(-maxY, nextY)),
+    };
+  }, []);
+
   const zoomBy = useCallback((delta: number) => {
     setScale((value) => {
       const next = clampScale(value + delta);
-      if (next === MIN_SCALE) setOffset({ x: 0, y: 0 });
+      setOffset((currentOffset) => clampOffset(currentOffset.x, currentOffset.y, next));
       return next;
     });
     keepDialogFocus();
-  }, [keepDialogFocus]);
+  }, [clampOffset, keepDialogFocus]);
 
   const zoomTo = useCallback((value: number) => {
     const next = clampScale(value);
     setScale(next);
-    if (next === MIN_SCALE) setOffset({ x: 0, y: 0 });
+    setOffset((currentOffset) => clampOffset(currentOffset.x, currentOffset.y, next));
     keepDialogFocus();
-  }, [keepDialogFocus]);
+  }, [clampOffset, keepDialogFocus]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -176,10 +188,13 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     const stage = stageRef.current;
     if (!stage) return;
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 800 : 1;
+      const deltaX = event.deltaX * factor;
+      const deltaY = event.deltaY * factor;
+      if (deltaY === 0 || Math.abs(deltaX) > Math.abs(deltaY)) return;
       event.preventDefault();
-      const step = Math.abs(event.deltaY) >= 40 ? SCALE_STEP : 0.15;
-      zoomBy(event.deltaY < 0 ? step : -step);
+      const step = Math.abs(deltaY) >= 40 ? SCALE_STEP : 0.15;
+      zoomBy(deltaY < 0 ? step : -step);
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -197,18 +212,6 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     if ((event.target as HTMLElement | null)?.closest('button')) return;
     if (zoomed) zoomTo(MIN_SCALE);
     else zoomTo(2);
-  }
-
-  function clampOffset(nextX: number, nextY: number): { x: number; y: number } {
-    const stage = stageRef.current;
-    const image = stage?.querySelector('img');
-    if (!stage || !image) return { x: nextX, y: nextY };
-    const maxX = Math.max(0, (image.clientWidth * scale - stage.clientWidth) / 2);
-    const maxY = Math.max(0, (image.clientHeight * scale - stage.clientHeight) / 2);
-    return {
-      x: Math.min(maxX, Math.max(-maxX, nextX)),
-      y: Math.min(maxY, Math.max(-maxY, nextY)),
-    };
   }
 
   function releasePointer(target: HTMLDivElement, pointerId: number) {
@@ -249,7 +252,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
     if (zoomed) {
-      setOffset(clampOffset(state.originX + dx, state.originY + dy));
+      setOffset(clampOffset(state.originX + dx, state.originY + dy, scale));
     }
   }
 

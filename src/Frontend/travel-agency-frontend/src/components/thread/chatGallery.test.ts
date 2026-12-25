@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectChatGalleryImages } from './chatGallery';
+import { collectChatGalleryImages, galleryOccurrence } from './chatGallery';
 import type { ThreadFileView } from './MessageAttachments';
 
 function image(
@@ -45,7 +45,7 @@ describe('галерея картинок диалога', () => {
 
     expect(images.map((item) => item.id)).toEqual(['one', 'a1', 'a4', 'two']);
     expect(images.map((item) => item.name)).toEqual(['Один.jpg', 'Раз.jpg', 'Четыре.jpg', 'Пять.jpg']);
-    expect(images.map((item) => item.key)).toEqual(['m1:one:0', 'm2:a1:0', 'm2:a4:3', 'm4:two:0']);
+    expect(images.map((item) => item.key)).toEqual(['one:0', 'a1:0', 'a4:0', 'two:0']);
   });
 
   it('не включает картинку без миниатюры', () => {
@@ -61,6 +61,15 @@ describe('галерея картинок диалога', () => {
       { id: 'm1', files: [image('same', 'Раз.jpg')] },
       { id: 'm2', files: [image('same', 'Раз.jpg')] },
     ]);
-    expect(images.map((item) => item.key)).toEqual(['m1:same:0', 'm2:same:0']);
+    expect(images.map((item) => item.key)).toEqual(['same:0', 'same:1']);
+    expect(galleryOccurrence(
+      [
+        { id: 'm1', files: [image('same', 'Раз.jpg')] },
+        { id: 'm2', files: [image('same', 'Раз.jpg')] },
+      ],
+      'm2',
+      'same',
+      0,
+    )).toBe(1);
   });
 });

@@ -486,20 +486,36 @@ describe('лента сообщений', () => {
 
     fireEvent.click(buttons[0]);
     expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
-    view.rerender(
-      feed([
-        { ...message('первое'), text: '', files: [photo('pending')] },
-        { ...message('второе'), text: '', files: [photo()] },
-      ]),
+    fireEvent.keyDown(document, { key: 'Escape' });
+    view.unmount();
+
+    const single = render(
+      feed([{ ...message('одно'), text: '', files: [photo()] }]),
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Повтор.jpg' }));
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    single.rerender(feed([{ ...message('одно'), text: '', files: [photo('pending')] }]));
     expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
-    view.rerender(
-      feed([
-        { ...message('первое'), text: '', files: [photo()] },
-        { ...message('второе'), text: '', files: [photo()] },
-      ]),
-    );
+    single.rerender(feed([{ ...message('одно'), text: '', files: [photo()] }]));
     expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
+  });
+
+  it('не закрывает галерею, когда локальное сообщение сменяется подтверждённым', () => {
+    installScroll();
+    const photo: ThreadFileView = {
+      id: 'pic',
+      name: 'Отель.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'clean',
+    };
+    const view = render(feed([{ ...message('local:черновик', true), text: '', files: [photo] }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть фото Отель.jpg' }));
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    view.rerender(feed([{ ...message('сервер', true), text: '', files: [photo] }]));
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeInTheDocument();
+    expect(screen.getByText('1 из 1')).toBeInTheDocument();
   });
 
   it('не перехватывает масштаб браузера и горизонтальную прокрутку колесом', () => {
@@ -528,6 +544,8 @@ describe('лента сообщений', () => {
     expect(stage).toHaveAttribute('data-scale', '1');
     fireEvent.wheel(stage, { deltaX: 80, deltaY: 0 });
     expect(stage).toHaveAttribute('data-scale', '1');
+    fireEvent.wheel(stage, { deltaY: -3, deltaMode: 1 });
+    expect(stage).toHaveAttribute('data-scale', '1.5');
   });
 
   it('сообщает только видимые проверяемые вложения', () => {

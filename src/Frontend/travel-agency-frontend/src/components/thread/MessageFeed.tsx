@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui';
 import { dayLabel, readHint } from '@/api/chatModel';
-import { collectChatGalleryImages, galleryImageKey } from './chatGallery';
+import { collectChatGalleryImages, galleryImageKey, galleryOccurrence } from './chatGallery';
 import ImagePreview from './ImagePreview';
 import MessageAttachments, { type ThreadFileView } from './MessageAttachments';
 import MessageText from './MessageText';
@@ -255,7 +255,7 @@ export default function MessageFeed({
     const element = scrollerRef.current;
     savedScroll.current = element ? element.scrollTop : 0;
     openerRef.current = opener;
-    setOpenKey(galleryImageKey(messageId, file.id, fileIndex));
+    setOpenKey(galleryImageKey(file.id, galleryOccurrence(messages, messageId, file.id, fileIndex, failed)));
   }
 
   function closeImage() {
