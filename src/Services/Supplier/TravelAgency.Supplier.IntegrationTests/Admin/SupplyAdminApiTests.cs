@@ -102,6 +102,27 @@ public sealed class SupplyAdminApiTests : IClassFixture<SupplierApiFactory>
         after!.Single(s => s.Id == _factory.SourceId).Budget.Day.Should().NotBe(day);
     }
 
+    [Fact]
+    public async Task AdminDisable_SurvivesCatalogSynchronizerRestart()
+    {
+        using var admin = Client(AppRoles.Admin);
+        var disabled = await admin.PutAsJsonAsync($"/supply/admin/sources/{_factory.SourceId}", new UpdateSourceRequest(
+            false, null, null, null, null, null, null, null));
+        disabled.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var synchronizer = scope.ServiceProvider.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
+            .OfType<TravelAgency.Supplier.Infrastructure.Hosting.SourceCatalogSynchronizer>()
+            .Single();
+        await synchronizer.StartAsync(CancellationToken.None);
+
+        var list = await admin.GetFromJsonAsync<List<SourceAdminDto>>("/supply/admin/sources");
+        list!.Single(s => s.Id == _factory.SourceId).Enabled.Should().BeFalse();
+
+        await admin.PutAsJsonAsync($"/supply/admin/sources/{_factory.SourceId}", new UpdateSourceRequest(
+            true, null, null, null, null, null, null, null));
+    }
+
     private HttpClient Client(string role)
     {
         var client = _factory.CreateClient();

@@ -118,6 +118,28 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
     }
 
     [Fact]
+    public async Task Retry_ConsumesBudgetOnEveryAdapterAttempt()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 20);
+        _kit.Adapter.EnqueueFailure(new SourceUnavailableException("down"));
+        _kit.Adapter.EnqueueFailure(new SourceUnavailableException("down"));
+        _kit.Adapter.EnqueueFailure(new SourceUnavailableException("down"));
+        _kit.Adapter.EnqueueFailure(new SourceUnavailableException("down"));
+
+        var call = Call(BudgetShareKind.Background);
+        await HostWait.PumpUntilAsync(_kit.Clock, call, TimeSpan.FromSeconds(2));
+        var failed = async () => await call;
+        await failed.Should().ThrowAsync<SourceUnavailableException>();
+        _kit.Adapter.Calls.Should().Be(4);
+
+        var used = await _kit.WithDbAsync(async db =>
+            await db.SourceBudgetDays
+                .Where(x => x.SourceId == _kit.SourceId && x.Share == "background")
+                .SumAsync(x => x.Used));
+        used.Should().Be(4);
+    }
+
+    [Fact]
     public async Task Tk5_CredentialsStayOutOfDatabaseAndErrors()
     {
         await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 20);
@@ -131,6 +153,23 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
                    + string.Join('|', runs.ConvertAll(r => r.ErrorMessage));
         });
         snapshot.Should().NotContain("super-secret-key-445");
+
+        _kit.Adapter.HealthMessage = "источник отклонил ключ super-secret-key-445";
+        var runId = await _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
+        string? stored = null;
+        for (var i = 0; i < 50; i++)
+        {
+            stored = await _kit.WithDbAsync(async db =>
+                (await db.Runs.SingleAsync(r => r.Id == runId)).ErrorMessage);
+            var status = await _kit.WithDbAsync(async db =>
+                (await db.Runs.SingleAsync(r => r.Id == runId)).Status);
+            if (status != "running")
+                break;
+            await Task.Delay(40);
+        }
+
+        stored.Should().NotBeNull();
+        stored.Should().NotContain("super-secret-key-445");
     }
 
     private Task Call(BudgetShareKind share)

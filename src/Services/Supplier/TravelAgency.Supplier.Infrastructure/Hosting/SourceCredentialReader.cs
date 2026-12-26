@@ -12,17 +12,21 @@ public sealed class SourceCredentialReader(IConfiguration configuration) : ISour
         => configuration[$"Sources:{sourceCode}:{key}"];
 
     public bool ContainsSecret(string sourceCode, string? text)
+        => Redact(sourceCode, text) != text;
+
+    public string? Redact(string sourceCode, string? text)
     {
         if (string.IsNullOrEmpty(text))
-            return false;
+            return text;
 
+        var redacted = text;
         foreach (var child in configuration.GetSection($"Sources:{sourceCode}").GetChildren())
         {
-            if (IsSecretKey(child.Key) && !string.IsNullOrEmpty(child.Value) && text.Contains(child.Value, StringComparison.Ordinal))
-                return true;
+            if (IsSecretKey(child.Key) && !string.IsNullOrEmpty(child.Value))
+                redacted = redacted.Replace(child.Value, "***", StringComparison.Ordinal);
         }
 
-        return false;
+        return redacted;
     }
 
     public static bool IsSecretKey(string key)

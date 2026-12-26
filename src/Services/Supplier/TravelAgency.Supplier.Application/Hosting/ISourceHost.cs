@@ -42,6 +42,7 @@ public interface ISourceCredentialReader
 {
     string? Get(string sourceCode, string key);
     bool ContainsSecret(string sourceCode, string? text);
+    string? Redact(string sourceCode, string? text);
 }
 
 public interface ISourceRegistry

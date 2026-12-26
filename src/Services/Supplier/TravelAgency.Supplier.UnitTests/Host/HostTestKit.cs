@@ -116,11 +116,14 @@ public sealed class ControllableAdapter : ISourceAdapter
         SourceCapabilities.Dictionaries | SourceCapabilities.Hotels | SourceCapabilities.OnlineSearch
         | SourceCapabilities.PriceList | SourceCapabilities.Actualize | SourceCapabilities.HotOffers;
 
+    public string? HealthMessage { get; set; }
+
     public void Reset()
     {
         Calls = 0;
         CallTimes.Clear();
         _script.Clear();
+        HealthMessage = null;
     }
 
     public void EnqueueFailure(Exception error) => _script.Enqueue(_ => Task.FromException(error));
@@ -187,7 +190,7 @@ public sealed class ControllableAdapter : ISourceAdapter
     public async Task<SourceHealth> CheckHealthAsync(CancellationToken ct)
     {
         await BeforeCall(ct);
-        return new SourceHealth(true, null);
+        return HealthMessage is null ? new SourceHealth(true, null) : new SourceHealth(false, HealthMessage);
     }
 }
 

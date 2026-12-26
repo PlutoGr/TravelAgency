@@ -25,6 +25,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private readonly ILogger<SourceHost> _logger;
     private readonly ConcurrentDictionary<Guid, SourceRuntime> _runtimes = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _budgetLocks = new();
+    private static readonly AsyncLocal<RequestCounter?> RunRequestCounter = new();
 
     public SourceHost(
         IServiceScopeFactory scopes,
@@ -102,12 +103,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        _ = Task.Run(() => ExecuteRunAsync(runId, source.Id, jobKind), CancellationToken.None);
+        var counter = new RequestCounter();
+        _ = Task.Run(() => ExecuteRunAsync(runId, source.Id, jobKind, counter), CancellationToken.None);
         return runId;
     }
 
-    internal async Task ExecuteRunAsync(Guid runId, Guid sourceId, string jobKind)
+    internal async Task ExecuteRunAsync(Guid runId, Guid sourceId, string jobKind, RequestCounter counter)
     {
+        RunRequestCounter.Value = counter;
         var itemsIn = 0;
         var requests = 0;
         string? errorKind = null;
@@ -132,7 +135,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                     {
                         status = RunStatuses.Failed;
                         errorKind = SourceErrorKinds.Unavailable;
-                        errorMessage = health.Message;
+                        errorMessage = Sanitize(source.Code, health.Message);
                     }
                     break;
                 case JobKinds.Dictionaries:
@@ -195,7 +198,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             status = RunStatuses.Failed;
             errorKind = Classify(ex);
-            errorMessage = Sanitize(sourceId, ex.Message);
+            errorMessage = await SanitizeForSourceAsync(sourceId, ex.Message);
             _logger.LogWarning("Запуск {RunId} источника {SourceId} завершился ошибкой {ErrorKind}", runId, sourceId, errorKind);
         }
 
@@ -205,7 +208,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         run.FinishedAt = _clock.GetUtcNow();
         run.Status = status;
         run.ItemsIn = itemsIn;
-        run.RequestsUsed = requests;
+        run.RequestsUsed = Math.Max(requests, counter.Value);
         run.ErrorKind = errorKind;
         run.ErrorMessage = Truncate(errorMessage, 1000);
         await finishDb.SaveChangesAsync();
@@ -260,15 +263,18 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         await runtime.Concurrency.WaitAsync(item.CancellationToken);
         try
         {
-            await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
-            await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
-
             var delays = _options.RetryDelaysSeconds;
             var maxAttempts = 1 + Math.Min(_options.MaxRetries, delays.Length);
             Exception? last = null;
 
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
+                source = await LoadSourceAsync(sourceId, item.CancellationToken);
+                EnsureCallable(source);
+                await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
+                await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
+                RunRequestCounter.Value?.Increment();
+
                 var started = Stopwatch.GetTimestamp();
                 try
                 {
@@ -506,12 +512,20 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             throw new NotSupportedException($"Переходник {adapter.AdapterType} не умеет {capability}.");
     }
 
-    private string? Sanitize(Guid sourceId, string? message)
+    private string? Sanitize(string sourceCode, string? message)
+        => _credentials.Redact(sourceCode, message);
+
+    private async Task<string?> SanitizeForSourceAsync(Guid sourceId, string? message)
     {
-        if (string.IsNullOrEmpty(message))
+        try
+        {
+            var source = await LoadSourceAsync(sourceId, CancellationToken.None);
+            return Sanitize(source.Code, message);
+        }
+        catch (NotFoundException)
+        {
             return message;
-        // source code is resolved lazily; strip obvious secret markers
-        return message;
+        }
     }
 
     private static string Classify(Exception ex) => ex switch
@@ -533,6 +547,13 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     {
         foreach (var runtime in _runtimes.Values)
             await runtime.DisposeAsync();
+    }
+
+    internal sealed class RequestCounter
+    {
+        private int _value;
+        public int Value => _value;
+        public void Increment() => Interlocked.Increment(ref _value);
     }
 
     private interface IHostWorkItem

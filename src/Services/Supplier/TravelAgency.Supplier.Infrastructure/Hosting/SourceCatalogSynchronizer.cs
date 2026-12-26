@@ -58,10 +58,6 @@ public sealed class SourceCatalogSynchronizer(
                 AddDefaultSchedules(existing);
                 logger.LogInformation("Источник {Source} зарегистрирован из конфигурации", code);
             }
-            else if (bool.TryParse(section["Enabled"], out var enabled))
-            {
-                existing.Enabled = enabled;
-            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
