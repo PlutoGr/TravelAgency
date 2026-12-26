@@ -24,6 +24,25 @@ export function canSendChatPhoto(file: { type: string; name?: string }): boolean
   return name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png') || name.endsWith('.webp');
 }
 
+function looksLikeWebp(file: { type: string; name?: string }): boolean {
+  const type = file.type.toLowerCase().split(';')[0]?.trim() ?? '';
+  if (type === 'image/webp') return true;
+  if (type !== '') return false;
+  return (file.name ?? '').toLowerCase().endsWith('.webp');
+}
+
+/** Режим пачки меняет только кадры, которые можно сжать. GIF и анимированный WebP не переключаются. */
+export async function canSwitchChatPhotoMode(file: File): Promise<boolean> {
+  if (!canSendChatPhoto(file)) return false;
+  if (!looksLikeWebp(file)) return true;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return !isAnimatedWebp(bytes);
+  } catch {
+    return true;
+  }
+}
+
 export function fitChatPhotoSize(
   width: number,
   height: number,

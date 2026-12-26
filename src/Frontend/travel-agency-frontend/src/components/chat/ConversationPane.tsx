@@ -519,11 +519,15 @@ export default function ConversationPane({
           error: item.error,
           canRetry: item.canRetry,
           sendAs: item.sendAs,
+          switchable: item.switchable,
         }))}
+        sendAs={session.sendAs}
+        grouped={session.grouped}
         onPickFiles={session.addFiles}
         onRemoveAttachment={session.removeFile}
         onRetryAttachment={session.retryFile}
-        onChangeSendMode={session.setFileSendMode}
+        onChangeSendMode={session.setBatchSendMode}
+        onChangeGrouped={session.setGroupedMode}
       />
       {card?.kind === 'manager' && (
         <ManagerShortCard userId={card.id} onClose={() => setCard(null)} loadCard={getManagerCard} />

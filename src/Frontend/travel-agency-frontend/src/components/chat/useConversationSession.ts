@@ -39,13 +39,15 @@ import {
   removeComposerFile,
   restoreOutgoingAttachments,
   retryComposerFile,
-  setComposerSendMode,
+  setComposerBatchSendMode,
+  setComposerGrouped,
   sameComposerRetry,
   subscribeComposerDraft,
   takeOutgoing,
   writeComposerNotice,
   writeComposerRetry,
   writeComposerText,
+  type ChatSendAs,
   type ComposerFile,
 } from '@/store/composerDraft';
 import { CHAT_ATTACHMENTS_PER_MESSAGE } from '@/utils/media';
@@ -116,6 +118,8 @@ export function useConversationSession(options: SessionOptions) {
   const [draft, setDraft] = useState(() => readComposerDraft(bucket).text);
   const [files, setFiles] = useState<ComposerFile[]>(() => readComposerDraft(bucket).files);
   const [fileNotice, setFileNotice] = useState<string | null>(() => readComposerDraft(bucket).notice);
+  const [sendAs, setSendAs] = useState<ChatSendAs>(() => readComposerDraft(bucket).sendAs);
+  const [grouped, setGrouped] = useState(() => readComposerDraft(bucket).grouped);
   const [sending, setSending] = useState(false);
   const [typingName, setTypingName] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceView>({ known: false, online: false, lastSeenAt: null });
@@ -400,6 +404,8 @@ export function useConversationSession(options: SessionOptions) {
       setDraft((prev) => (prev === next.text ? prev : next.text));
       setFiles((prev) => (prev === next.files ? prev : next.files));
       setFileNotice((prev) => (prev === next.notice ? prev : next.notice));
+      setSendAs((prev) => (prev === next.sendAs ? prev : next.sendAs));
+      setGrouped((prev) => (prev === next.grouped ? prev : next.grouped));
     };
     sync();
     return subscribeComposerDraft(bucket, sync);
@@ -437,10 +443,15 @@ export function useConversationSession(options: SessionOptions) {
     retryComposerFile(draftKey(current.conversationId, current.clientId), fileKey, uploadTarget());
   }, [uploadTarget]);
 
-  const setFileSendMode = useCallback((fileKey: string, sendAs: 'photo' | 'file') => {
+  const setBatchSendMode = useCallback((next: ChatSendAs) => {
     const current = optionsRef.current;
-    setComposerSendMode(draftKey(current.conversationId, current.clientId), fileKey, sendAs, uploadTarget());
+    setComposerBatchSendMode(draftKey(current.conversationId, current.clientId), next, uploadTarget());
   }, [uploadTarget]);
+
+  const setGroupedMode = useCallback((next: boolean) => {
+    const current = optionsRef.current;
+    setComposerGrouped(draftKey(current.conversationId, current.clientId), next);
+  }, []);
 
   const deliver = useCallback(async (
     clientMessageId: string,
@@ -524,8 +535,12 @@ export function useConversationSession(options: SessionOptions) {
     if (!outgoing) return;
     writeComposerNotice(key, null);
     const chunks: ThreadAttachment[][] = [];
-    for (let offset = 0; offset < outgoing.attachments.length; offset += CHAT_ATTACHMENTS_PER_MESSAGE) {
-      chunks.push(outgoing.attachments.slice(offset, offset + CHAT_ATTACHMENTS_PER_MESSAGE));
+    if (!outgoing.grouped && outgoing.attachments.length > 0) {
+      for (const item of outgoing.attachments) chunks.push([item]);
+    } else {
+      for (let offset = 0; offset < outgoing.attachments.length; offset += CHAT_ATTACHMENTS_PER_MESSAGE) {
+        chunks.push(outgoing.attachments.slice(offset, offset + CHAT_ATTACHMENTS_PER_MESSAGE));
+      }
     }
     if (chunks.length === 0) chunks.push([]);
     const started = composerDraftEpoch();
@@ -570,7 +585,7 @@ export function useConversationSession(options: SessionOptions) {
               // остаются и в ленте, и в черновике, а отправка остатка ломает порядок.
               // Повтор первого куска идёт с тем же clientMessageId: отказ HTTP не значит,
               // что сервер сообщение не сохранил.
-              restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover]);
+              restoreOutgoingAttachments(restoreKey, [...failedChunk, ...leftover], outgoing.grouped);
               if (index === 0 && outgoing.text !== '') writeComposerText(restoreKey, outgoing.text);
               writeComposerNotice(restoreKey, BATCH_SEND_FAILED);
               writeComposerRetry(restoreKey, {
@@ -796,12 +811,15 @@ export function useConversationSession(options: SessionOptions) {
     draft,
     files,
     fileNotice,
+    sendAs,
+    grouped,
     sending,
     changeDraft,
     addFiles,
     removeFile,
     retryFile,
-    setFileSendMode,
+    setBatchSendMode,
+    setGroupedMode,
     sendDraft,
     retry,
     patchScan,
