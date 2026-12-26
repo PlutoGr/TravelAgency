@@ -95,6 +95,7 @@ public static class DependencyInjection
             ?? "http://chat-service:8081";
         services.AddGrpcClient<ChatInternalService.ChatInternalServiceClient>(options => options.Address = new Uri(chatGrpcAddress));
         services.AddScoped<IChatAttachmentLookup, ChatAttachmentLookup>();
+        services.AddScoped<IChatAccessLookup, ChatAccessLookup>();
 
         return services;
     }

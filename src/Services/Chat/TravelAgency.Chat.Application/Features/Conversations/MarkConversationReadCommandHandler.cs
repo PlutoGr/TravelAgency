@@ -15,6 +15,7 @@ public sealed class MarkConversationReadCommandHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
     IChatEventPublisher events,
+    ChatAccessGuard access,
     ILogger<MarkConversationReadCommandHandler> logger)
     : IRequestHandler<MarkConversationReadCommand, ReadStateDto>
 {
@@ -33,8 +34,12 @@ public sealed class MarkConversationReadCommandHandler(
             throw new ForbiddenException("Нет доступа к этому чату.");
         }
 
-        if (!ChatAccessPolicy.CanWrite(currentUser.Role, userId, conversation.ClientId))
-            throw new ForbiddenException("Нет доступа к этому чату.");
+        await access.EnsureCanWriteAsync(
+            currentUser.Role,
+            userId,
+            currentUser.Rights,
+            conversation.ClientId,
+            cancellationToken);
 
         var side = ChatAccessPolicy.IsClient(currentUser.Role)
             ? ConversationReadSide.Client

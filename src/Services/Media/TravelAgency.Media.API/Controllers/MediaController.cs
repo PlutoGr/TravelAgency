@@ -71,7 +71,7 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
             ? Array.Empty<string>()
             : new[] { currentUser.Role };
 
-        var result = await mediator.Send(new GetMediaQuery(id, currentUser.UserId, roles), ct);
+        var result = await mediator.Send(new GetMediaQuery(id, currentUser.UserId, roles, currentUser.Rights), ct);
         Response.OnCompleted(async () => await result.Content.DisposeAsync());
 
         if (result.ContentDisposition is not null)
@@ -102,7 +102,7 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
             ? Array.Empty<string>()
             : new[] { currentUser.Role };
 
-        var result = await mediator.Send(new GetChatAttachmentPreviewQuery(id, currentUser.UserId, roles, size), ct);
+        var result = await mediator.Send(new GetChatAttachmentPreviewQuery(id, currentUser.UserId, roles, size, currentUser.Rights), ct);
         Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
         Response.Headers[HeaderNames.ContentSecurityPolicy] = "sandbox";
         Response.Headers.CacheControl = MediaCacheControl.PrivateNoStore;

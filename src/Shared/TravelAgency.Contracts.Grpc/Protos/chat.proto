@@ -14,6 +14,10 @@ service ChatInternalService {
   // Какие из переданных файлов уже есть во вложениях сообщений.
   // Неизвестные id пропускаются. Не больше 100 id за вызов.
   rpc ListReferencedMediaIds (ListReferencedMediaIdsRequest) returns (ListReferencedMediaIdsResponse);
+
+  // Доступ вызывающего к чатам указанных клиентов. Решение принимает ChatAccessPolicy.
+  // Не больше 100 client_ids за вызов.
+  rpc CheckChatAccess (CheckChatAccessRequest) returns (CheckChatAccessResponse);
 }
 
 message AppendSystemMessageRequest {
@@ -38,4 +42,15 @@ message ListReferencedMediaIdsRequest {
 
 message ListReferencedMediaIdsResponse {
   repeated string ids = 1;
+}
+
+message CheckChatAccessRequest {
+  repeated string client_ids = 1;
+  string user_id = 2;
+  string role = 3;
+  repeated string rights = 4;
+}
+
+message CheckChatAccessResponse {
+  repeated string allowed_client_ids = 1;
 }

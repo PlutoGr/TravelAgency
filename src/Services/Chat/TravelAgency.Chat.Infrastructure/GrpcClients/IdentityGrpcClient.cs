@@ -37,7 +37,8 @@ public sealed class IdentityGrpcClient : IIdentityGrpcClient
                 IdentityLookupStatus.Found,
                 userId,
                 DisplayName(response),
-                response.Role ?? string.Empty);
+                response.Role ?? string.Empty,
+                response.IsBlocked);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
@@ -80,7 +81,8 @@ public sealed class IdentityGrpcClient : IIdentityGrpcClient
                         IdentityLookupStatus.Found,
                         userId,
                         DisplayName(user),
-                        user.Role ?? string.Empty));
+                        user.Role ?? string.Empty,
+                        user.IsBlocked));
                 }
             }
 

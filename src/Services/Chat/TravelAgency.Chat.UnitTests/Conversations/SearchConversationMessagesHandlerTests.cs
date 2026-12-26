@@ -1,4 +1,6 @@
 using TravelAgency.Chat.Application.Abstractions;
+using TravelAgency.Chat.Application.Access;
+using TravelAgency.Chat.Application.Conversations;
 using TravelAgency.Chat.Application.Features.Conversations;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Enums;
@@ -55,7 +57,16 @@ public class SearchConversationMessagesHandlerTests
         currentUser.UserId.Returns(Guid.Parse("10000000-0000-0000-0000-000000000004"));
         currentUser.Role.Returns(AppRoles.Manager);
 
-        var handler = new SearchConversationMessagesQueryHandler(currentUser, conversations, media);
+        currentUser.Rights.Returns([ManagerRights.OthersClients]);
+        var support = new ConversationSupport(
+            Substitute.For<IBookingGrpcClient>(),
+            Substitute.For<IIdentityGrpcClient>(),
+            conversations);
+        var handler = new SearchConversationMessagesQueryHandler(
+            currentUser,
+            conversations,
+            media,
+            new ChatAccessGuard(support));
 
         var byFile = await handler.Handle(
             new SearchConversationMessagesQuery(conversation.Id, "секрет", null, false),

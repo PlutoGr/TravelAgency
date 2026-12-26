@@ -998,7 +998,13 @@ public class ConversationApiTests : IAsyncLifetime
         user.Setup(x => x.Role).Returns(role);
         user.Setup(x => x.DisplayName).Returns(name);
         user.Setup(x => x.IsAuthenticated).Returns(true);
+        user.Setup(x => x.Rights).Returns(DefaultRights(role));
     }
+
+    private static IReadOnlyList<string> DefaultRights(string role) =>
+        role == AppRoles.Admin ? ManagerRights.All :
+        role == AppRoles.Manager ? ManagerRights.ExistingManagers :
+        [];
 
     private void RestoreUser()
     {

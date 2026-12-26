@@ -551,6 +551,10 @@ public class NamesFromIdentityTests : IAsyncLifetime
         user.Setup(x => x.Role).Returns(role);
         user.Setup(x => x.DisplayName).Returns(name);
         user.Setup(x => x.IsAuthenticated).Returns(true);
+        user.Setup(x => x.Rights).Returns(
+            role == AppRoles.Admin ? ManagerRights.All :
+            role == AppRoles.Manager ? ManagerRights.ExistingManagers :
+            []);
     }
 
     private void Restore()

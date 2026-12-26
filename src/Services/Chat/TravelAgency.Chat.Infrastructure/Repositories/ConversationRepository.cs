@@ -26,6 +26,9 @@ public sealed class ConversationRepository : IChatConversationRepository
     public Task<ChatConversation?> FindByClientIdAsync(Guid clientId, CancellationToken ct = default) =>
         _db.Conversations.AsNoTracking().SingleOrDefaultAsync(conversation => conversation.ClientId == clientId, ct);
 
+    public async Task<IReadOnlyList<Guid>> ListClientIdsAsync(CancellationToken ct = default) =>
+        await _db.Conversations.AsNoTracking().Select(conversation => conversation.ClientId).ToListAsync(ct);
+
     public async Task<ConversationListPage> ListAsync(
         IReadOnlyCollection<Guid>? clientIds,
         int limit,

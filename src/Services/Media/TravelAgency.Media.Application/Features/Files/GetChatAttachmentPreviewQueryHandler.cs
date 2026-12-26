@@ -12,12 +12,14 @@ public sealed record GetChatAttachmentPreviewQuery(
     Guid Id,
     Guid UserId,
     IReadOnlyList<string> Roles,
-    string? Size = null) : IRequest<MediaFileStream>;
+    string? Size = null,
+    IReadOnlyList<string>? Rights = null) : IRequest<MediaFileStream>;
 
 /// <summary>Миниатюра ленты: только пересобранная копия проверенной картинки.</summary>
 public sealed class GetChatAttachmentPreviewQueryHandler(
     IMediaFileRepository repository,
-    IStorageService storage
+    IStorageService storage,
+    IChatAccessLookup chatAccess
 ) : IRequestHandler<GetChatAttachmentPreviewQuery, MediaFileStream>
 {
     public async Task<MediaFileStream> Handle(GetChatAttachmentPreviewQuery request, CancellationToken ct)
@@ -29,6 +31,14 @@ public sealed class GetChatAttachmentPreviewQueryHandler(
             || !MediaPurposes.IsChatAttachment(file.Purpose)
             || !string.Equals(file.ScanStatus, ScanStatuses.Clean, StringComparison.Ordinal)
             || !MediaReadPolicy.CanRead(file, request.UserId, request.Roles)
+            || (ChatAttachmentAccess.NeedsChatCheck(file, request.UserId, request.Roles, request.Rights)
+                && file.ChatClientId is Guid previewClient
+                && !await chatAccess.CanAccessAsync(
+                    request.UserId,
+                    request.Roles.FirstOrDefault() ?? string.Empty,
+                    request.Rights ?? [],
+                    previewClient,
+                    ct))
             || !MediaReadPolicy.IsSafeImage(file.ContentType)
             || MediaReadPolicy.HasDangerousExtension(file.OriginalFileName))
             throw new MediaNotFoundException(request.Id);

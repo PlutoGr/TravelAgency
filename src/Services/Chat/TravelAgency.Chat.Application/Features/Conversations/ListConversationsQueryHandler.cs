@@ -11,7 +11,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 public sealed class ListConversationsQueryHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
-    ConversationSupport support)
+    ConversationSupport support,
+    ChatAccessGuard access)
     : IRequestHandler<ListConversationsQuery, ConversationListDto>
 {
     public async Task<ConversationListDto> Handle(ListConversationsQuery query, CancellationToken cancellationToken)
@@ -26,7 +27,15 @@ public sealed class ListConversationsQueryHandler(
         var hasCursor = !string.IsNullOrWhiteSpace(query.Cursor);
         IReadOnlyCollection<Guid>? clientIds = null;
         if (query.Tab == "mine")
+        {
             clientIds = await support.RequireManagerClientsAsync(userId, cancellationToken);
+        }
+        else if (ChatAccessPolicy.NeedsClientPicture(currentUser.Role, currentUser.Rights))
+        {
+            var mine = await support.RequireManagerClientsAsync(userId, cancellationToken);
+            var all = await conversations.ListClientIdsAsync(cancellationToken);
+            clientIds = await access.FreeClientIdsAsync(all, mine, cancellationToken);
+        }
 
         var limit = PageLimit.Clamp(query.Limit);
         var pattern = ChatSearchPattern.Prepare(query.Query).Parameter;

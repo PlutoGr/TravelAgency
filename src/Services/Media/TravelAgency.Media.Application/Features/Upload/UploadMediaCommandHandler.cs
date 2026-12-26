@@ -21,7 +21,8 @@ public sealed class UploadMediaCommandHandler(
     ICurrentUserService currentUser,
     IOptions<UploadSettings> uploadOptions,
     TimeProvider time,
-    IUserAccountLookup accounts
+    IUserAccountLookup accounts,
+    IChatAccessLookup chatAccess
 ) : IRequestHandler<UploadMediaCommand, UploadMediaResponse>
 {
     public async Task<UploadMediaResponse> Handle(UploadMediaCommand request, CancellationToken ct)
@@ -89,6 +90,15 @@ public sealed class UploadMediaCommandHandler(
     {
         EnsureAuthenticated();
         var chatClientId = await ResolveChatClientAsync(request.ChatClientId, ct);
+        if (ChatAttachmentAccess.NeedsUploadCheck(currentUser.Role, currentUser.Rights)
+            && !await chatAccess.CanAccessAsync(
+                currentUser.UserId,
+                currentUser.Role,
+                currentUser.Rights ?? [],
+                chatClientId,
+                ct))
+            throw new MediaAccessDeniedException("Нет доступа к этому чату.");
+
         var now = time.GetUtcNow();
         var limit = uploadOptions.Value.ChatAttachmentUploadsPerHour;
         var fileId = Guid.NewGuid();

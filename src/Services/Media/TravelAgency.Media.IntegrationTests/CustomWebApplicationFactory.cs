@@ -29,6 +29,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public IAntivirusScanner Antivirus { get; } = Substitute.For<IAntivirusScanner>();
     public IUserAccountLookup Accounts { get; } = Substitute.For<IUserAccountLookup>();
     public IChatAttachmentLookup ChatAttachments { get; } = Substitute.For<IChatAttachmentLookup>();
+    public IChatAccessLookup ChatAccess { get; } = Substitute.For<IChatAccessLookup>();
     public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero));
 
     public CustomWebApplicationFactory()
@@ -98,6 +99,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         ChatAttachments
             .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new HashSet<Guid>());
+
+        ChatAccess
+            .CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -183,6 +188,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IChatAttachmentLookup>();
             services.AddSingleton(ChatAttachments);
+            services.RemoveAll<IChatAccessLookup>();
+            services.AddSingleton(ChatAccess);
 
             // Override JWT validation so test-issued tokens are accepted
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>

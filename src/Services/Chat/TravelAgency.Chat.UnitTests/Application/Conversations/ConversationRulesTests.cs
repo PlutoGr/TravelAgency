@@ -19,12 +19,15 @@ public class ConversationRulesTests
     {
         var chatOfA = ClientA;
 
-        Expect(AppRoles.Client, ClientA, chatOfA, allowed: true);
-        Expect(AppRoles.Client, ClientB, chatOfA, allowed: false);
-        Expect(AppRoles.Manager, ManagerId, chatOfA, allowed: true);
-        Expect(AppRoles.Admin, AdminId, chatOfA, allowed: true);
-        Expect("Auditor", UnknownId, chatOfA, allowed: false);
-        Expect(null, UnknownId, chatOfA, allowed: false);
+        Expect(AppRoles.Client, ClientA, chatOfA, [], ChatClientRelation.Own, allowed: true);
+        Expect(AppRoles.Client, ClientB, chatOfA, [], ChatClientRelation.Own, allowed: false);
+        Expect(AppRoles.Manager, ManagerId, chatOfA, [], ChatClientRelation.Own, allowed: true);
+        Expect(AppRoles.Manager, ManagerId, chatOfA, [], ChatClientRelation.Free, allowed: true);
+        Expect(AppRoles.Manager, ManagerId, chatOfA, [], ChatClientRelation.Foreign, allowed: false);
+        Expect(AppRoles.Manager, ManagerId, chatOfA, [ManagerRights.OthersClients], ChatClientRelation.Foreign, allowed: true);
+        Expect(AppRoles.Admin, AdminId, chatOfA, ManagerRights.All, ChatClientRelation.Foreign, allowed: true);
+        Expect("Auditor", UnknownId, chatOfA, [], ChatClientRelation.Free, allowed: false);
+        Expect(null, UnknownId, chatOfA, [], ChatClientRelation.Free, allowed: false);
     }
 
     [Fact]
@@ -136,10 +139,16 @@ public class ConversationRulesTests
         moment.UtcDateTime.Should().NotBe(default);
     }
 
-    private static void Expect(string? role, Guid userId, Guid conversationClientId, bool allowed)
+    private static void Expect(
+        string? role,
+        Guid userId,
+        Guid conversationClientId,
+        IReadOnlyList<string> rights,
+        ChatClientRelation relation,
+        bool allowed)
     {
-        ChatAccessPolicy.CanRead(role, userId, conversationClientId).Should().Be(allowed);
-        ChatAccessPolicy.CanWrite(role, userId, conversationClientId).Should().Be(allowed);
+        ChatAccessPolicy.CanRead(role, userId, conversationClientId, rights, relation).Should().Be(allowed);
+        ChatAccessPolicy.CanWrite(role, userId, conversationClientId, rights, relation).Should().Be(allowed);
     }
 
     private static ClientBookingSnapshot Booking(Guid clientId, string status, Guid? managerId, DateTime createdAt) =>

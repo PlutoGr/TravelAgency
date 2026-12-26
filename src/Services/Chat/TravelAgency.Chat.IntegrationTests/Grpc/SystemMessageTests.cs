@@ -448,6 +448,10 @@ public class SystemMessageTests : IAsyncLifetime
         user.Setup(item => item.Role).Returns(role);
         user.Setup(item => item.DisplayName).Returns(name);
         user.Setup(item => item.IsAuthenticated).Returns(true);
+        user.Setup(item => item.Rights).Returns(
+            role == AppRoles.Admin ? ManagerRights.All :
+            role == AppRoles.Manager ? ManagerRights.ExistingManagers :
+            []);
     }
 
     private void StubIdentity(Guid userId, string name, string role)
@@ -484,7 +488,11 @@ public class SystemMessageFailureTests
             new ConversationSupport(new Mock<IBookingGrpcClient>().Object, identity.Object, conversations.Object),
             new Mock<IChatEventPublisher>().Object,
             NullLogger<AppendSystemMessageService>.Instance);
-        var grpc = new ChatInternalGrpcService(service, messages.Object);
+        var grpc = new ChatInternalGrpcService(
+            service,
+            messages.Object,
+            new TravelAgency.Chat.Application.Access.ChatAccessGuard(
+                new ConversationSupport(new Mock<IBookingGrpcClient>().Object, identity.Object, conversations.Object)));
         var clientId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
 

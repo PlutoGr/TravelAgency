@@ -12,7 +12,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 public sealed class GetConversationQueryHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
-    ConversationSupport support)
+    ConversationSupport support,
+    ChatAccessGuard access)
     : IRequestHandler<GetConversationQuery, ConversationDetailsDto>
 {
     public async Task<ConversationDetailsDto> Handle(GetConversationQuery query, CancellationToken cancellationToken)
@@ -35,6 +36,7 @@ public sealed class GetConversationQueryHandler(
                 throw new ForbiddenException("Чат клиента доступен только сотрудникам.");
 
             var clientId = query.Id ?? Guid.Empty;
+            await access.EnsureCanReadAsync(role, userId, currentUser.Rights, clientId, cancellationToken);
             var byClient = await conversations.FindByClientIdAsync(clientId, cancellationToken);
             return await DescribeAsync(byClient, userId, role, clientId, cancellationToken);
         }
@@ -48,8 +50,7 @@ public sealed class GetConversationQueryHandler(
             throw new ForbiddenException("Нет доступа к этому чату.");
         }
 
-        if (!ChatAccessPolicy.CanRead(role, userId, found.ClientId))
-            throw new ForbiddenException("Нет доступа к этому чату.");
+        await access.EnsureCanReadAsync(role, userId, currentUser.Rights, found.ClientId, cancellationToken);
 
         return await DescribeAsync(found, userId, role, found.ClientId, cancellationToken);
     }

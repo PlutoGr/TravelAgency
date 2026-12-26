@@ -1,4 +1,5 @@
 using TravelAgency.Media.Application.Features.Files;
+using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Interfaces;
@@ -72,7 +73,10 @@ public class GetMediaScanStatusQueryHandlerTests
                 var ids = call.Arg<IReadOnlyCollection<Guid>>();
                 return Task.FromResult<IReadOnlyList<MediaFile>>(files.Where(file => ids.Contains(file.Id)).ToList());
             });
-        return new GetMediaScanStatusQueryHandler(repository);
+        var access = Substitute.For<IChatAccessLookup>();
+        access.CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return new GetMediaScanStatusQueryHandler(repository, access);
     }
 
     private static MediaFile ChatFile(Guid ownerId, string scanStatus) =>

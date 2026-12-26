@@ -10,6 +10,9 @@ public interface IChatConversationRepository
 
     Task<ChatConversation?> FindByClientIdAsync(Guid clientId, CancellationToken ct = default);
 
+    /// <summary>Идентификаторы клиентов всех чатов. Нужны, чтобы отфильтровать «Общие» до страницы.</summary>
+    Task<IReadOnlyList<Guid>> ListClientIdsAsync(CancellationToken ct = default);
+
     /// <summary>
     /// clientIds == null — все чаты. Пустой набор — пустая страница.
     /// Порядок: время последнего сообщения по убыванию, при равенстве идентификатор по убыванию.

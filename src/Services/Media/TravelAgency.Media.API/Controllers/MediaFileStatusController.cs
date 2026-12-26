@@ -38,7 +38,7 @@ public sealed class MediaFileStatusController(IMediator mediator, ICurrentUserSe
         }
 
         var result = await mediator.Send(
-            new GetMediaScanStatusQuery(parsed, currentUser.UserId, roles),
+            new GetMediaScanStatusQuery(parsed, currentUser.UserId, roles, currentUser.Rights),
             ct);
         return Ok(result);
     }

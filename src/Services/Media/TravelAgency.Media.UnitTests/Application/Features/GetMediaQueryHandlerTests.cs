@@ -19,7 +19,7 @@ public class GetMediaQueryHandlerTests
 
     public GetMediaQueryHandlerTests()
     {
-        _handler = new GetMediaQueryHandler(_repository, _storage);
+        _handler = new GetMediaQueryHandler(_repository, _storage, AllowChat());
     }
 
     [Fact]
@@ -231,6 +231,14 @@ public class GetMediaQueryHandlerTests
         var file = MediaFile.Create(name, contentType, 32, "owners/" + name, OwnerId.ToString(), purpose);
         file.MarkPublic();
         return file;
+    }
+
+    private static IChatAccessLookup AllowChat()
+    {
+        var access = Substitute.For<IChatAccessLookup>();
+        access.CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return access;
     }
 
     private static GetMediaQuery Query(Guid fileId, Guid userId, params string[] roles) =>

@@ -41,6 +41,79 @@ public sealed class ConversationSupport(
         return listed.Items;
     }
 
+    internal async Task<ChatClientRelation> RelateAsync(Guid managerId, Guid clientId, CancellationToken ct)
+    {
+        var own = await RequireManagerClientsAsync(managerId, ct);
+        if (own.Contains(clientId))
+            return ChatClientRelation.Own;
+
+        var bookings = await RequireClientBookingsAsync([clientId], ct);
+        var rows = bookings.Where(item => item.ClientId == clientId).ToList();
+        var managers = await RequireAssignedManagersAsync(rows, ct);
+        return ChatClientPicture.Relate(managerId, clientId, own, rows, managers);
+    }
+
+    internal async Task<IReadOnlyList<Guid>> FreeClientIdsAsync(
+        IReadOnlyCollection<Guid> clientIds,
+        IReadOnlyCollection<Guid> ownClientIds,
+        CancellationToken ct)
+    {
+        var candidates = clientIds.Where(id => id != Guid.Empty && !ownClientIds.Contains(id)).Distinct().ToList();
+        if (candidates.Count == 0)
+            return [];
+
+        var bookings = await RequireClientBookingsAsync(candidates, ct);
+        var byClient = bookings
+            .GroupBy(item => item.ClientId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<ClientBookingSnapshot>)group.ToList());
+        var managers = await RequireAssignedManagersAsync(bookings, ct);
+
+        var free = new List<Guid>();
+        foreach (var clientId in candidates)
+        {
+            byClient.TryGetValue(clientId, out var rows);
+            if (ChatClientPicture.IsFreeClient(rows ?? [], managers))
+                free.Add(clientId);
+        }
+
+        return free;
+    }
+
+    private async Task<IReadOnlyList<ClientBookingSnapshot>> RequireClientBookingsAsync(
+        IReadOnlyCollection<Guid> clientIds,
+        CancellationToken ct)
+    {
+        var remote = await booking.GetClientBookingsAsync(clientIds, ct);
+        if (remote is not { Status: RemoteCallStatus.Ok })
+            throw new ServiceUnavailableException("Сервис заявок недоступен.");
+
+        return remote.Items;
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, IdentityUserLookup>> RequireAssignedManagersAsync(
+        IReadOnlyList<ClientBookingSnapshot> bookings,
+        CancellationToken ct)
+    {
+        var ids = bookings
+            .Select(item => item.AssignedManagerId)
+            .Where(id => id is Guid value && value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        if (ids.Count == 0)
+            return new Dictionary<Guid, IdentityUserLookup>();
+
+        var batch = await identity.GetUsersAsync(ids, ct);
+        if (batch.Status != IdentityBatchStatus.Ok)
+            throw new ServiceUnavailableException("Сервис профилей недоступен.");
+
+        var managers = new Dictionary<Guid, IdentityUserLookup>();
+        foreach (var id in ids)
+            managers[id] = batch.Find(id);
+
+        return managers;
+    }
+
     internal async Task<PageNames> DescribePageAsync(
         IReadOnlyList<ChatConversation> items,
         bool bookingRequired,
