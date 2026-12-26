@@ -295,6 +295,7 @@ export default function ConversationPane({
       .catch(() => {});
   };
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
+  const searchWasOpen = useRef(false);
   const status = presenceLine(session.presence, clock, timeZone);
   const managerName = publicName(details?.header.managerName);
   const title = viewerIsClient
@@ -399,72 +400,77 @@ export default function ConversationPane({
     };
   }, [error, jumpBookingId, loading, locateBooking, lockBookingId, onJumpSettled, queuedJump, ready]);
 
+  useEffect(() => {
+    if (searchWasOpen.current && !dialogSearch.open) {
+      searchButtonRef.current?.focus();
+    }
+    searchWasOpen.current = dialogSearch.open;
+  }, [dialogSearch.open]);
+
   return (
     <ThreadDropSurface enabled={finePointer} onFiles={session.addFiles}>
-      <header className="relative flex shrink-0 items-center gap-2 border-b border-sand px-3 py-3 md:px-4">
-        {showBack && onBack && (
-          <button
-            type="button"
-            aria-label="Назад к списку чатов"
-            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
-            onClick={onBack}
-          >
-            <ChevronLeft size={22} aria-hidden />
-          </button>
-        )}
-        <Avatar name={title} size="md" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-heading text-sm font-semibold text-dark">{title}</p>
-          <p className="truncate text-xs text-warm-gray">
-            {session.typingName ? (
-              <span className="font-medium text-primary">{session.typingName} печатает…</span>
-            ) : (
-              status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
-            )}
-            {(session.typingName || status) && eyebrow ? ' · ' : ''}
-            {eyebrow}
-            {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
-          </p>
-        </div>
-        {!lockBookingId && (
-          <BookingJumpMenu
-            bookings={details?.bookings ?? []}
-            timeZone={timeZone}
-            onSelect={(bookingId) => {
-              setNotice(null);
-              setQueuedJump(bookingId);
-            }}
-          />
-        )}
-        {details?.exists && details.id && (
-          <button
-            ref={searchButtonRef}
-            type="button"
-            aria-label="Поиск в диалоге"
-            aria-pressed={dialogSearch.open}
-            className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand ${
-              dialogSearch.open ? 'bg-sand text-primary' : ''
-            }`}
-            onClick={() => {
-              if (dialogSearch.open) dialogSearch.closeSearch();
-              else dialogSearch.openSearch();
-            }}
-          >
-            <Search size={20} aria-hidden />
-          </button>
-        )}
-        {fullDialogHref && (
-          <Link to={fullDialogHref} className="shrink-0 text-sm font-medium text-primary hover:underline">
-            Весь диалог
-          </Link>
-        )}
-      </header>
+      {dialogSearch.open ? (
+        <DialogSearchBar search={dialogSearch} openerRef={searchButtonRef} />
+      ) : (
+        <header className="relative flex shrink-0 items-center gap-1.5 border-b border-sand px-2 py-2 md:gap-2 md:px-3">
+          {showBack && onBack && (
+            <button
+              type="button"
+              aria-label="Назад к списку чатов"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
+              onClick={onBack}
+            >
+              <ChevronLeft size={22} aria-hidden />
+            </button>
+          )}
+          <Avatar name={title} size="md" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-heading text-sm font-semibold text-dark">{title}</p>
+            <p className="truncate text-xs text-warm-gray">
+              {session.typingName ? (
+                <span className="font-medium text-primary">{session.typingName} печатает…</span>
+              ) : (
+                status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
+              )}
+              {(session.typingName || status) && eyebrow ? ' · ' : ''}
+              {eyebrow}
+              {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
+            </p>
+          </div>
+          {!lockBookingId && (
+            <BookingJumpMenu
+              bookings={details?.bookings ?? []}
+              timeZone={timeZone}
+              onSelect={(bookingId) => {
+                setNotice(null);
+                setQueuedJump(bookingId);
+              }}
+            />
+          )}
+          {details?.exists && details.id && (
+            <button
+              ref={searchButtonRef}
+              type="button"
+              aria-label="Поиск в диалоге"
+              title="Поиск в диалоге"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
+              onClick={() => dialogSearch.openSearch()}
+            >
+              <Search size={20} aria-hidden />
+            </button>
+          )}
+          {fullDialogHref && (
+            <Link to={fullDialogHref} className="shrink-0 px-1 text-sm font-medium text-primary hover:underline">
+              Весь диалог
+            </Link>
+          )}
+        </header>
+      )}
       {notice && !lockBookingId && (
         <div className="flex shrink-0 justify-center border-b border-sand bg-cream px-3 py-2" role="status">
           <span className="text-center text-xs text-dark/70">{notice}</span>
         </div>
       )}
-      <DialogSearchBar search={dialogSearch} openerRef={searchButtonRef} />
       {lockBookingId && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sand bg-cream px-3 py-2 text-xs text-dark/70 md:px-4">
           <span className="truncate">Сообщения по этой заявке</span>

@@ -2117,7 +2117,7 @@ describe('переход к заявке', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /Тест Менеджер/ }));
     const jump = await screen.findByRole('button', { name: 'Перейти к заявке' });
-    expect(jump.querySelector('span')).toHaveClass('hidden', 'sm:inline');
+    expect(jump).not.toHaveTextContent('Перейти к заявке');
     fireEvent.click(jump);
     const list = screen.getByRole('listbox', { name: 'Заявки клиента' });
     expect(list.className).toContain('top-full');
@@ -4897,7 +4897,8 @@ describe('файлы в переписке', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText('Начало этой заявки в переписке не найдено')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Перейти к заявке' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть поиск' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Перейти к заявке' }));
     fireEvent.click(screen.getByRole('option', { name: /2 марта 2026/ }));
     await waitFor(() => expect(olderWaiters.length).toBe(2));
     await act(async () => {

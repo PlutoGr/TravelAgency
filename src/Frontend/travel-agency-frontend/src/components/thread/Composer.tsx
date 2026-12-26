@@ -289,10 +289,6 @@ export default function Composer({
           <Send size={18} aria-hidden />
         </button>
       </div>
-      <p className="mt-1 hidden shrink-0 px-1 text-[11px] text-warm-gray md:block">
-        Enter отправляет, Shift+Enter переносит строку.
-        <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога или вставить из буфера обмена.</span>
-      </p>
       {previewVisible && (
         <BottomSheet
           label="Предпросмотр вложений"

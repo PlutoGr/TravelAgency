@@ -27,7 +27,7 @@ export function DialogSearchBar({
       if (target instanceof Element && target.closest('[role="dialog"]')) return;
       event.preventDefault();
       closeRef.current();
-      openerRef.current?.focus();
+      window.requestAnimationFrame(() => openerRef.current?.focus());
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -37,7 +37,7 @@ export function DialogSearchBar({
 
   function finish() {
     search.closeSearch();
-    openerRef.current?.focus();
+    window.requestAnimationFrame(() => openerRef.current?.focus());
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -64,7 +64,7 @@ export function DialogSearchBar({
 
   return (
     <div
-      className="flex shrink-0 items-center gap-2 border-b border-sand bg-cream px-3 py-2 md:px-4"
+      className="flex shrink-0 flex-wrap items-center gap-1 border-b border-sand bg-white px-2 py-2 md:gap-2 md:px-3"
       onKeyDown={onKeyDown}
     >
       <Search size={18} className="shrink-0 text-warm-gray" aria-hidden />
@@ -77,13 +77,13 @@ export function DialogSearchBar({
         placeholder="Поиск в диалоге"
         className="min-w-0 flex-1 bg-transparent text-sm text-dark outline-none placeholder:text-warm-gray focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       />
-      <span id={statusId} className="shrink-0 text-xs text-warm-gray" aria-live="polite" aria-atomic="true">
+      <span id={statusId} className="min-w-0 max-w-[9.5rem] truncate text-xs text-warm-gray" aria-live="polite" aria-atomic="true">
         {search.error ? 'Не удалось выполнить поиск' : search.counter}
       </span>
       <button
         type="button"
         aria-label="Предыдущее совпадение"
-        className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
+        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
         onClick={() => search.go(-1)}
       >
         <ArrowUp size={16} aria-hidden />
@@ -91,17 +91,17 @@ export function DialogSearchBar({
       <button
         type="button"
         aria-label="Следующее совпадение"
-        className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
+        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dark/70 hover:bg-sand"
         onClick={() => search.go(1)}
       >
         <ArrowDown size={16} aria-hidden />
       </button>
       {search.error && (
-        <button type="button" className="cursor-pointer text-sm font-medium text-primary" onClick={search.retry}>
+        <button type="button" className="shrink-0 cursor-pointer text-sm font-medium text-primary" onClick={search.retry}>
           Повторить
         </button>
       )}
-      <CloseButton aria-label="Закрыть поиск" onClick={finish} />
+      <CloseButton aria-label="Закрыть поиск" className="shrink-0" onClick={finish} />
     </div>
   );
 }
