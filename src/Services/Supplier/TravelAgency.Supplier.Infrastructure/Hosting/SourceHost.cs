@@ -28,6 +28,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private readonly object _runtimeLock = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _budgetLocks = new();
     private readonly ConcurrentDictionary<Guid, byte> _liveRuns = new();
+    private readonly DateTimeOffset _startedAt;
     private static readonly AsyncLocal<RequestCounter?> RunRequestCounter = new();
 
     public SourceHost(
@@ -46,6 +47,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         _clock = clock;
         _options = options.Value;
         _logger = logger;
+        _startedAt = clock.GetUtcNow();
     }
 
     public async Task ReloadAsync(CancellationToken cancellationToken)
@@ -119,11 +121,11 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             await using var scope = _scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
-            if (running != Guid.Empty)
+            if (running is not null)
             {
-                if (_liveRuns.ContainsKey(running))
-                    return running;
-                await MarkInterruptedAsync(db, running, cancellationToken);
+                if (_liveRuns.ContainsKey(running.Id) || running.StartedAt < _startedAt)
+                    return running.Id;
+                await MarkInterruptedAsync(db, running.Id, cancellationToken);
                 continue;
             }
 
@@ -160,18 +162,17 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
-            if (running != Guid.Empty && _liveRuns.ContainsKey(running))
-                return running;
+            if (running is not null && (_liveRuns.ContainsKey(running.Id) || running.StartedAt < _startedAt))
+                return running.Id;
         }
 
         throw new SourceUnavailableException("Не удалось начать запуск источника.");
     }
 
-    private static async Task<Guid> FindRunningAsync(
+    private static async Task<SourceRun?> FindRunningAsync(
         SupplierDbContext db, Guid sourceId, string jobKind, CancellationToken cancellationToken)
         => await db.Runs.AsNoTracking()
             .Where(r => r.SourceId == sourceId && r.JobKind == jobKind && r.Status == RunStatuses.Running)
-            .Select(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
     private async Task MarkInterruptedAsync(SupplierDbContext db, Guid runId, CancellationToken cancellationToken)

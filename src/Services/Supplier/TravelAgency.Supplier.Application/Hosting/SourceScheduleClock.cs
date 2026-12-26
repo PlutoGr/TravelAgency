@@ -11,7 +11,10 @@ public static class SourceScheduleClock
             var nextLocal = local.Date.Add(at.ToTimeSpan());
             if (nextLocal <= local.DateTime)
                 nextLocal = nextLocal.AddDays(1);
-            return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(nextLocal, DateTimeKind.Unspecified), zone);
+            var unspecified = DateTime.SpecifyKind(nextLocal, DateTimeKind.Unspecified);
+            while (zone.IsInvalidTime(unspecified))
+                unspecified = unspecified.AddMinutes(1);
+            return TimeZoneInfo.ConvertTimeToUtc(unspecified, zone);
         }
 
         var minutes = intervalMinutes is > 0 ? intervalMinutes.Value : 60;

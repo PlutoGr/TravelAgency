@@ -22,4 +22,16 @@ public sealed class BudgetCalendarTests
         BudgetShares.Default.Actualization.Should().Be(15);
         BudgetShares.Default.LimitOf(BudgetShareNames.Background, 20).Should().Be(5);
     }
+
+    [Fact]
+    public void DailyNextRun_SkipsSpringForwardGap()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var now = new DateTimeOffset(2026, 3, 8, 5, 0, 0, TimeSpan.Zero);
+        var next = SourceScheduleClock.NextRun(null, new TimeOnly(2, 30), "America/New_York", now);
+        next.Should().BeAfter(now);
+        var local = TimeZoneInfo.ConvertTime(next, zone);
+        zone.IsInvalidTime(DateTime.SpecifyKind(local.DateTime, DateTimeKind.Unspecified)).Should().BeFalse();
+        local.Date.Should().Be(new DateTime(2026, 3, 8));
+    }
 }

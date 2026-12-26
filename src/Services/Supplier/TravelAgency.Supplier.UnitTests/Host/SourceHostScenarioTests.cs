@@ -269,7 +269,7 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
                 Id = staleId,
                 SourceId = _kit.SourceId,
                 JobKind = JobKinds.Health,
-                StartedAt = _kit.Clock.GetUtcNow().AddMinutes(-5),
+                StartedAt = _kit.Clock.GetUtcNow(),
                 Status = RunStatuses.Running
             });
             await db.SaveChangesAsync();
@@ -293,6 +293,32 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
         }
 
         throw new TimeoutException("Зависший запуск не был закрыт.");
+    }
+
+    [Fact]
+    public async Task RunningRowFromEarlierProcess_IsNotCancelled()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
+        var foreignId = Guid.NewGuid();
+        await _kit.WithDbAsync(async db =>
+        {
+            db.Runs.Add(new SourceRun
+            {
+                Id = foreignId,
+                SourceId = _kit.SourceId,
+                JobKind = JobKinds.Health,
+                StartedAt = new DateTimeOffset(2026, 3, 10, 8, 0, 0, TimeSpan.Zero),
+                Status = RunStatuses.Running
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var runId = await _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
+        runId.Should().Be(foreignId);
+        var status = await _kit.WithDbAsync(async db =>
+            (await db.Runs.SingleAsync(r => r.Id == foreignId)).Status);
+        status.Should().Be(RunStatuses.Running);
     }
 
     [Fact]
