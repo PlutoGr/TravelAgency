@@ -339,6 +339,10 @@ export function takeOutgoing(key: string): {
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
+  // Новые файлы, добавленные пока идёт отправка, начинают со сжатого фото и группировки.
+  // При сбое restoreOutgoingAttachments вернёт режим и группировку неудавшейся пачки.
+  bucket.sendAs = 'photo';
+  bucket.grouped = true;
   if (bucket.files.length > 0) syncGrouped(bucket);
   notify(name);
   return {
