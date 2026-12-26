@@ -53,6 +53,7 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
   const pointers = useRef(new Set<number>());
   const multiTouch = useRef(false);
   const skipClose = useRef(false);
+  const gesture = useRef<{ onImage: boolean; moved: boolean } | null>(null);
 
   const [viewKey, setViewKey] = useState(current?.key ?? '');
   if (current && viewKey !== current.key) {
@@ -229,6 +230,11 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as HTMLElement).closest('button')) return;
+    skipClose.current = false;
+    gesture.current = {
+      onImage: Boolean((event.target as HTMLElement).closest('img')),
+      moved: false,
+    };
     pointers.current.add(event.pointerId);
     if (pointers.current.size > 1) {
       multiTouch.current = true;
@@ -255,6 +261,9 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
     if (!state || state.pointerId !== event.pointerId || multiTouch.current) return;
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      if (gesture.current) gesture.current.moved = true;
+    }
     if (zoomed) {
       setOffset(clampOffset(state.originX + dx, state.originY + dy, scale));
     }
@@ -266,6 +275,7 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
     if (dx < 0) goNext();
     else goPrev();
     skipClose.current = true;
+    if (gesture.current) gesture.current.moved = true;
   }
 
   function endPointer(event: ReactPointerEvent<HTMLDivElement>, navigate: boolean) {
@@ -289,6 +299,7 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
 
   function onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
     endPointer(event, false);
+    gesture.current = null;
   }
 
   const album = images.filter((image) => image.messageKey === current.messageKey);
@@ -297,11 +308,16 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
   const author = current.authorName.trim() || 'Сообщение';
 
   function onStageClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement | null)?.closest('button, a')) return;
     if (skipClose.current) {
       skipClose.current = false;
+      gesture.current = null;
       return;
     }
-    if (event.target === event.currentTarget) onClose();
+    const currentGesture = gesture.current;
+    gesture.current = null;
+    if (!currentGesture || currentGesture.onImage || currentGesture.moved) return;
+    onClose();
   }
 
   const iconButton =
@@ -373,7 +389,7 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
         </div>
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_auto] sm:px-5">
-          <div className="flex min-w-0 items-center gap-2 text-white">
+          <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-white">
             <Avatar name={author} src={current.avatarSrc} size="sm" />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{author}</p>
@@ -387,7 +403,7 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
           </div>
           {album.length > 1 ? (
             <div
-              className="col-span-2 flex min-w-0 items-center justify-center gap-1 overflow-x-auto sm:col-span-1 sm:col-start-2 sm:row-start-1"
+              className="col-span-2 row-start-2 flex min-w-0 items-center justify-center gap-1 overflow-x-auto sm:col-span-1 sm:col-start-2 sm:row-start-1"
               role="group"
               aria-label="Фото этого сообщения"
             >
@@ -417,9 +433,9 @@ export default function ImagePreview({ images, index, timeZone, onIndexChange, o
               })}
             </div>
           ) : (
-            <div className="hidden sm:block" />
+            <div className="hidden sm:col-start-2 sm:row-start-1 sm:block" />
           )}
-          <div className="flex shrink-0 items-center justify-self-end">
+          <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-self-end sm:col-start-3">
             <button
               type="button"
               aria-label="Уменьшить"

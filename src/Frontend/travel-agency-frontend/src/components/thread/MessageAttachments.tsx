@@ -227,28 +227,30 @@ function SinglePhoto({
 }) {
   const name = displayName(file);
   return (
-    <button
-      type="button"
-      className={clsx(
-        'relative block w-full max-w-[320px] cursor-zoom-in overflow-hidden border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
-        own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
-      )}
-      aria-label={`Открыть фото ${name}`}
-      data-gallery-file={file.id}
-      data-gallery-index={fileIndex}
-      onClick={(event) => onOpen(event.currentTarget)}
-    >
-      <img
-        src={mediaFeedPreviewUrl(file.id)}
-        srcSet={mediaFeedPreviewSrcSet(file.id)}
-        sizes="320px"
-        alt=""
-        className="max-h-80 w-full object-cover"
-        onLoad={onLayout}
-        onError={onFail}
-      />
+    <div className="relative w-full max-w-[320px]">
+      <button
+        type="button"
+        className={clsx(
+          'relative block w-full cursor-zoom-in overflow-hidden border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+          own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
+        )}
+        aria-label={`Открыть фото ${name}`}
+        data-gallery-file={file.id}
+        data-gallery-index={fileIndex}
+        onClick={(event) => onOpen(event.currentTarget)}
+      >
+        <img
+          src={mediaFeedPreviewUrl(file.id)}
+          srcSet={mediaFeedPreviewSrcSet(file.id)}
+          sizes="320px"
+          alt=""
+          className="max-h-80 w-full object-cover"
+          onLoad={onLayout}
+          onError={onFail}
+        />
+      </button>
       {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
-    </button>
+    </div>
   );
 }
 
@@ -313,62 +315,64 @@ function AlbumTile({
             ? 'Файл недоступен'
             : 'Заблокирован';
     return (
-      <div
-        role="img"
-        className={clsx(
-          frame,
-          'flex flex-col items-center justify-center gap-1 px-0.5 text-center',
-          own ? 'bg-white/15 text-white' : 'bg-white text-dark',
-        )}
-        data-pending-media={pending || unknown ? file.id : undefined}
-        aria-label={label}
-      >
-        {pending ? (
-          <LoaderCircle size={18} className="shrink-0 animate-spin" aria-hidden />
-        ) : (
-          <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
-        )}
-        <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">{caption}</span>
+      <div className={frame}>
+        <div
+          role="img"
+          className={clsx(
+            'flex h-full min-h-[4.5rem] flex-col items-center justify-center gap-1 px-0.5 text-center',
+            own ? 'bg-white/15 text-white' : 'bg-white text-dark',
+          )}
+          data-pending-media={pending || unknown ? file.id : undefined}
+          aria-label={label}
+        >
+          {pending ? (
+            <LoaderCircle size={18} className="shrink-0 animate-spin" aria-hidden />
+          ) : (
+            <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
+          )}
+          <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">{caption}</span>
+          {stalled || unknown ? (
+            <button
+              type="button"
+              className={clsx(
+                'rounded-[12px] px-2 py-0.5 text-[11px] font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
+              )}
+              onClick={() => onRetryScan?.(file.id)}
+            >
+              Повторить
+            </button>
+          ) : null}
+        </div>
         {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
-        {stalled || unknown ? (
-          <button
-            type="button"
-            className={clsx(
-              'rounded-[12px] px-2 py-0.5 text-[11px] font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
-              own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
-            )}
-            onClick={() => onRetryScan?.(file.id)}
-          >
-            Повторить
-          </button>
-        ) : null}
       </div>
     );
   }
   return (
-    <button
-      type="button"
-      className={clsx(
-        frame,
-        'block cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
-        own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
-      )}
-      aria-label={`Открыть фото ${name}`}
-      data-gallery-file={file.id}
-      data-gallery-index={fileIndex}
-      onClick={(event) => onOpen(event.currentTarget)}
-    >
-      <img
-        src={mediaFeedPreviewUrl(file.id)}
-        srcSet={mediaFeedPreviewSrcSet(file.id)}
-        sizes="160px"
-        alt=""
-        className="h-full w-full object-cover"
-        onLoad={onLayout}
-        onError={onFail}
-      />
+    <div className={frame}>
+      <button
+        type="button"
+        className={clsx(
+          'block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+          own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
+        )}
+        aria-label={`Открыть фото ${name}`}
+        data-gallery-file={file.id}
+        data-gallery-index={fileIndex}
+        onClick={(event) => onOpen(event.currentTarget)}
+      >
+        <img
+          src={mediaFeedPreviewUrl(file.id)}
+          srcSet={mediaFeedPreviewSrcSet(file.id)}
+          sizes="160px"
+          alt=""
+          className="h-full w-full object-cover"
+          onLoad={onLayout}
+          onError={onFail}
+        />
+      </button>
       {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
-    </button>
+    </div>
   );
 }
 
