@@ -20,11 +20,12 @@ public sealed class SourceCredentialReader(IConfiguration configuration) : ISour
             return text;
 
         var redacted = text;
-        foreach (var child in configuration.GetSection($"Sources:{sourceCode}").GetChildren())
-        {
-            if (IsSecretKey(child.Key) && !string.IsNullOrEmpty(child.Value))
-                redacted = redacted.Replace(child.Value, "***", StringComparison.Ordinal);
-        }
+        var secrets = configuration.GetSection($"Sources:{sourceCode}").GetChildren()
+            .Where(child => IsSecretKey(child.Key) && !string.IsNullOrEmpty(child.Value))
+            .Select(child => child.Value!)
+            .OrderByDescending(value => value.Length);
+        foreach (var secret in secrets)
+            redacted = redacted.Replace(secret, "***", StringComparison.Ordinal);
 
         return redacted;
     }

@@ -79,7 +79,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         if (!runtime.TryAdmit(_options.QueueCapacity))
             throw new SourceQueueFullException("Очередь источника переполнена.", _options.QueueRetryAfterSeconds);
 
-        var work = new HostWorkItem<T>(share, method, call, cancellationToken);
+        var work = new HostWorkItem<T>(share, method, call, cancellationToken, RunRequestCounter.Value);
         if (!runtime.Queue.Writer.TryWrite(work))
         {
             runtime.ReleaseAdmit();
@@ -228,20 +228,30 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             status = RunStatuses.Failed;
             errorKind = Classify(ex);
-            errorMessage = await SanitizeForSourceAsync(sourceId, ex.Message);
+            try
+            {
+                errorMessage = await SanitizeForSourceAsync(sourceId, ex.Message);
+            }
+            catch (Exception)
+            {
+                errorMessage = "сообщение скрыто";
+            }
+
             _logger.LogWarning("Запуск {RunId} источника {SourceId} завершился ошибкой {ErrorKind}", runId, sourceId, errorKind);
         }
-
-        await using var finish = _scopes.CreateAsyncScope();
-        var finishDb = finish.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        var run = await finishDb.Runs.FirstAsync(r => r.Id == runId);
-        run.FinishedAt = _clock.GetUtcNow();
-        run.Status = status;
-        run.ItemsIn = itemsIn;
-        run.RequestsUsed = Math.Max(requests, counter.Value);
-        run.ErrorKind = errorKind;
-        run.ErrorMessage = Truncate(errorMessage, 1000);
-        await finishDb.SaveChangesAsync();
+        finally
+        {
+            await using var finish = _scopes.CreateAsyncScope();
+            var finishDb = finish.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var run = await finishDb.Runs.FirstAsync(r => r.Id == runId);
+            run.FinishedAt = _clock.GetUtcNow();
+            run.Status = status;
+            run.ItemsIn = itemsIn;
+            run.RequestsUsed = Math.Max(requests, counter.Value);
+            run.ErrorKind = errorKind;
+            run.ErrorMessage = Truncate(errorMessage, 1000);
+            await finishDb.SaveChangesAsync();
+        }
     }
 
     private async Task<int> RunSearchSnapshotAsync(Source source, ISourceAdapter adapter)
@@ -323,7 +333,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                 EnsureCallable(source);
                 await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
                 await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
-                RunRequestCounter.Value?.Increment();
+                item.Counter?.Increment();
 
                 var started = Stopwatch.GetTimestamp();
                 try
@@ -635,6 +645,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         BudgetShareKind Share { get; }
         string Method { get; }
         CancellationToken CancellationToken { get; }
+        RequestCounter? Counter { get; }
         Task<object?> InvokeAsync(ISourceAdapter adapter, CancellationToken ct);
         void SetResult(object? value);
         void SetException(Exception ex);
@@ -644,11 +655,13 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         BudgetShareKind share,
         string method,
         Func<ISourceAdapter, CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken) : IHostWorkItem
+        CancellationToken cancellationToken,
+        RequestCounter? counter) : IHostWorkItem
     {
         public BudgetShareKind Share { get; } = share;
         public string Method { get; } = method;
         public CancellationToken CancellationToken { get; } = cancellationToken;
+        public RequestCounter? Counter { get; } = counter;
         public TaskCompletionSource<T> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<object?> InvokeAsync(ISourceAdapter adapter, CancellationToken ct)
