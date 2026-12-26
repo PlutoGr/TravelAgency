@@ -89,6 +89,12 @@ services:
       ASPNETCORE_ENVIRONMENT: Staging
     ports: !reset []
     restart: unless-stopped
+  supplier-service:
+    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Staging
+    ports: !reset []
+    restart: unless-stopped
   frontend:
     image: ghcr.io/plutogr/travelagency-frontend:${IMAGE_TAG:-latest}
     # В базовом файле frontend в профиле full, на сервере запускаем всегда

@@ -163,6 +163,9 @@ jobs:
           - name: media
             context: .
             dockerfile: src/Services/Media/TravelAgency.Media.API/Dockerfile
+          - name: supplier
+            context: .
+            dockerfile: src/Services/Supplier/TravelAgency.Supplier.API/Dockerfile
           # Фронтенд тоже собираем, иначе сайт на сервере не обновится
           - name: frontend
             context: src/Frontend/travel-agency-frontend
@@ -359,9 +362,15 @@ jobs:
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
             health=$(curl -sk $resolve "$site/healthz" || true)
             api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/catalog/tours" || true)
+            supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
+cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
+net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
+docker run --rm --network "$net" curlimages/curl:8.22.0 -s -o /dev/null -w '%{http_code}' --max-time 10 http://supplier-service:8080/health/ready
+EOS
+            ) || true
             [ "$redirect" = "$want_redirect" ] && r=ok || r="не тот (${redirect%% *})"
-            echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api"
-            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ]; then
+            echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api, Supplier=$supplier"
+            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ] && [ "$supplier" = "200" ]; then
               if [ "$mode" = redirect ]; then
                 # В режиме redirect сертификат домена обязан быть валидным (без -k)
                 curl -s $resolve -o /dev/null "$site/healthz" || { echo "Сертификат для $domain не проходит проверку"; exit 1; }
@@ -392,7 +401,8 @@ jobs:
             catalog-service/catalog.CatalogService/GetTourSnapshot \
             identity-service/identity.IdentityGrpc/GetUserSummary \
             booking-service/booking.BookingService/ValidateBookingAccess \
-            media-service/media.MediaService/GetMediaFiles; do
+            media-service/media.MediaService/GetMediaFiles \
+            supplier-service/supplier.SupplierService/GetOfferSnapshot; do
             host=${target%%/*}; path=/${target#*/}
             out=$(docker run --rm --network "$net" -v /tmp/grpc-smoke-empty.bin:/e.bin:ro curlimages/curl:8.22.0 \
               -sS --max-time 10 --http2-prior-knowledge -o /dev/null -D - -X POST \
