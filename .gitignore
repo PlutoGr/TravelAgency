@@ -82,6 +82,7 @@ docker-compose.override.yml.pre-supplier
 appsettings.*.json
 !appsettings.json
 !appsettings.Development.json
+!appsettings.Staging.json
 secrets.json
 **/secrets/
 **/UserSecrets/**
