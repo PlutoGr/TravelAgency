@@ -20,7 +20,7 @@ export default function AdminLayout() {
     <div
       className={
         messages
-          ? 'flex h-[var(--app-height,100dvh)] flex-col overflow-hidden lg:bg-cream'
+          ? 'fixed inset-x-0 top-[var(--app-offset-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-hidden lg:bg-cream'
           : 'flex min-h-screen flex-col lg:h-dvh lg:bg-cream'
       }
     >

@@ -1,8 +1,9 @@
 import { useLayoutEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useWideScreen } from '@/components/common/useWideScreen';
-import { isMessagesPath } from '@/components/chat/messagesChrome';
+import { usesMessagesChrome } from '@/components/chat/messagesChrome';
 import { useMessagesUiStore } from '@/components/chat/messagesUiStore';
+import { useAuthStore } from '@/store/authStore';
 
 function useMessagesViewportLock(active: boolean) {
   useLayoutEffect(() => {
@@ -14,21 +15,27 @@ function useMessagesViewportLock(active: boolean) {
     root.style.overflow = 'hidden';
     body.style.overflow = 'hidden';
 
-    const applyHeight = () => {
-      const height = window.visualViewport?.height ?? window.innerHeight;
+    const applyViewport = () => {
+      const viewport = window.visualViewport;
+      // Масштаб щипком меняет visualViewport.height, но это не клавиатура: оболочку не пересчитывать.
+      if (viewport && viewport.scale > 1.01) return;
+      const height = viewport?.height ?? window.innerHeight;
+      const offsetTop = viewport?.offsetTop ?? 0;
       root.style.setProperty('--app-height', `${Math.round(height)}px`);
+      root.style.setProperty('--app-offset-top', `${Math.round(offsetTop)}px`);
     };
-    applyHeight();
-    window.visualViewport?.addEventListener('resize', applyHeight);
-    window.visualViewport?.addEventListener('scroll', applyHeight);
-    window.addEventListener('resize', applyHeight);
+    applyViewport();
+    window.visualViewport?.addEventListener('resize', applyViewport);
+    window.visualViewport?.addEventListener('scroll', applyViewport);
+    window.addEventListener('resize', applyViewport);
     return () => {
       root.style.overflow = previousRoot;
       body.style.overflow = previousBody;
       root.style.removeProperty('--app-height');
-      window.visualViewport?.removeEventListener('resize', applyHeight);
-      window.visualViewport?.removeEventListener('scroll', applyHeight);
-      window.removeEventListener('resize', applyHeight);
+      root.style.removeProperty('--app-offset-top');
+      window.visualViewport?.removeEventListener('resize', applyViewport);
+      window.visualViewport?.removeEventListener('scroll', applyViewport);
+      window.removeEventListener('resize', applyViewport);
     };
   }, [active]);
 }
@@ -36,9 +43,10 @@ function useMessagesViewportLock(active: boolean) {
 /** Оболочка кабинета на маршрутах «Сообщения»: без внешней прокрутки, на телефоне в диалоге без шапки сайта. */
 export function useCabinetMessagesChrome() {
   const { pathname } = useLocation();
+  const role = useAuthStore((state) => state.user?.role);
   const wide = useWideScreen();
   const phoneDialogOpen = useMessagesUiStore((state) => state.phoneDialogOpen);
-  const messages = isMessagesPath(pathname);
+  const messages = usesMessagesChrome(pathname, role);
   const hideSiteHeader = messages && !wide && phoneDialogOpen;
   useMessagesViewportLock(messages);
   return { messages, hideSiteHeader };
