@@ -249,6 +249,36 @@ public sealed class ChatAccessRightsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AllTabAndUnread_With101Chats_StayWithinBookingBatchLimit()
+    {
+        var managerA = Guid.NewGuid();
+        StubMine(managerA, []);
+        var free = new List<Guid>();
+        for (var index = 0; index < 101; index++)
+        {
+            var clientId = Guid.NewGuid();
+            free.Add(clientId);
+            await Seed(clientId, "свободно");
+            StubBookings(clientId);
+        }
+
+        var seen = new List<Guid>();
+        string? cursor = null;
+        do
+        {
+            var page = await List(managerA, "all", [], limit: 100, cursor: cursor);
+            seen.AddRange(page.Items.Select(item => item.ClientId));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        seen.Should().BeEquivalentTo(free);
+        var unread = await Unread(managerA, AppRoles.Manager, []);
+        unread.All.Should().Be(101);
+        unread.Total.Should().Be(101);
+    }
+
+    [Fact]
     public async Task Tk12_UnreadWithoutRight_CountsOnlyMineAndFree()
     {
         var managerA = Guid.NewGuid();
@@ -515,8 +545,10 @@ public sealed class ChatAccessRightsApiTests : IAsyncLifetime
         _fixture.Factory.BookingGrpcClientMock
             .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                RemoteList<ClientBookingSnapshot>.Ok(
-                    ids.SelectMany(id => _bookings.GetValueOrDefault(id) ?? []).ToList()));
+                ids.Count > 100
+                    ? RemoteList<ClientBookingSnapshot>.Unavailable()
+                    : RemoteList<ClientBookingSnapshot>.Ok(
+                        ids.SelectMany(id => _bookings.GetValueOrDefault(id) ?? []).ToList()));
         _fixture.Factory.IdentityGrpcClientMock
             .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>

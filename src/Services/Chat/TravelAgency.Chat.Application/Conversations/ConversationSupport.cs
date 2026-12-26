@@ -32,6 +32,9 @@ public sealed class ConversationSupport(
     IIdentityGrpcClient identity,
     IChatConversationRepository conversations)
 {
+    // Booking GetClientBookings принимает не больше 100 идентификаторов.
+    internal const int BookingClientBatchSize = 100;
+
     internal async Task<IReadOnlyList<Guid>> RequireManagerClientsAsync(Guid managerId, CancellationToken ct)
     {
         var listed = await booking.ListManagerClientIdsAsync(managerId, ct);
@@ -83,11 +86,17 @@ public sealed class ConversationSupport(
         IReadOnlyCollection<Guid> clientIds,
         CancellationToken ct)
     {
-        var remote = await booking.GetClientBookingsAsync(clientIds, ct);
-        if (remote is not { Status: RemoteCallStatus.Ok })
-            throw new ServiceUnavailableException("Сервис заявок недоступен.");
+        var items = new List<ClientBookingSnapshot>();
+        foreach (var batch in clientIds.Where(id => id != Guid.Empty).Distinct().Chunk(BookingClientBatchSize))
+        {
+            var remote = await booking.GetClientBookingsAsync(batch, ct);
+            if (remote is not { Status: RemoteCallStatus.Ok })
+                throw new ServiceUnavailableException("Сервис заявок недоступен.");
 
-        return remote.Items;
+            items.AddRange(remote.Items);
+        }
+
+        return items;
     }
 
     private async Task<IReadOnlyDictionary<Guid, IdentityUserLookup>> RequireAssignedManagersAsync(
@@ -285,24 +294,28 @@ public sealed class ConversationSupport(
         if (clientIds.Count == 0)
             return [];
 
-        var remote = await booking.GetClientBookingsAsync(clientIds, ct);
-        if (remote is not { Status: RemoteCallStatus.Ok })
+        IReadOnlyList<ClientBookingSnapshot> rows;
+        try
+        {
+            rows = await RequireClientBookingsAsync(clientIds, ct);
+        }
+        catch (ServiceUnavailableException)
         {
             if (bookingRequired)
-                throw new ServiceUnavailableException("Сервис заявок недоступен.");
+                throw;
 
             return clientIds.ToDictionary(id => id, _ => (Guid?)null);
         }
 
-        var byClient = remote.Items
+        var byClient = rows
             .GroupBy(item => item.ClientId)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<ClientBookingSnapshot>)group.ToList());
 
         var selected = new Dictionary<Guid, Guid?>();
         foreach (var clientId in clientIds.Distinct())
         {
-            byClient.TryGetValue(clientId, out var rows);
-            selected[clientId] = ConversationHeaderSelector.SelectManagerId(rows ?? []);
+            byClient.TryGetValue(clientId, out var clientRows);
+            selected[clientId] = ConversationHeaderSelector.SelectManagerId(clientRows ?? []);
         }
 
         return selected;

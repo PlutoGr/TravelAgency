@@ -46,8 +46,8 @@ public sealed class SignalRChatEventPublisher(
         object?[] args,
         CancellationToken ct)
     {
-        await hub.Clients.Group(ChatRealtimeNames.Conversation(conversationId))
-            .SendCoreAsync(method, args, ct);
+        // Группа чата проверяется только при JoinConversation. Содержимое уходит
+        // сотрудникам после повторной проверки доступа и клиенту в user:{id}.
         await PublishStaffAndClientAsync(conversationId, clientId, method, args, ct, includeClient: true);
     }
 

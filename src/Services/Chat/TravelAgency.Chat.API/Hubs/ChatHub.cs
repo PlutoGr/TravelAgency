@@ -104,10 +104,32 @@ public class ChatHub(
         if (!Joined().Contains(conversationId))
             throw new HubException("Сначала нужно войти в чат.");
 
+        var conversation = await conversations.FindByIdAsync(conversationId, Context.ConnectionAborted);
+        var (userId, role, rights) = Caller();
+        if (conversation is null)
+            throw new HubException("Нет доступа к этому чату.");
+
+        try
+        {
+            await access.EnsureCanReadAsync(role, userId, rights, conversation.ClientId, Context.ConnectionAborted);
+        }
+        catch (ServiceUnavailableException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+        catch (ForbiddenException)
+        {
+            Joined().Remove(conversationId);
+            await Groups.RemoveFromGroupAsync(
+                Context.ConnectionId,
+                ChatRealtimeNames.Conversation(conversationId),
+                Context.ConnectionAborted);
+            throw new HubException("Нет доступа к этому чату.");
+        }
+
         if (!typing.TryAdmit(Context.ConnectionId, conversationId, clock))
             return;
 
-        var (userId, role, _) = Caller();
         var side = ChatAccessPolicy.IsClient(role) ? ChatRealtimeNames.ClientSide : ChatRealtimeNames.Agency;
         var name = await AuthorNameAsync(userId);
         await Clients.OthersInGroup(ChatRealtimeNames.Conversation(conversationId))
@@ -143,11 +165,15 @@ public class ChatHub(
                 // и рассылать устаревший переход нельзя: нового пересечения нуля не будет.
                 if (change.NotifyUser && registry.AdmitUserPresence(change.UserId, change.Sequence, change.UserOnline))
                 {
-                    await Clients.Group(ChatRealtimeNames.Staff).SendAsync(
-                        ChatRealtimeNames.Presence,
-                        change.UserId,
-                        change.UserOnline,
-                        change.UserOnline ? null : change.LastSeenAt);
+                    var recipients = await StaffWhoCanSeeAsync(change.UserId);
+                    if (recipients.Count > 0)
+                    {
+                        await Clients.Clients(recipients).SendAsync(
+                            ChatRealtimeNames.Presence,
+                            change.UserId,
+                            change.UserOnline,
+                            change.UserOnline ? null : change.LastSeenAt);
+                    }
                 }
 
                 if (change.AgencyEdge && registry.AdmitAgencyPresence(change.Sequence, change.AgencyOnline))
@@ -231,6 +257,39 @@ public class ChatHub(
         var created = new HashSet<Guid>();
         Context.Items[JoinedKey] = created;
         return created;
+    }
+
+    private async Task<IReadOnlyList<string>> StaffWhoCanSeeAsync(Guid clientId)
+    {
+        var allowed = new List<string>();
+        foreach (var session in registry.StaffSessions())
+        {
+            if (ChatAccessPolicy.SeesAllChats(session.Role, session.Rights))
+            {
+                allowed.Add(session.ConnectionId);
+                continue;
+            }
+
+            if (!ChatAccessPolicy.NeedsClientPicture(session.Role, session.Rights))
+                continue;
+
+            try
+            {
+                if (await access.CanAccessAsync(
+                        session.Role,
+                        session.UserId,
+                        session.Rights,
+                        clientId,
+                        Context.ConnectionAborted))
+                    allowed.Add(session.ConnectionId);
+            }
+            catch (ServiceUnavailableException)
+            {
+                // Без картины клиента присутствие чужого клиента сотруднику без права 1 не отдаём.
+            }
+        }
+
+        return allowed;
     }
 
     private (Guid UserId, string Role, IReadOnlyList<string> Rights) Caller()

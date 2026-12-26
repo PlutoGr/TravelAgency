@@ -92,12 +92,89 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         await NotSeen(hidden.Messages, item => item.Id == sent!.Id);
     }
 
-    private async Task Seed(Guid clientId)
+    [Fact]
+    public async Task JoinedFreeChat_StopsDeliveryAfterClientBecomesForeign()
+    {
+        var assigned = Guid.NewGuid();
+        var withoutRight = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        var conversationId = await Seed(clientId);
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.ListManagerClientIdsAsync(withoutRight, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<Guid>.Ok([]));
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<ClientBookingSnapshot>.Ok([]));
+
+        await using var staff = await Connect(withoutRight, AppRoles.Manager, []);
+        await staff.Connection.InvokeAsync("JoinConversation", conversationId);
+
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<ClientBookingSnapshot>.Ok(
+            [
+                new ClientBookingSnapshot(Guid.NewGuid(), clientId, "InProgress", assigned, BookingAt)
+            ]));
+        StubManager(assigned);
+        _fixture.Factory.IdentityGrpcClientMock
+            .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                IdentityUsersLookup.Ok(ids.Select(id =>
+                    new IdentityUserLookup(IdentityLookupStatus.Found, id, "Менеджер", AppRoles.Manager)).ToList()));
+
+        SetUser(clientId, AppRoles.Client, []);
+        StubIdentity(clientId, "Клиент", AppRoles.Client);
+        using var http = Http(clientId, AppRoles.Client, []);
+        var response = await http.PostAsJsonAsync(
+            "/chat/conversations/me/messages",
+            new SendConversationMessageBody("rt-lost", "уже чужой", null));
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        var sent = await response.Content.ReadFromJsonAsync<ConversationMessageDto>();
+        await NotSeen(staff.Messages, item => item.Id == sent!.Id);
+
+        var typing = async () => await staff.Connection.InvokeAsync("Typing", conversationId);
+        await typing.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>();
+    }
+
+    [Fact]
+    public async Task ForeignClientPresence_DoesNotReachManagerWithoutRight()
+    {
+        var assigned = Guid.NewGuid();
+        var withoutRight = Guid.NewGuid();
+        var withRight = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        await Seed(clientId);
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.ListManagerClientIdsAsync(withoutRight, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<Guid>.Ok([]));
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<ClientBookingSnapshot>.Ok(
+            [
+                new ClientBookingSnapshot(Guid.NewGuid(), clientId, "InProgress", assigned, BookingAt)
+            ]));
+        StubManager(assigned);
+        _fixture.Factory.IdentityGrpcClientMock
+            .Setup(x => x.GetUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                IdentityUsersLookup.Ok(ids.Select(id =>
+                    new IdentityUserLookup(IdentityLookupStatus.Found, id, "Менеджер", AppRoles.Manager)).ToList()));
+
+        await using var hidden = await Connect(withoutRight, AppRoles.Manager, []);
+        await using var open = await Connect(withRight, AppRoles.Manager, [ManagerRights.OthersClients]);
+        await using var client = await Connect(clientId, AppRoles.Client, []);
+
+        await WaitPresence(open.Presence, clientId);
+        await NotSeenPresence(hidden.Presence, clientId);
+    }
+
+    private async Task<Guid> Seed(Guid clientId)
     {
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IChatMessageRepository>();
-        await repository.AppendAsync(new AppendChatMessage(
+        var message = await repository.AppendAsync(new AppendChatMessage(
             clientId, "Клиент", clientId.ToString(), "Клиент", SenderRole.Client, "seed"));
+        return message.ConversationId;
     }
 
     private void SetUser(Guid userId, string role, IReadOnlyList<string> rights)
@@ -133,6 +210,11 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
             .Build();
         var live = new Live(connection);
         connection.On<Guid, ConversationMessageDto>("MessageCreated", (_, message) => live.Messages.Enqueue(message));
+        connection.On<string, bool, DateTime?>("Presence", (subject, online, _) =>
+        {
+            if (online)
+                live.Presence.Enqueue(subject);
+        });
         await connection.StartAsync();
         return live;
     }
@@ -169,9 +251,34 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         }
     }
 
+    private static async Task WaitPresence(ConcurrentQueue<string> queue, Guid clientId)
+    {
+        var start = Stopwatch.StartNew();
+        while (start.Elapsed < WaitLimit)
+        {
+            if (queue.ToArray().Any(subject => subject == clientId.ToString()))
+                return;
+            await Task.Delay(20);
+        }
+
+        throw new TimeoutException("Присутствие не пришло.");
+    }
+
+    private static async Task NotSeenPresence(ConcurrentQueue<string> queue, Guid clientId)
+    {
+        var start = Stopwatch.StartNew();
+        while (start.Elapsed < Quiet)
+        {
+            queue.ToArray().Should().NotContain(clientId.ToString());
+            await Task.Delay(20);
+        }
+    }
+
     private sealed class Live(HubConnection connection) : IAsyncDisposable
     {
         public ConcurrentQueue<ConversationMessageDto> Messages { get; } = new();
+        public ConcurrentQueue<string> Presence { get; } = new();
+        public HubConnection Connection => connection;
 
         public async ValueTask DisposeAsync()
         {
