@@ -53,6 +53,7 @@ const TourWizardPage = lazy(() => import('@/pages/TourWizardPage'));
 const ManagerClientsPage = lazy(() => import('@/pages/ManagerClientsPage'));
 const ManagerClientCardPage = lazy(() => import('@/pages/ManagerClientCardPage'));
 const ManagerTeamPage = lazy(() => import('@/pages/ManagerTeamPage'));
+const ManagerTeamCardPage = lazy(() => import('@/pages/ManagerTeamCardPage'));
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const NewPasswordPage = lazy(() => import('@/pages/account/NewPasswordPage'));
@@ -79,8 +80,9 @@ function managerRouteElement(path: string): ReactElement | null {
     case 'manager/clients/:id':
       return <ManagerClientCardPage />;
     case 'manager/managers':
-    case 'manager/managers/:userId':
       return <ManagerTeamPage />;
+    case 'manager/managers/:userId':
+      return <ManagerTeamCardPage />;
     default:
       return null;
   }
@@ -141,7 +143,7 @@ export function AppRoutes() {
             ))}
             <Route element={<RightsRoute allow={canOpenManagers} section="Менеджеры" />}>
               <Route path="manager/managers" element={<ManagerTeamPage />} />
-              <Route path="manager/managers/:userId" element={<ManagerTeamPage />} />
+              <Route path="manager/managers/:userId" element={<ManagerTeamCardPage />} />
             </Route>
           </Route>
         </Route>

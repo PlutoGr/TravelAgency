@@ -4,16 +4,21 @@ import { format, parseISO } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { PageTransition } from '@/components/common';
+import RightsEditor from '@/components/admin/RightsEditor';
+import { UserMarks } from '@/components/admin/UserMarks';
 import { Button, Modal } from '@/components/ui';
 import {
   adminUserErrorMessage,
   blockAdminUser,
   changeAdminUserRole,
   getAdminUser,
+  getUnfinishedBookings,
   unblockAdminUser,
 } from '@/api/adminUsers';
 import {
   ROLE_OPTIONS,
+  UNFINISHED_COUNT_ERROR,
+  blockConfirm,
   roleChangeConfirm,
   roleLabel,
   statusLabel,
@@ -21,6 +26,7 @@ import {
   type AdminUser,
   type UserAdminAuditItem,
 } from '@/domain/adminUsers';
+import { canChangeTargetStaff, canManageStaffRights, rightTitle } from '@/domain/rights';
 import { useAuthStore } from '@/store/authStore';
 
 function formatStamp(value: string | null): string {
@@ -38,12 +44,24 @@ function auditText(item: UserAdminAuditItem): string {
     return `Блокировка. Причина: ${item.reason ?? ''}`;
   }
   if (item.action === 'Unblocked') return 'Разблокировка';
+  if (item.action === 'RightsChanged') {
+    const granted = (item.grantedRights ?? []).map((code) => `«${rightTitle(code)}»`);
+    const revoked = (item.revokedRights ?? []).map((code) => `«${rightTitle(code)}»`);
+    const parts: string[] = [];
+    if (granted.length) parts.push(`включено ${granted.join(', ')}`);
+    if (revoked.length) parts.push(`выключено ${revoked.join(', ')}`);
+    return parts.length ? `Права: ${parts.join('; ')}` : 'Права изменены';
+  }
+  if (item.action === 'BookingsReturnedToQueue') {
+    return item.reason ? item.reason[0].toUpperCase() + item.reason.slice(1) : 'Возвращено в очередь';
+  }
   return item.action;
 }
 
 export default function AdminUserCardPage() {
   const { userId = '' } = useParams();
-  const currentUserId = useAuthStore((state) => state.user?.id ?? '');
+  const actor = useAuthStore((state) => state.user);
+  const currentUserId = actor?.id ?? '';
   const [user, setUser] = useState<AdminUser | null>(null);
   const [audit, setAudit] = useState<UserAdminAuditItem[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -53,13 +71,16 @@ export default function AdminUserCardPage() {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unfinished, setUnfinished] = useState<number | null>(null);
+  const [unfinishedError, setUnfinishedError] = useState(false);
+  const [unfinishedLoading, setUnfinishedLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    setLoadError(null);
     getAdminUser(userId)
       .then((details) => {
         if (cancelled) return;
+        setLoadError(null);
         setUser(details.user);
         setAudit(details.audit);
       })
@@ -73,17 +94,47 @@ export default function AdminUserCardPage() {
 
   const isSelf = user !== null && currentUserId.toLowerCase() === user.id.toLowerCase();
   const name = user ? userDisplayName(user) : '';
+  const canStaff = user
+    ? canChangeTargetStaff(actor?.role, actor?.rights, currentUserId, user)
+    : false;
+  const showStaff = canManageStaffRights(actor?.role, actor?.rights);
+
+  async function loadUnfinished(target: AdminUser) {
+    if (target.role !== 'Manager') {
+      setUnfinished(null);
+      setUnfinishedError(false);
+      setUnfinishedLoading(false);
+      return;
+    }
+    setUnfinishedLoading(true);
+    setUnfinishedError(false);
+    setUnfinished(null);
+    try {
+      const result = await getUnfinishedBookings(target.id);
+      setUnfinished(result.count);
+    } catch {
+      setUnfinishedError(true);
+    } finally {
+      setUnfinishedLoading(false);
+    }
+  }
+
+  async function refreshCard(id: string) {
+    const details = await getAdminUser(id);
+    setUser(details.user);
+    setAudit(details.audit);
+  }
 
   async function confirmRole() {
     if (!user || !pendingRole) return;
+    if (user.role === 'Manager' && (unfinishedLoading || unfinishedError || unfinished === null)) return;
     setSaving(true);
     try {
       const saved = await changeAdminUserRole(user.id, pendingRole);
       setUser(saved.user);
       setPendingRole(null);
       toast.success(saved.message);
-      const details = await getAdminUser(user.id);
-      setAudit(details.audit);
+      await refreshCard(user.id);
     } catch (error) {
       toast.error(adminUserErrorMessage(error, 'Не удалось изменить роль'));
     } finally {
@@ -93,6 +144,7 @@ export default function AdminUserCardPage() {
 
   async function confirmBlock() {
     if (!user) return;
+    if (user.role === 'Manager' && (unfinishedLoading || unfinishedError || unfinished === null)) return;
     const trimmed = reason.trim();
     if (!trimmed) {
       setReasonError('Укажите причину блокировки');
@@ -110,8 +162,7 @@ export default function AdminUserCardPage() {
       setReason('');
       setReasonError(null);
       toast.success(saved.message);
-      const details = await getAdminUser(user.id);
-      setAudit(details.audit);
+      await refreshCard(user.id);
     } catch (error) {
       toast.error(adminUserErrorMessage(error, 'Не удалось заблокировать пользователя'));
     } finally {
@@ -127,14 +178,17 @@ export default function AdminUserCardPage() {
       setUser(saved.user);
       setUnblockOpen(false);
       toast.success(saved.message);
-      const details = await getAdminUser(user.id);
-      setAudit(details.audit);
+      await refreshCard(user.id);
     } catch (error) {
       toast.error(adminUserErrorMessage(error, 'Не удалось разблокировать пользователя'));
     } finally {
       setSaving(false);
     }
   }
+
+  const roleConfirmBlocked =
+    user?.role === 'Manager' && (unfinishedLoading || unfinishedError || unfinished === null);
+  const blockConfirmBlocked = roleConfirmBlocked;
 
   return (
     <PageTransition>
@@ -144,6 +198,11 @@ export default function AdminUserCardPage() {
       <h1 className="mt-3 font-heading text-2xl font-bold text-dark sm:text-3xl">
         {user ? name : 'Карточка пользователя'}
       </h1>
+      {user && (
+        <div className="mt-2">
+          <UserMarks role={user.role} isSenior={user.isSenior} hasNoRights={user.hasNoRights} />
+        </div>
+      )}
       {loadError && (
         <p role="alert" className="mt-4 text-sm text-red-500">
           {loadError}
@@ -188,37 +247,96 @@ export default function AdminUserCardPage() {
               )}
             </dl>
 
-            <label className="mt-6 block text-sm font-medium text-dark" htmlFor="user-role">
-              Роль
-            </label>
-            <select
-              id="user-role"
-              className="mt-1 w-full max-w-xs rounded-xl border border-sand bg-white px-3 py-2 text-sm"
-              value={pendingRole ?? user.role}
-              onChange={(event) => {
-                const next = event.target.value;
-                setPendingRole(next === user.role ? null : next);
-              }}
-            >
-              {ROLE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            {showStaff && (
+              <>
+                <label className="mt-6 block text-sm font-medium text-dark" htmlFor="user-role">
+                  Роль
+                </label>
+                <select
+                  id="user-role"
+                  className="mt-1 w-full max-w-xs rounded-xl border border-sand bg-white px-3 py-2 text-sm"
+                  value={pendingRole ?? user.role}
+                  disabled={!canStaff}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (next === user.role) {
+                      setPendingRole(null);
+                      return;
+                    }
+                    setPendingRole(next);
+                    void loadUnfinished(user);
+                  }}
+                >
+                  {ROLE_OPTIONS.filter((option) => actor?.role === 'admin' || option.value !== 'Admin').map(
+                    (option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ),
+                  )}
+                </select>
 
-            <div className="mt-4 flex flex-wrap gap-2">
-              {user.status === 'Blocked' ? (
-                <Button type="button" variant="secondary" onClick={() => setUnblockOpen(true)}>
-                  Разблокировать
-                </Button>
-              ) : (
-                <Button type="button" variant="danger" disabled={isSelf} onClick={() => setBlockOpen(true)}>
-                  Заблокировать
-                </Button>
-              )}
-            </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {user.status === 'Blocked' ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={!canStaff}
+                      onClick={() => setUnblockOpen(true)}
+                    >
+                      Разблокировать
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      disabled={isSelf || !canStaff}
+                      onClick={() => {
+                        setBlockOpen(true);
+                        void loadUnfinished(user);
+                      }}
+                    >
+                      Заблокировать
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
           </section>
+
+          {user.role === 'Admin' && (
+            <section className="rounded-[16px] border border-sand bg-white p-5 sm:p-6">
+              <h2 className="font-heading text-lg font-semibold text-dark">Права</h2>
+              <p className="mt-3 text-sm text-dark">
+                У администратора есть все права. Они не настраиваются и их нельзя отнять. Роль администратора
+                меняет только администратор, и сайт всегда остаётся хотя бы с одним активным администратором.
+              </p>
+            </section>
+          )}
+
+          {user.role === 'Client' && (
+            <section className="rounded-[16px] border border-sand bg-white p-5 sm:p-6">
+              <h2 className="font-heading text-lg font-semibold text-dark">Права менеджера</h2>
+              <p className="mt-3 text-sm text-warm-gray">
+                Права настраиваются у менеджеров. Чтобы выдать права, сначала назначьте роль «Менеджер».
+              </p>
+            </section>
+          )}
+
+          {user.role === 'Manager' && (
+            <RightsEditor
+              key={`${user.id}:${(user.rights ?? []).join(',')}`}
+              user={user}
+              actorId={currentUserId}
+              actorRole={actor?.role}
+              actorRights={actor?.rights}
+              showPresets={actor?.role === 'admin'}
+              onSaved={(saved) => {
+                setUser(saved);
+                void refreshCard(saved.id);
+              }}
+            />
+          )}
 
           <section className="rounded-[16px] border border-sand bg-white p-5 sm:p-6">
             <h2 className="font-heading text-lg font-semibold text-dark">Журнал</h2>
@@ -246,19 +364,44 @@ export default function AdminUserCardPage() {
         title="Смена роли"
         size="sm"
       >
-        <p>{user && pendingRole ? roleChangeConfirm(name, pendingRole) : ''}</p>
+        <p>
+          {user && pendingRole
+            ? roleChangeConfirm(name, pendingRole, user.role, unfinished)
+            : ''}
+        </p>
+        {user?.role === 'Manager' && unfinishedLoading && (
+          <p className="mt-2 text-sm text-warm-gray">Считаем незавершённые заявки…</p>
+        )}
+        {unfinishedError && (
+          <p role="alert" className="mt-2 text-sm text-red-500">
+            {UNFINISHED_COUNT_ERROR}
+          </p>
+        )}
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => setPendingRole(null)}>
             Отмена
           </Button>
-          <Button type="button" isLoading={saving} onClick={() => void confirmRole()}>
+          <Button
+            type="button"
+            isLoading={saving}
+            disabled={roleConfirmBlocked}
+            onClick={() => void confirmRole()}
+          >
             Подтвердить
           </Button>
         </div>
       </Modal>
 
       <Modal isOpen={blockOpen} onClose={() => setBlockOpen(false)} title="Блокировка" size="sm">
-        <p>Заблокировать {name}?</p>
+        <p>{user ? blockConfirm(name, user.role, unfinished) : ''}</p>
+        {user?.role === 'Manager' && unfinishedLoading && (
+          <p className="mt-2 text-sm text-warm-gray">Считаем незавершённые заявки…</p>
+        )}
+        {unfinishedError && (
+          <p role="alert" className="mt-2 text-sm text-red-500">
+            {UNFINISHED_COUNT_ERROR}
+          </p>
+        )}
         <label className="mt-4 block text-sm font-medium text-dark" htmlFor="block-reason">
           Причина
         </label>
@@ -282,7 +425,13 @@ export default function AdminUserCardPage() {
           <Button type="button" variant="ghost" onClick={() => setBlockOpen(false)}>
             Отмена
           </Button>
-          <Button type="button" variant="danger" isLoading={saving} onClick={() => void confirmBlock()}>
+          <Button
+            type="button"
+            variant="danger"
+            isLoading={saving}
+            disabled={blockConfirmBlocked}
+            onClick={() => void confirmBlock()}
+          >
             Подтвердить
           </Button>
         </div>

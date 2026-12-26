@@ -58,8 +58,29 @@ vi.mock('@/pages/ManagerClientCardPage', () => ({
 
 vi.mock('@/api/adminUsers', () => ({
   getAdminUsers: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 }),
-  getAdminUser: vi.fn(),
+  getAdminUser: vi.fn().mockResolvedValue({
+    user: {
+      id: '11111111-1111-1111-1111-111111111111',
+      firstName: 'Анна',
+      lastName: 'Орлова',
+      email: 'anna@example.com',
+      phone: null,
+      role: 'Manager',
+      status: 'Active',
+      createdAt: '2026-10-01T10:00:00.000Z',
+      lastLoginAt: null,
+      blockedAt: null,
+      blockReason: null,
+      rights: [],
+      rightsCount: 0,
+      isSenior: false,
+      hasNoRights: true,
+    },
+    audit: [],
+  }),
   changeAdminUserRole: vi.fn(),
+  changeAdminUserRights: vi.fn(),
+  getUnfinishedBookings: vi.fn().mockResolvedValue({ count: 0 }),
   blockAdminUser: vi.fn(),
   unblockAdminUser: vi.fn(),
   adminUserErrorMessage: () => 'Не удалось выполнить действие',
@@ -157,9 +178,12 @@ describe('role access', () => {
       renderAt(url);
 
       await waitFor(() => {
-        const title = url.startsWith('/manager/managers')
-          ? 'Менеджеры'
-          : MANAGER_PAGE_TITLES[url];
+        const title =
+          url === '/manager/managers'
+            ? 'Менеджеры'
+            : url.startsWith('/manager/managers/')
+              ? 'Анна Орлова'
+              : MANAGER_PAGE_TITLES[url];
         expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       });
       expect(screen.getByTestId('location')).toHaveTextContent(url);

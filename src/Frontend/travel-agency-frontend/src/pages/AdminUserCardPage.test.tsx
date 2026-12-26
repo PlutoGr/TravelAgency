@@ -15,12 +15,16 @@ const getAdminUser = vi.fn();
 const changeAdminUserRole = vi.fn();
 const blockAdminUser = vi.fn();
 const unblockAdminUser = vi.fn();
+const getUnfinishedBookings = vi.fn();
+const changeAdminUserRights = vi.fn();
 
 vi.mock('@/api/adminUsers', () => ({
   getAdminUser: (...args: unknown[]) => getAdminUser(...args),
   changeAdminUserRole: (...args: unknown[]) => changeAdminUserRole(...args),
   blockAdminUser: (...args: unknown[]) => blockAdminUser(...args),
   unblockAdminUser: (...args: unknown[]) => unblockAdminUser(...args),
+  getUnfinishedBookings: (...args: unknown[]) => getUnfinishedBookings(...args),
+  changeAdminUserRights: (...args: unknown[]) => changeAdminUserRights(...args),
   adminUserErrorMessage: (error: unknown, fallback: string) => {
     const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
     return detail || fallback;
@@ -42,6 +46,10 @@ function person(overrides: Record<string, unknown> = {}) {
     lastLoginAt: '2026-10-20T10:00:00.000Z',
     blockedAt: null,
     blockReason: null,
+    rights: [],
+    rightsCount: 0,
+    isSenior: false,
+    hasNoRights: false,
     ...overrides,
   };
 }
@@ -106,7 +114,7 @@ describe('AdminUserCardPage', () => {
     expect(await screen.findByRole('heading', { name: 'Иван Петров' })).toBeInTheDocument();
 
     await actor.selectOptions(screen.getByLabelText('Роль'), 'Manager');
-    expect(screen.getByText(roleChangeConfirm('Иван Петров', 'Manager'))).toBeInTheDocument();
+    expect(screen.getByText(roleChangeConfirm('Иван Петров', 'Manager', 'Client'))).toBeInTheDocument();
     await actor.click(screen.getByRole('button', { name: 'Подтвердить' }));
 
     await waitFor(() => {

@@ -41,6 +41,8 @@ vi.mock('@/api/adminUsers', () => ({
   getAdminUsers: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 }),
   getAdminUser: vi.fn(),
   changeAdminUserRole: vi.fn(),
+  changeAdminUserRights: vi.fn(),
+  getUnfinishedBookings: vi.fn(),
   blockAdminUser: vi.fn(),
   unblockAdminUser: vi.fn(),
   adminUserErrorMessage: () => 'Не удалось выполнить действие',

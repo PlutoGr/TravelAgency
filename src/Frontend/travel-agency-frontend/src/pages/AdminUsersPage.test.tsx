@@ -23,6 +23,10 @@ const user = {
   lastLoginAt: null,
   blockedAt: null,
   blockReason: null,
+  rights: [],
+  rightsCount: 0,
+  isSenior: false,
+  hasNoRights: false,
 };
 
 function renderPage() {
