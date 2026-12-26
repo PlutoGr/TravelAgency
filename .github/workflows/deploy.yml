@@ -381,20 +381,31 @@ jobs:
             site="https://$DEV_HOST"; resolve=""; want_redirect="301 https://$DEV_HOST/"
           fi
           echo "Домен: $domain, режим: $mode (сертификат Let's Encrypt: $cert_path)"
+          # Откат rollback_sha идёт workflow с текущего main, а код на сервере — с указанного коммита.
+          # На коммите без Supplier контейнера нет: проверка нужна только если сервис есть в выложенном compose.
+          supplier_required=0
+          if ssh "deploy@$DEV_HOST" "grep -q 'TravelAgency.Supplier.API/Dockerfile' /opt/travelagency/docker/docker-compose.yml"; then
+            supplier_required=1
+          fi
           for i in $(seq 1 30); do
             redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$DEV_HOST/" || true)
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
             health=$(curl -sk $resolve "$site/healthz" || true)
             api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/catalog/tours" || true)
-            supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
+            if [ "$supplier_required" = 1 ]; then
+              supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
           cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
           net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
           docker run --rm --network "$net" curlimages/curl:8.22.0 -s -o /dev/null -w '%{http_code}' --max-time 10 http://supplier-service:8080/health/ready
           EOS
-            ) || true
+              ) || true
+            else
+              supplier=skip
+            fi
             [ "$redirect" = "$want_redirect" ] && r=ok || r="не тот (${redirect%% *})"
             echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api, Supplier=$supplier"
-            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ] && [ "$supplier" = "200" ]; then
+            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ] \
+              && { [ "$supplier_required" = 0 ] || [ "$supplier" = "200" ]; }; then
               if [ "$mode" = redirect ]; then
                 # В режиме redirect сертификат домена обязан быть валидным (без -k)
                 curl -s $resolve -o /dev/null "$site/healthz" || { echo "Сертификат для $domain не проходит проверку"; exit 1; }
@@ -421,12 +432,18 @@ jobs:
           # Пустое gRPC-сообщение: флаг сжатия 0 и длина 0
           printf '\0\0\0\0\0' > /tmp/grpc-smoke-empty.bin
           fail=0
-          for target in \
-            catalog-service/catalog.CatalogService/GetTourSnapshot \
-            identity-service/identity.IdentityGrpc/GetUserSummary \
-            booking-service/booking.BookingService/ValidateBookingAccess \
-            media-service/media.MediaService/GetMediaFiles \
-            supplier-service/supplier.SupplierService/GetOfferSnapshot; do
+          targets=(
+            catalog-service/catalog.CatalogService/GetTourSnapshot
+            identity-service/identity.IdentityGrpc/GetUserSummary
+            booking-service/booking.BookingService/ValidateBookingAccess
+            media-service/media.MediaService/GetMediaFiles
+          )
+          if grep -q 'TravelAgency.Supplier.API/Dockerfile' /opt/travelagency/docker/docker-compose.yml; then
+            targets+=(supplier-service/supplier.SupplierService/GetOfferSnapshot)
+          else
+            echo "Supplier в выложенном compose нет, смоук Supplier пропущен"
+          fi
+          for target in "${targets[@]}"; do
             host=${target%%/*}; path=/${target#*/}
             out=$(docker run --rm --network "$net" -v /tmp/grpc-smoke-empty.bin:/e.bin:ro curlimages/curl:8.22.0 \
               -sS --max-time 10 --http2-prior-knowledge -o /dev/null -D - -X POST \
