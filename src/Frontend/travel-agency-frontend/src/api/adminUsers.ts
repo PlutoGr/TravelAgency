@@ -4,6 +4,7 @@ import type {
   AdminUserList,
   AdminUserMutation,
   AdminUserQuery,
+  UnfinishedBookingsCount,
 } from '@/domain/adminUsers';
 import { apiClient } from './client';
 
@@ -19,6 +20,16 @@ export async function getAdminUser(id: string): Promise<AdminUserDetails> {
 
 export async function changeAdminUserRole(id: string, role: string): Promise<AdminUserMutation> {
   const { data } = await apiClient.put<AdminUserMutation>(`/admin/users/${id}/role`, { role });
+  return data;
+}
+
+export async function changeAdminUserRights(id: string, rights: string[]): Promise<AdminUserMutation> {
+  const { data } = await apiClient.put<AdminUserMutation>(`/admin/users/${id}/rights`, { rights });
+  return data;
+}
+
+export async function getUnfinishedBookings(id: string): Promise<UnfinishedBookingsCount> {
+  const { data } = await apiClient.get<UnfinishedBookingsCount>(`/admin/users/${id}/unfinished-bookings`);
   return data;
 }
 
