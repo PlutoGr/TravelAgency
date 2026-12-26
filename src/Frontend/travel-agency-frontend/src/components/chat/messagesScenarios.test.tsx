@@ -3761,6 +3761,65 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('эхо с pending после проверки не глушит следующий опрос статуса', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    const pendingFile = {
+      ...saved({ clientMessageId: 'echo-scan', text: 'файл' }, 1),
+      attachments: [
+        {
+          mediaId: 'media-echo-scan',
+          fileName: 'Эхо.pdf',
+          sizeBytes: 20,
+          contentType: 'application/pdf',
+          kind: 'file' as const,
+          scanStatus: 'pending' as const,
+        },
+      ],
+    };
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [pendingFile],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    let release: ((value: { id: string; scanStatus: 'clean' }[]) => void) | undefined;
+    vi.mocked(getMediaFileStatuses)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue([{ id: 'media-echo-scan', scanStatus: 'clean' }]);
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        release?.([{ id: 'media-echo-scan', scanStatus: 'clean' }]);
+        await Promise.resolve();
+        emit('onMessage', 'conv-1', pendingFile);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByRole('link', { name: 'Скачать Эхо.pdf' })).toBeInTheDocument();
+      expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [
