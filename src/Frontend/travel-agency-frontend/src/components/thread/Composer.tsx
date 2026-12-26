@@ -376,6 +376,13 @@ export default function Composer({
                 aria-label="Подпись"
                 disabled={disabled}
                 onChange={(event) => onChange(event.target.value)}
+                onPaste={(event) => {
+                  if (disabled || !onPickFiles) return;
+                  const files = filesToAttachFromClipboard(event.clipboardData);
+                  if (files.length === 0) return;
+                  event.preventDefault();
+                  pickFiles(files);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();

@@ -69,8 +69,18 @@ const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
 const waiting: UploadJob[] = [];
+/** Исходный файл по mediaId: после сбоя пачки черновик снова может сменить режим отправки. */
+const heldFiles = new Map<string, File>();
 let epoch = 0;
 let sequence = 0;
+
+function holdFile(mediaId: string | null, file: File | null): void {
+  if (mediaId && file) heldFiles.set(mediaId, file);
+}
+
+function releaseFile(mediaId: string | null): void {
+  if (mediaId) heldFiles.delete(mediaId);
+}
 
 function resolveKey(key: string): string {
   let current = key;
@@ -248,6 +258,7 @@ export function setComposerSendMode(
     name: row.file.name || row.name,
   });
   waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
+  releaseFile(previousId);
   if (previousId) void deleteChatAttachment(previousId);
   pumpUploads();
 }
@@ -277,10 +288,11 @@ export function removeComposerFile(key: string, fileKey: string): void {
   stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
   syncGrouped(bucket);
-  if (!composerHasSwitchablePhoto(bucket.files) && bucket.files.length === 0) {
+  if (!composerHasSwitchablePhoto(bucket.files)) {
     bucket.sendAs = 'photo';
   }
   notify(name);
+  releaseFile(row.mediaId);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
   pumpUploads();
 }
@@ -307,6 +319,7 @@ export function takeOutgoing(key: string): {
   if (text === '' && ready.length === 0) return null;
   const retry = bucket.retry;
   const grouped = bucket.grouped || composerPhotoCount(ready) < 2;
+  for (const item of ready) holdFile(item.mediaId, item.file);
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
@@ -347,6 +360,7 @@ export function settleDeliveredComposerMessage(
   const drop = new Set(message.attachments.map((item) => item.mediaId).filter((id) => id !== ''));
   if (drop.size > 0) {
     bucket.files = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
+    for (const id of drop) releaseFile(id);
     syncGrouped(bucket);
   }
   if (bucket.retry && message.clientMessageId && bucket.retry.clientMessageId === message.clientMessageId) {
@@ -379,20 +393,23 @@ export function restoreOutgoingAttachments(
   if (attachments.length === 0) return;
   const name = resolveKey(key);
   const bucket = ensure(name);
-  const rows: ComposerFile[] = attachments.map((item) => ({
-    key: nextKey(),
-    name: item.fileName,
-    sizeBytes: item.sizeBytes,
-    contentType: item.contentType,
-    phase: 'ready',
-    progress: 100,
-    error: null,
-    canRetry: false,
-    mediaId: item.mediaId,
-    file: null,
-    sendAs: item.kind === 'image' ? 'photo' : 'file',
-    switchable: item.kind === 'image' && canSendChatPhoto({ type: item.contentType, name: item.fileName }),
-  }));
+  const rows: ComposerFile[] = attachments.map((item) => {
+    const file = heldFiles.get(item.mediaId) ?? null;
+    return {
+      key: nextKey(),
+      name: item.fileName,
+      sizeBytes: item.sizeBytes,
+      contentType: item.contentType,
+      phase: 'ready',
+      progress: 100,
+      error: null,
+      canRetry: false,
+      mediaId: item.mediaId,
+      file,
+      sendAs: item.kind === 'image' ? 'photo' : 'file',
+      switchable: Boolean(file) && canSendChatPhoto(file ?? { type: item.contentType, name: item.fileName }),
+    };
+  });
   bucket.files = [...rows, ...bucket.files];
   if (grouped != null) bucket.grouped = grouped;
   syncGrouped(bucket);
@@ -443,6 +460,7 @@ export function discardComposerDrafts(): Promise<void> {
   }
   buckets.clear();
   moved.clear();
+  heldFiles.clear();
   for (const key of keys) notify(key);
   for (const id of ids) void deleteChatAttachment(id);
   return Promise.resolve();
@@ -455,6 +473,7 @@ export function resetComposerDraftsForTests(): void {
   stops.clear();
   buckets.clear();
   moved.clear();
+  heldFiles.clear();
   listeners.clear();
 }
 
@@ -496,6 +515,7 @@ async function markSwitchable(
     mediaId: row.file ? null : row.mediaId,
   });
   if (row.file) waiting.push({ key: found.name, fileKey, file: row.file, target, started: epoch });
+  if (previousId && row.file) releaseFile(previousId);
   if (previousId && row.file) void deleteChatAttachment(previousId);
   pumpUploads();
 }
@@ -631,6 +651,7 @@ async function finishUpload(
       await deleteChatAttachment(uploaded.id);
       return;
     }
+    holdFile(uploaded.id, file);
     updateFile(key, fileKey, {
       phase: 'ready',
       progress: 100,
