@@ -296,15 +296,15 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
     }
 
     [Fact]
-    public async Task RunningRowFromEarlierProcess_IsNotCancelled()
+    public async Task CrashLeftoverRunningRow_DoesNotSkipExecution()
     {
         await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
-        var foreignId = Guid.NewGuid();
+        var leftoverId = Guid.NewGuid();
         await _kit.WithDbAsync(async db =>
         {
             db.Runs.Add(new SourceRun
             {
-                Id = foreignId,
+                Id = leftoverId,
                 SourceId = _kit.SourceId,
                 JobKind = JobKinds.Health,
                 StartedAt = new DateTimeOffset(2026, 3, 10, 8, 0, 0, TimeSpan.Zero),
@@ -315,10 +315,24 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
         });
 
         var runId = await _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
-        runId.Should().Be(foreignId);
-        var status = await _kit.WithDbAsync(async db =>
-            (await db.Runs.SingleAsync(r => r.Id == foreignId)).Status);
-        status.Should().Be(RunStatuses.Running);
+        runId.Should().NotBe(leftoverId);
+
+        for (var i = 0; i < 50; i++)
+        {
+            var leftover = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == leftoverId));
+            var current = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == runId));
+            if (leftover.Status != RunStatuses.Running && current.Status != RunStatuses.Running)
+            {
+                leftover.Status.Should().Be(RunStatuses.Failed);
+                current.Status.Should().Be(RunStatuses.Succeeded);
+                _kit.Adapter.Calls.Should().BeGreaterThan(0);
+                return;
+            }
+
+            await Task.Delay(40);
+        }
+
+        throw new TimeoutException("Остаток прошлого запуска не был закрыт.");
     }
 
     [Fact]

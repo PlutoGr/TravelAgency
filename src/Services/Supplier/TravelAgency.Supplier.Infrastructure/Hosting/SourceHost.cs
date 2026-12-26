@@ -28,7 +28,6 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private readonly object _runtimeLock = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _budgetLocks = new();
     private readonly ConcurrentDictionary<Guid, byte> _liveRuns = new();
-    private readonly DateTimeOffset _startedAt;
     private static readonly AsyncLocal<RequestCounter?> RunRequestCounter = new();
 
     public SourceHost(
@@ -47,7 +46,6 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         _clock = clock;
         _options = options.Value;
         _logger = logger;
-        _startedAt = clock.GetUtcNow();
     }
 
     public async Task ReloadAsync(CancellationToken cancellationToken)
@@ -123,7 +121,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
             if (running is not null)
             {
-                if (_liveRuns.ContainsKey(running.Id) || running.StartedAt < _startedAt)
+                if (_liveRuns.ContainsKey(running.Id))
                     return running.Id;
                 await MarkInterruptedAsync(db, running.Id, cancellationToken);
                 continue;
@@ -162,7 +160,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
-            if (running is not null && (_liveRuns.ContainsKey(running.Id) || running.StartedAt < _startedAt))
+            if (running is not null && _liveRuns.ContainsKey(running.Id))
                 return running.Id;
         }
 
