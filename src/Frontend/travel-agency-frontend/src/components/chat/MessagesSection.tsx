@@ -313,7 +313,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   return (
     <section
       aria-label="Сообщения"
-      className="flex h-[calc(100dvh-4rem-2rem)] min-h-[28rem] flex-col lg:h-[calc(100dvh-5rem-4rem)]"
+      className="flex h-[calc(100dvh-4rem-2rem)] min-h-0 flex-col lg:h-[calc(100dvh-5rem-4rem)]"
     >
       <h1 className="sr-only">Сообщения</h1>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-[16px] bg-white shadow-card">
@@ -369,7 +369,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                 </p>
               )}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto" aria-label="Список чатов">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-label="Список чатов">
               {loading ? (
                 <ThreadLoading />
               ) : error ? (
