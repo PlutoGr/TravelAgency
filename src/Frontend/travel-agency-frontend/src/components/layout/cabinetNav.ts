@@ -10,10 +10,18 @@ import {
   Settings,
   Shield,
   User,
+  UserCog,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import { hasAtLeastRole, type AppRole } from '@/domain/roles';
+import {
+  canOpenAdminCabinet,
+  canOpenAdminMessages,
+  canOpenManagers,
+  canOpenSiteSettings,
+  canOpenUsers,
+} from '@/domain/rights';
 import type { SidebarItem } from './Sidebar';
 
 /** Значок `/dashboard`: «Главная» и «Личный кабинет». */
@@ -45,6 +53,12 @@ const MANAGER_ITEMS: SidebarItem[] = [
   { icon: Map, label: 'Туры', path: '/manager/tours' },
   { icon: Contact, label: 'Клиенты', path: '/manager/clients' },
 ];
+
+const MANAGERS_ITEM: SidebarItem = {
+  icon: UserCog,
+  label: 'Менеджеры',
+  path: '/manager/managers',
+};
 
 const ADMIN_ITEMS: SidebarItem[] = [
   { icon: Users, label: 'Пользователи', path: '/admin/users' },
@@ -83,12 +97,42 @@ export interface CabinetChrome {
 }
 
 /**
- * Хром кабинета по адресу и роли: заголовок колонки, пункты текущего кабинета
+ * Хром кабинета по адресу, роли и снимку прав: заголовок колонки, пункты текущего кабинета
  * и блок «Другие разделы». Шапка своего списка не держит. «Выход» сюда не входит.
  */
+function managerItems(
+  role: string | null | undefined,
+  rights: readonly string[] | null | undefined,
+): SidebarItem[] {
+  return canOpenManagers(role, rights) ? [...MANAGER_ITEMS, MANAGERS_ITEM] : MANAGER_ITEMS;
+}
+
+function adminItems(
+  role: string | null | undefined,
+  rights: readonly string[] | null | undefined,
+): SidebarItem[] {
+  return ADMIN_ITEMS.filter((item) => {
+    if (item.path === '/admin/users') return canOpenUsers(role, rights);
+    if (item.path === '/admin/settings') return canOpenSiteSettings(role, rights);
+    if (item.path === '/admin/messages') return canOpenAdminMessages(role);
+    return true;
+  });
+}
+
+function canOpenOtherCabinet(
+  path: string,
+  role: string | null | undefined,
+  rights: readonly string[] | null | undefined,
+  minimum: AppRole,
+): boolean {
+  if (path === '/admin') return canOpenAdminCabinet(role, rights);
+  return hasAtLeastRole(role, minimum);
+}
+
 export function cabinetChrome(
   pathname: string,
   role: string | null | undefined,
+  rights?: readonly string[] | null,
 ): CabinetChrome {
   const kind = cabinetKind(pathname);
   const title =
@@ -98,9 +142,15 @@ export function cabinetChrome(
         ? 'Панель менеджера'
         : 'Личный кабинет';
   const items =
-    kind === 'admin' ? ADMIN_ITEMS : kind === 'manager' ? MANAGER_ITEMS : personalCabinetItems(role);
+    kind === 'admin'
+      ? adminItems(role, rights)
+      : kind === 'manager'
+        ? managerItems(role, rights)
+        : personalCabinetItems(role);
   const otherSections = OTHER_CABINETS.filter(
-    (entry) => cabinetKind(entry.item.path) !== kind && hasAtLeastRole(role, entry.minimum),
+    (entry) =>
+      cabinetKind(entry.item.path) !== kind &&
+      canOpenOtherCabinet(entry.item.path, role, rights, entry.minimum),
   ).map((entry) => entry.item);
 
   return { title, items, otherSections };

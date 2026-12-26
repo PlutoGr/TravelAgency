@@ -8,9 +8,10 @@ import RoutedOutlet from './RoutedOutlet';
 
 export default function AdminLayout() {
   const { pathname } = useLocation();
-  const role = useAuthStore((s) => s.user?.role);
+  const user = useAuthStore((s) => s.user);
+  const role = user?.role;
   const unread = useUnreadStore();
-  const { title, items, otherSections } = cabinetChrome(pathname, role);
+  const { title, items, otherSections } = cabinetChrome(pathname, role, user?.rights);
   const navItems = withMessageBadges(items, role, unread);
 
   return (

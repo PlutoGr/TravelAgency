@@ -9,4 +9,5 @@ export { default as DashboardLayout } from './DashboardLayout.tsx';
 export { default as ManagerLayout } from './ManagerLayout.tsx';
 export { default as AdminLayout } from './AdminLayout.tsx';
 export { default as ProtectedRoute } from './ProtectedRoute.tsx';
+export { default as RightsRoute } from './RightsRoute.tsx';
 export { default as AuthModal } from './AuthModal.tsx';

@@ -11,16 +11,23 @@ import {
   ManagerLayout,
   AdminLayout,
   ProtectedRoute,
+  RightsRoute,
   AuthModal,
   AuthRedirectHandler,
   ScrollToTop,
 } from '@/components/layout';
 import {
   ADMIN_AREA_ROLES,
-  ADMIN_ROUTE_DEFS,
   MANAGER_AREA_ROLES,
   MANAGER_ROUTE_DEFS,
 } from '@/routes/staffRoutes';
+import {
+  canOpenAdminCabinet,
+  canOpenAdminMessages,
+  canOpenManagers,
+  canOpenSiteSettings,
+  canOpenUsers,
+} from '@/domain/rights';
 import { Skeleton } from '@/components/ui';
 import AdminSectionPage from '@/pages/AdminSectionPage';
 import AdminSiteSettingsPage from '@/pages/AdminSiteSettingsPage';
@@ -45,6 +52,7 @@ const ManagerToursPage = lazy(() => import('@/pages/ManagerToursPage'));
 const TourWizardPage = lazy(() => import('@/pages/TourWizardPage'));
 const ManagerClientsPage = lazy(() => import('@/pages/ManagerClientsPage'));
 const ManagerClientCardPage = lazy(() => import('@/pages/ManagerClientCardPage'));
+const ManagerTeamPage = lazy(() => import('@/pages/ManagerTeamPage'));
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const NewPasswordPage = lazy(() => import('@/pages/account/NewPasswordPage'));
@@ -70,23 +78,9 @@ function managerRouteElement(path: string): ReactElement | null {
       return <ManagerClientsPage />;
     case 'manager/clients/:id':
       return <ManagerClientCardPage />;
-    default:
-      return null;
-  }
-}
-
-function adminRouteElement(path: string): ReactElement | null {
-  switch (path) {
-    case 'admin':
-      return <AdminSectionPage />;
-    case 'admin/users':
-      return <AdminUsersPage />;
-    case 'admin/messages':
-      return <MessagesPage />;
-    case 'admin/users/:userId':
-      return <AdminUserCardPage />;
-    case 'admin/settings':
-      return <AdminSiteSettingsPage />;
+    case 'manager/managers':
+    case 'manager/managers/:userId':
+      return <ManagerTeamPage />;
     default:
       return null;
   }
@@ -142,18 +136,32 @@ export function AppRoutes() {
         {/* Панель менеджера: админ проходит по иерархии ролей. */}
         <Route element={<ProtectedRoute allowedRoles={MANAGER_AREA_ROLES} />}>
           <Route element={<ManagerLayout />}>
-            {MANAGER_ROUTE_DEFS.map((route) => (
+            {MANAGER_ROUTE_DEFS.filter((route) => !route.path.startsWith('manager/managers')).map((route) => (
               <Route key={route.path} path={route.path} element={managerRouteElement(route.path)} />
             ))}
+            <Route element={<RightsRoute allow={canOpenManagers} section="Менеджеры" />}>
+              <Route path="manager/managers" element={<ManagerTeamPage />} />
+              <Route path="manager/managers/:userId" element={<ManagerTeamPage />} />
+            </Route>
           </Route>
         </Route>
 
-        {/* Администрирование: только админ. */}
+        {/* Администрирование: роль пускает менеджера и администратора, пункт решает право. */}
         <Route element={<ProtectedRoute allowedRoles={ADMIN_AREA_ROLES} />}>
           <Route element={<AdminLayout />}>
-            {ADMIN_ROUTE_DEFS.map((route) => (
-              <Route key={route.path} path={route.path} element={adminRouteElement(route.path)} />
-            ))}
+            <Route element={<RightsRoute allow={canOpenAdminCabinet} section="Администрирование" />}>
+              <Route path="admin" element={<AdminSectionPage />} />
+            </Route>
+            <Route element={<RightsRoute allow={canOpenUsers} section="Пользователи" />}>
+              <Route path="admin/users" element={<AdminUsersPage />} />
+              <Route path="admin/users/:userId" element={<AdminUserCardPage />} />
+            </Route>
+            <Route element={<RightsRoute allow={(role) => canOpenAdminMessages(role)} section="Сообщения" />}>
+              <Route path="admin/messages" element={<MessagesPage />} />
+            </Route>
+            <Route element={<RightsRoute allow={canOpenSiteSettings} section="Настройки сайта" />}>
+              <Route path="admin/settings" element={<AdminSiteSettingsPage />} />
+            </Route>
           </Route>
         </Route>
 

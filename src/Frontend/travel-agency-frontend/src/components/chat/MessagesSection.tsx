@@ -20,6 +20,7 @@ import { ThreadEmpty, ThreadError, ThreadLoading } from '@/components/thread/Thr
 import { useUnreadStore } from './unreadStore';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
+import { hasRight, RIGHT } from '@/domain/rights';
 
 type Audience = 'client' | 'staff';
 type StaffTab = 'mine' | 'all';
@@ -361,6 +362,11 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                     Общие
                   </TabButton>
                 </div>
+              )}
+              {audience === 'staff' && tab === 'all' && user.role === 'manager' && !hasRight(user.role, user.rights, RIGHT.othersClients) && (
+                <p className="mt-3 text-sm text-warm-gray">
+                  В «Общих» вы видите новых клиентов, у которых ещё нет заявки. Чаты клиентов, закреплённых за другими менеджерами, вам закрыты: за доступом обратитесь к администратору или главному менеджеру.
+                </p>
               )}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto" aria-label="Список чатов">

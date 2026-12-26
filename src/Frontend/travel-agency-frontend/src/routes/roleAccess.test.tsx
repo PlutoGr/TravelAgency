@@ -94,6 +94,8 @@ const MANAGER_PAGE_TITLES: Record<string, string> = {
   '/manager/tours/tour-1': 'Мастер тура',
   '/manager/clients': 'Клиенты менеджера',
   '/manager/clients/11111111-1111-1111-1111-111111111111': 'Карточка клиента',
+  '/manager/managers': 'Нет доступа к этому разделу',
+  '/manager/managers/11111111-1111-1111-1111-111111111111': 'Нет доступа к этому разделу',
 };
 
 function person(role: User['role']): User {
@@ -155,7 +157,10 @@ describe('role access', () => {
       renderAt(url);
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1, name: MANAGER_PAGE_TITLES[url] })).toBeInTheDocument();
+        const title = url.startsWith('/manager/managers')
+          ? 'Менеджеры'
+          : MANAGER_PAGE_TITLES[url];
+        expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       });
       expect(screen.getByTestId('location')).toHaveTextContent(url);
       expect(screen.getByRole('link', { name: 'Администрирование' })).toBeInTheDocument();
@@ -165,15 +170,15 @@ describe('role access', () => {
   );
 
   it.each(ADMIN_ROUTE_DEFS.map((route) => route.url))(
-    'manager cannot open admin route %s',
+    'manager without rights sees no-access on admin route %s',
     async (url) => {
       signIn('manager');
       renderAt(url);
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1, name: 'Главная страница' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Нет доступа к этому разделу' })).toBeInTheDocument();
       });
-      expect(screen.getByTestId('location')).toHaveTextContent('/');
+      expect(screen.getByTestId('location')).toHaveTextContent(url);
       expect(screen.queryByRole('link', { name: 'Администрирование' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Пользователи' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Настройки сайта' })).not.toBeInTheDocument();

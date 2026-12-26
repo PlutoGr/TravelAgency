@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useId } from 'react';
+import { useState, useEffect, useMemo, useCallback, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -13,13 +13,15 @@ import {
 import clsx from 'clsx';
 import type { Booking, BookingStatus } from '@/types';
 import { getAllBookings } from '@/api/bookings';
-import { Card, Select, Skeleton } from '@/components/ui';
+import { Button, Card, Select, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
 import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
 import DateField from '@/components/common/DateField';
 import { bookingTourTitle } from '@/api/bookings';
 import { formatDate, formatBookingId } from '@/utils/format';
+import { hasRight, RIGHT } from '@/domain/rights';
+import { useAuthStore } from '@/store/authStore';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Все статусы' },
@@ -38,8 +40,14 @@ const BREADCRUMBS = [
 ];
 
 export default function ManagerBookingsPage() {
+  const user = useAuthStore((state) => state.user);
+  const hidesQueueAndForeign =
+    user?.role === 'manager' &&
+    !hasRight(user.role, user.rights, RIGHT.takeQueue) &&
+    !hasRight(user.role, user.rights, RIGHT.manageForeignBookings);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [createdFrom, setCreatedFrom] = useState('');
@@ -47,19 +55,26 @@ export default function ManagerBookingsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const createdFromId = useId();
   const createdToId = useId();
+  const loadGeneration = useRef(0);
 
   const loadBookings = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     setIsLoading(true);
+    setLoadError(false);
     try {
       const data = await getAllBookings({
         status: (statusFilter || undefined) as BookingStatus | undefined,
       });
+      if (generation !== loadGeneration.current) return;
       setBookings(data);
+      setLoadError(false);
     } catch {
+      if (generation !== loadGeneration.current) return;
       toast.error('Не удалось загрузить бронирования');
       setBookings([]);
+      setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (generation === loadGeneration.current) setIsLoading(false);
     }
   }, [statusFilter]);
 
@@ -102,6 +117,13 @@ export default function ManagerBookingsPage() {
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+  const showRightsEmpty =
+    !loadError &&
+    hidesQueueAndForeign &&
+    !searchQuery.trim() &&
+    !statusFilter &&
+    !createdFrom &&
+    !createdTo;
 
   return (
     <PageTransition>
@@ -162,6 +184,15 @@ export default function ManagerBookingsPage() {
           </div>
         </Card>
 
+        {loadError && !isLoading && (
+          <Card className="flex flex-col items-center justify-center gap-4 p-8">
+            <p className="text-center text-warm-gray">Не удалось загрузить бронирования</p>
+            <Button type="button" variant="secondary" onClick={() => void loadBookings()}>
+              Повторить
+            </Button>
+          </Card>
+        )}
+
         {/* Loading */}
         {isLoading && (
           <Card className="divide-y divide-sand">
@@ -178,7 +209,7 @@ export default function ManagerBookingsPage() {
         )}
 
         {/* Desktop table */}
-        {!isLoading && (
+        {!isLoading && !loadError && (
           <>
             <Card className="hidden overflow-hidden lg:block">
               <div className="overflow-x-auto">
@@ -261,12 +292,25 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  <p className="text-base font-medium">
-                    Бронирования не найдены
-                  </p>
-                  <p className="mt-1 text-sm">
-                    Попробуйте изменить параметры поиска
-                  </p>
+                  {showRightsEmpty ? (
+                    <>
+                      <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
+                      <p className="mx-auto mt-2 max-w-xl text-sm">
+                        Здесь появятся заявки, закреплённые за вами. Очередь заявок без менеджера и
+                        заявки других менеджеров вам не показываются, пока не включены права «Брать
+                        заявки из очереди» и «Вести чужие заявки».
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-base font-medium">
+                        Бронирования не найдены
+                      </p>
+                      <p className="mt-1 text-sm">
+                        Попробуйте изменить параметры поиска
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </Card>
@@ -311,9 +355,20 @@ export default function ManagerBookingsPage() {
 
               {filteredBookings.length === 0 && (
                 <div className="py-16 text-center text-warm-gray">
-                  <p className="text-base font-medium">
-                    Бронирования не найдены
-                  </p>
+                  {showRightsEmpty ? (
+                    <>
+                      <p className="font-heading text-lg font-semibold text-dark">У вас пока нет заявок</p>
+                      <p className="mx-auto mt-2 max-w-xl text-sm">
+                        Здесь появятся заявки, закреплённые за вами. Очередь заявок без менеджера и
+                        заявки других менеджеров вам не показываются, пока не включены права «Брать
+                        заявки из очереди» и «Вести чужие заявки».
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-base font-medium">
+                      Бронирования не найдены
+                    </p>
+                  )}
                 </div>
               )}
             </div>
