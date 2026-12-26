@@ -1,14 +1,16 @@
-import { ChevronLeft, ChevronRight, Download, Minus, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { CloseButton } from '@/components/ui';
-import { formatByteSize, mediaOriginalUrl } from '@/utils/media';
+import { clockLabel, viewerWhenLabel } from '@/api/chatModel';
+import { Avatar, CloseButton } from '@/components/ui';
+import { mediaFeedPreviewSrcSet, mediaFeedPreviewUrl, mediaOriginalUrl } from '@/utils/media';
 import type { ChatGalleryImage } from './chatGallery';
 
 const MIN_SCALE = 1;
@@ -19,6 +21,7 @@ const SWIPE_PX = 48;
 type ImagePreviewProps = {
   images: ChatGalleryImage[];
   index: number;
+  timeZone: string;
   onIndexChange: (index: number) => void;
   onClose: () => void;
 };
@@ -33,7 +36,7 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
   );
 }
 
-export default function ImagePreview({ images, index, onIndexChange, onClose }: ImagePreviewProps) {
+export default function ImagePreview({ images, index, timeZone, onIndexChange, onClose }: ImagePreviewProps) {
   const current = images[index];
   const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -49,6 +52,8 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
   } | null>(null);
   const pointers = useRef(new Set<number>());
   const multiTouch = useRef(false);
+  const skipClose = useRef(false);
+  const gesture = useRef<{ onImage: boolean; moved: boolean } | null>(null);
 
   const [viewKey, setViewKey] = useState(current?.key ?? '');
   if (current && viewKey !== current.key) {
@@ -225,6 +230,11 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as HTMLElement).closest('button')) return;
+    skipClose.current = false;
+    gesture.current = {
+      onImage: Boolean((event.target as HTMLElement).closest('img')),
+      moved: false,
+    };
     pointers.current.add(event.pointerId);
     if (pointers.current.size > 1) {
       multiTouch.current = true;
@@ -251,6 +261,9 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     if (!state || state.pointerId !== event.pointerId || multiTouch.current) return;
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      if (gesture.current) gesture.current.moved = true;
+    }
     if (zoomed) {
       setOffset(clampOffset(state.originX + dx, state.originY + dy, scale));
     }
@@ -261,6 +274,8 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
     if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(dy)) return;
     if (dx < 0) goNext();
     else goPrev();
+    skipClose.current = true;
+    if (gesture.current) gesture.current.moved = true;
   }
 
   function endPointer(event: ReactPointerEvent<HTMLDivElement>, navigate: boolean) {
@@ -284,35 +299,49 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
 
   function onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
     endPointer(event, false);
+    gesture.current = null;
   }
 
+  const album = images.filter((image) => image.messageKey === current.messageKey);
+  const when = current.createdAt ? viewerWhenLabel(current.createdAt, timeZone) : '';
+  const clock = current.createdAt ? clockLabel(current.createdAt, timeZone) : '';
+  const author = current.authorName.trim() || 'Сообщение';
+
+  function onStageClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement | null)?.closest('button, a')) return;
+    if (skipClose.current) {
+      skipClose.current = false;
+      gesture.current = null;
+      return;
+    }
+    const currentGesture = gesture.current;
+    gesture.current = null;
+    if (!currentGesture || currentGesture.onImage || currentGesture.moved) return;
+    onClose();
+  }
+
+  const iconButton =
+    'inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40';
+
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-      <div className="absolute inset-0 bg-dark/80 backdrop-blur-sm" onClick={onClose} />
+    <div className="fixed inset-0 z-50">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Просмотр изображения"
         tabIndex={-1}
-        className="relative flex h-[min(92dvh,52rem)] w-full max-w-5xl flex-col overflow-hidden rounded-[20px] bg-white shadow-modal outline-none"
+        className="relative flex h-dvh w-full flex-col bg-dark/95 outline-none"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-sand px-4 py-3 sm:px-6">
-          <div className="min-w-0">
-            <p className="break-all text-sm font-medium text-dark">{label}</p>
-            <p className="mt-1 text-xs text-warm-gray">{formatByteSize(current.sizeBytes)}</p>
-            <p className="mt-1 text-xs font-medium text-dark/70" aria-live="polite">
-              {index + 1} из {images.length}
-            </p>
-          </div>
-          <CloseButton onClick={onClose} />
-        </div>
-
+        <p className="sr-only" aria-live="polite">
+          {index + 1} из {images.length}
+        </p>
         <div
           ref={stageRef}
           data-testid="chat-image-stage"
           data-scale={String(scale)}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sand touch-none"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden touch-none"
+          onClick={onStageClick}
           onDoubleClick={onDoubleClick}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -320,7 +349,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
           onPointerCancel={onPointerCancel}
         >
           {failed ? (
-            <p className="px-4 py-8 text-center text-sm text-dark/70">Не удалось показать изображение.</p>
+            <p className="px-4 py-8 text-center text-sm text-white/80">Не удалось показать изображение.</p>
           ) : (
             <img
               src={href}
@@ -342,7 +371,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
                 aria-label="Предыдущее фото"
                 disabled={!canPrev}
                 onClick={goPrev}
-                className="absolute left-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-dark shadow-card transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className="absolute left-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40 sm:left-4"
               >
                 <ChevronLeft size={22} aria-hidden />
               </button>
@@ -351,7 +380,7 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
                 aria-label="Следующее фото"
                 disabled={!canNext}
                 onClick={goNext}
-                className="absolute right-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-dark shadow-card transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className="absolute right-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40 sm:right-4"
               >
                 <ChevronRight size={22} aria-hidden />
               </button>
@@ -359,14 +388,60 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_auto] sm:px-5">
+          <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-white">
+            <Avatar name={author} src={current.avatarSrc} size="sm" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{author}</p>
+              {when ? (
+                <p className="truncate text-xs text-white/70">
+                  <span className="sm:hidden">{clock}</span>
+                  <span className="hidden sm:inline">{when}</span>
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {album.length > 1 ? (
+            <div
+              className="col-span-2 row-start-2 flex min-w-0 items-center justify-center gap-1 overflow-x-auto sm:col-span-1 sm:col-start-2 sm:row-start-1"
+              role="group"
+              aria-label="Фото этого сообщения"
+            >
+              {album.map((image) => {
+                const active = image.key === current.key;
+                const galleryIndex = images.findIndex((item) => item.key === image.key);
+                return (
+                  <button
+                    key={image.key}
+                    type="button"
+                    aria-label={`Показать фото ${image.name}`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => goTo(galleryIndex)}
+                    className={`h-11 w-11 shrink-0 overflow-hidden rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                      active ? 'ring-2 ring-white' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={mediaFeedPreviewUrl(image.id)}
+                      srcSet={mediaFeedPreviewSrcSet(image.id)}
+                      sizes="44px"
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="hidden sm:col-start-2 sm:row-start-1 sm:block" />
+          )}
+          <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-self-end sm:col-start-3">
             <button
               type="button"
               aria-label="Уменьшить"
               disabled={scale <= MIN_SCALE}
               onClick={() => zoomBy(-SCALE_STEP)}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-sand text-dark transition-colors hover:bg-sand/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className={iconButton}
             >
               <Minus size={18} aria-hidden />
             </button>
@@ -375,28 +450,29 @@ export default function ImagePreview({ images, index, onIndexChange, onClose }: 
               aria-label="Исходный масштаб"
               disabled={!zoomed}
               onClick={() => zoomTo(MIN_SCALE)}
-              className="inline-flex h-11 min-w-11 items-center justify-center rounded-[12px] bg-sand px-3 font-heading text-sm font-semibold text-dark transition-colors hover:bg-sand/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className={iconButton}
             >
-              100%
+              <RotateCcw size={18} aria-hidden />
             </button>
             <button
               type="button"
               aria-label="Увеличить"
               disabled={scale >= MAX_SCALE}
               onClick={() => zoomBy(SCALE_STEP)}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-sand text-dark transition-colors hover:bg-sand/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className={iconButton}
             >
               <Plus size={18} aria-hidden />
             </button>
+            <a
+              href={href}
+              download={label}
+              aria-label="Скачать"
+              className={iconButton}
+            >
+              <Download size={18} aria-hidden />
+            </a>
+            <CloseButton variant="overlay" onClick={onClose} />
           </div>
-          <a
-            href={href}
-            download={label}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[12px] bg-primary px-4 py-2 font-heading text-sm font-semibold text-white shadow-button transition-colors hover:bg-primary-light active:bg-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <Download size={16} aria-hidden />
-            Скачать
-          </a>
         </div>
       </div>
     </div>,
