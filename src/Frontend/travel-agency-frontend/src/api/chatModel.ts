@@ -375,6 +375,31 @@ function shiftDay(day: string, delta: number): string {
   return utc.toISOString().slice(0, 10);
 }
 
+export function clockLabel(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
+export function viewerWhenLabel(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
 export function dayLabel(iso: string, now: Date, timeZone: string): string {
   const day = calendarDay(iso, timeZone);
   const today = calendarDay(now.toISOString(), timeZone);

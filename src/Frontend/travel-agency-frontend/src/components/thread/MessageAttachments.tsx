@@ -18,6 +18,7 @@ import {
   mediaOriginalUrl,
   showsRasterPreview,
 } from '@/utils/media';
+import { isAlbumTile, messageHasPhotoLayout } from './chatGallery';
 import HighlightedText from './HighlightedText';
 
 export type ThreadFileView = {
@@ -41,6 +42,7 @@ type MessageAttachmentsProps = {
   query?: string;
   current?: boolean;
   caption?: ReactNode;
+  meta?: ReactNode;
 };
 
 function FileGlyph({ file }: { file: ThreadFileView }) {
@@ -68,35 +70,8 @@ function displayName(file: ThreadFileView): string {
   return name || 'Файл';
 }
 
-function isAlbumRaster(file: ThreadFileView): boolean {
-  if (file.kind !== 'image') return false;
-  const type = file.contentType.toLowerCase().split(';')[0]?.trim() ?? '';
-  if (type.includes('svg') || type.includes('html') || type.includes('xml')) return false;
-  if (type === '') return true;
-  return type === 'image/jpeg' || type === 'image/png' || type === 'image/webp' || type === 'image/gif';
-}
-
 function previewKey(messageKey: string, file: ThreadFileView, fileIndex: number): string {
   return `${messageKey}:${fileIndex}:${file.id}`;
-}
-
-function isAlbumTile(
-  file: ThreadFileView,
-  failed: Record<string, true>,
-  messageKey: string,
-  fileIndex: number,
-): boolean {
-  if (!isAlbumRaster(file)) return false;
-  if (
-    file.scanStatus === 'pending' ||
-    file.scanStatus === 'blocked' ||
-    file.scanStatus === 'unavailable' ||
-    file.scanStatus === 'unknown' ||
-    file.scanStatus === 'stalled'
-  ) {
-    return true;
-  }
-  return showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
 }
 
 function albumGridClass(count: number): string {
@@ -126,25 +101,57 @@ export default function MessageAttachments({
   query = '',
   current = false,
   caption,
+  meta,
 }: MessageAttachmentsProps) {
   const muted = own ? 'text-white/75' : 'text-warm-gray';
   const album = files.filter((file, fileIndex) => isAlbumTile(file, failed, messageKey, fileIndex));
   const grouped = album.length >= 2;
-  const rest = grouped
-    ? files.filter((file, fileIndex) => !isAlbumTile(file, failed, messageKey, fileIndex))
+  const photoLayout = messageHasPhotoLayout(files, failed, messageKey);
+  const rest = photoLayout
+    ? files.filter((file, fileIndex) => {
+        if (grouped) return !isAlbumTile(file, failed, messageKey, fileIndex);
+        return !(showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)]);
+      })
     : files;
+  const singlePhoto = !grouped && photoLayout
+    ? files.find((file, fileIndex) => showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)])
+    : undefined;
+  const lastAlbumIndex = album.length - 1;
+  const overlayMeta = Boolean(meta) && !caption && rest.length === 0;
 
-  const rows = grouped ? rest : files;
+  if (!photoLayout) {
+    return (
+      <div className="flex min-w-0 flex-col">
+        {caption}
+        {files.length > 0 && (
+          <div className="mt-1 flex min-w-0 flex-col gap-2">
+            {files.map((file) => (
+              <FileRow
+                key={file.id}
+                file={file}
+                name={displayName(file)}
+                own={own}
+                muted={muted}
+                pending={file.scanStatus === 'pending'}
+                query={query}
+                current={current}
+                onRetryScan={onRetryScan}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-w-0 flex-col">
-      {!grouped && caption}
       {grouped ? (
         <div
           role="group"
           aria-label={`Альбом, фото: ${album.length}`}
           className={clsx(
-            'mt-1 grid w-full max-w-[320px] gap-0.5 overflow-hidden rounded-xl',
+            'grid w-full max-w-[320px] gap-0.5 overflow-hidden',
             album.length === 3 && 'grid-rows-2',
             albumGridClass(album.length),
           )}
@@ -157,6 +164,7 @@ export default function MessageAttachments({
               own={own}
               className={albumTileClass(album.length, index)}
               square={!(album.length === 3 && index === 0)}
+              overlay={overlayMeta && index === lastAlbumIndex ? meta : undefined}
               onOpen={(opener) => onOpen(file, opener, files.indexOf(file))}
               onRetryScan={onRetryScan}
               onLayout={onLayout}
@@ -164,57 +172,91 @@ export default function MessageAttachments({
             />
           ))}
         </div>
+      ) : singlePhoto ? (
+        <SinglePhoto
+          file={singlePhoto}
+          fileIndex={files.indexOf(singlePhoto)}
+          own={own}
+          overlay={overlayMeta ? meta : undefined}
+          onOpen={(opener) => onOpen(singlePhoto, opener, files.indexOf(singlePhoto))}
+          onLayout={onLayout}
+          onFail={() => onFail(previewKey(messageKey, singlePhoto, files.indexOf(singlePhoto)))}
+        />
       ) : null}
-      {rows.length > 0 && (
-        <div className="mt-1 flex min-w-0 flex-col gap-2">
-          {rows.map((file) => {
-            const name = displayName(file);
-            const fileIndex = files.indexOf(file);
-            const preview = !grouped && showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
-            if (preview) {
-              return (
-                <button
-                  key={file.id}
-                  type="button"
-                  className={clsx(
-                    'block w-full max-w-[220px] cursor-zoom-in overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
-                    own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
-                  )}
-                  aria-label={`Открыть фото ${name}`}
-                  data-gallery-file={file.id}
-                  data-gallery-index={fileIndex}
-                  onClick={(event) => onOpen(file, event.currentTarget, fileIndex)}
-                >
-                  <img
-                    src={mediaFeedPreviewUrl(file.id)}
-                    srcSet={mediaFeedPreviewSrcSet(file.id)}
-                    sizes="220px"
-                    alt=""
-                    className="max-h-48 w-full object-cover"
-                    onLoad={onLayout}
-                    onError={() => onFail(previewKey(messageKey, file, fileIndex))}
-                  />
-                </button>
-              );
-            }
-            return (
-              <FileRow
-                key={file.id}
-                file={file}
-                name={name}
-                own={own}
-                muted={muted}
-                pending={file.scanStatus === 'pending'}
-                query={query}
-                current={current}
-                onRetryScan={onRetryScan}
-              />
-            );
-          })}
+      {caption ? <div className="px-3 pt-2">{caption}</div> : null}
+      {rest.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-2 px-3 pt-2">
+          {rest.map((file) => (
+            <FileRow
+              key={file.id}
+              file={file}
+              name={displayName(file)}
+              own={own}
+              muted={muted}
+              pending={file.scanStatus === 'pending'}
+              query={query}
+              current={current}
+              onRetryScan={onRetryScan}
+            />
+          ))}
         </div>
       )}
-      {grouped && caption ? <div className="mt-1">{caption}</div> : null}
+      {!overlayMeta && meta ? (
+        <div className={`flex justify-end px-3 pb-2 pt-1 ${caption ? '' : 'pt-2'}`}>{meta}</div>
+      ) : null}
     </div>
+  );
+}
+
+function SinglePhoto({
+  file,
+  fileIndex,
+  own,
+  overlay,
+  onOpen,
+  onLayout,
+  onFail,
+}: {
+  file: ThreadFileView;
+  fileIndex: number;
+  own: boolean;
+  overlay?: ReactNode;
+  onOpen: (opener: HTMLElement) => void;
+  onLayout?: () => void;
+  onFail: () => void;
+}) {
+  const name = displayName(file);
+  return (
+    <button
+      type="button"
+      className={clsx(
+        'relative block w-full max-w-[320px] cursor-zoom-in overflow-hidden border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+        own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
+      )}
+      aria-label={`Открыть фото ${name}`}
+      data-gallery-file={file.id}
+      data-gallery-index={fileIndex}
+      onClick={(event) => onOpen(event.currentTarget)}
+    >
+      <img
+        src={mediaFeedPreviewUrl(file.id)}
+        srcSet={mediaFeedPreviewSrcSet(file.id)}
+        sizes="320px"
+        alt=""
+        className="max-h-80 w-full object-cover"
+        onLoad={onLayout}
+        onError={onFail}
+      />
+      {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
+    </button>
+  );
+}
+
+function PhotoOverlay({ children }: { children: ReactNode }) {
+  return (
+    <span className="pointer-events-none absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-dark/55 px-1.5 py-0.5 text-[11px] leading-none text-white [&_span]:text-white [&_time]:text-white">
+      {children}
+    </span>
   );
 }
 
@@ -224,6 +266,7 @@ function AlbumTile({
   own,
   className,
   square,
+  overlay,
   onOpen,
   onRetryScan,
   onLayout,
@@ -234,6 +277,7 @@ function AlbumTile({
   own: boolean;
   className: string;
   square: boolean;
+  overlay?: ReactNode;
   onOpen: (opener: HTMLElement) => void;
   onRetryScan?: (id: string) => void;
   onLayout?: () => void;
@@ -285,6 +329,7 @@ function AlbumTile({
           <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
         )}
         <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">{caption}</span>
+        {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
         {stalled || unknown ? (
           <button
             type="button"
@@ -305,7 +350,7 @@ function AlbumTile({
       type="button"
       className={clsx(
         frame,
-        'block cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+        'block cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
         own ? 'focus-visible:outline-white' : 'focus-visible:outline-primary',
       )}
       aria-label={`Открыть фото ${name}`}
@@ -322,6 +367,7 @@ function AlbumTile({
         onLoad={onLayout}
         onError={onFail}
       />
+      {overlay ? <PhotoOverlay>{overlay}</PhotoOverlay> : null}
     </button>
   );
 }

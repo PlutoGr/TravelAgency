@@ -231,7 +231,7 @@ describe('лента сообщений', () => {
       'srcset',
       '/api/v1/media/pic/preview 200w, /api/v1/media/pic/preview?size=feed-lg 800w',
     );
-    expect(preview).toHaveAttribute('sizes', '220px');
+    expect(preview).toHaveAttribute('sizes', '320px');
     fireEvent.error(preview!);
     expect(screen.queryByRole('button', { name: 'Открыть фото Отель.jpg' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Скачать Отель.jpg' })).toHaveAttribute('href', '/api/v1/media/pic');
@@ -332,8 +332,9 @@ describe('лента сообщений', () => {
     expect(dialog.querySelector('img')).toHaveAttribute('src', '/api/v1/media/pic');
     expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/pic');
     expect(screen.getByText('1 из 1')).toBeInTheDocument();
-    expect(screen.getByText('Отель.jpg')).toBeInTheDocument();
-    expect(screen.getByText('2 КБ')).toBeInTheDocument();
+    expect(screen.queryByText('Отель.jpg')).not.toBeInTheDocument();
+    expect(screen.queryByText('2 КБ')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Отель.jpg' })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Просмотр изображения' })).not.toBeInTheDocument();
   });
@@ -372,19 +373,19 @@ describe('лента сообщений', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
     expect(screen.getByText('3 из 4')).toBeInTheDocument();
-    expect(screen.getByText('Альбом 2.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Альбом 2.jpg' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Следующее фото' }));
     expect(screen.getByText('4 из 4')).toBeInTheDocument();
-    expect(screen.getByText('Третье.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Третье.jpg' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Скачать' })).toHaveAttribute('href', '/api/v1/media/c');
-    expect(screen.getByText('4 КБ')).toBeInTheDocument();
+    expect(screen.queryByText('4 КБ')).not.toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     expect(screen.getByText('3 из 4')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     expect(screen.getByText('1 из 4')).toBeInTheDocument();
-    expect(screen.getByText('Первое.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Первое.jpg' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Предыдущее фото' })).toBeDisabled();
 
     const stage = screen.getByTestId('chat-image-stage');

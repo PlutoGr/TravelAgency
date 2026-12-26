@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { AlertCircle, Check, CheckCheck, Clock } from 'lucide-react';
 import { Avatar } from '@/components/ui';
-import { dayLabel, readHint } from '@/api/chatModel';
+import { clockLabel, dayLabel, readHint } from '@/api/chatModel';
 import {
   collectChatGalleryImages,
   galleryMessageKey,
+  messageHasPhotoLayout,
   resolveGalleryOpenKey,
   type GalleryOpenTarget,
 } from './chatGallery';
@@ -95,6 +97,56 @@ function cssEscape(value: string): string {
 function sameAuthor(prev: FeedMessage | undefined, message: FeedMessage): boolean {
   if (!prev || prev.content || message.content) return false;
   return prev.authorId === message.authorId && prev.own === message.own;
+}
+
+function DeliveryMark({
+  status,
+  viewerIsClient,
+}: {
+  status: NonNullable<FeedMessage['status']>;
+  viewerIsClient: boolean;
+}) {
+  const label = STATUS_TEXT[status];
+  const title = status === 'read' ? readHint(viewerIsClient) : label;
+  const icon =
+    status === 'sending' ? (
+      <Clock size={12} aria-hidden />
+    ) : status === 'read' ? (
+      <CheckCheck size={13} aria-hidden />
+    ) : status === 'failed' ? (
+      <AlertCircle size={12} aria-hidden />
+    ) : (
+      <Check size={13} aria-hidden />
+    );
+  return (
+    <span className="inline-flex items-center" title={title} aria-label={label}>
+      {icon}
+    </span>
+  );
+}
+
+function PhotoMessageMeta({
+  createdAt,
+  timeZone,
+  own,
+  status,
+  viewerIsClient,
+}: {
+  createdAt: string;
+  timeZone: string;
+  own: boolean;
+  status?: FeedMessage['status'];
+  viewerIsClient: boolean;
+}) {
+  const time = clockLabel(createdAt, timeZone);
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[11px] ${own ? 'text-white/80' : 'text-warm-gray'}`}
+    >
+      <time dateTime={createdAt}>{time}</time>
+      {own && status ? <DeliveryMark status={status} viewerIsClient={viewerIsClient} /> : null}
+    </span>
+  );
 }
 
 export default function MessageFeed({
@@ -329,6 +381,7 @@ export default function MessageFeed({
           ? 'rounded-[16px] outline outline-2 outline-offset-2 outline-primary'
           : '';
         const searchable = !message.content;
+        const photoLayout = messageHasPhotoLayout(message.files, failed, galleryMessageKey(message));
         return (
           <div
             key={message.id}
@@ -393,7 +446,9 @@ export default function MessageFeed({
                 )}
                 <div
                   data-highlighted={highlighted ? 'true' : undefined}
-                  className={`min-w-0 max-w-full rounded-2xl px-3 py-2 ${highlightClass} ${
+                  className={`min-w-0 overflow-hidden rounded-2xl ${highlightClass} ${
+                    photoLayout ? 'w-full max-w-[320px] p-0' : 'max-w-full px-3 py-2'
+                  } ${
                     message.own
                       ? `bg-primary text-white ${glued ? '' : 'rounded-br-md'}`
                       : `bg-sand text-dark ${glued ? '' : 'rounded-bl-md'}`
@@ -420,6 +475,17 @@ export default function MessageFeed({
                           />
                         ) : undefined
                       }
+                      meta={
+                        photoLayout ? (
+                          <PhotoMessageMeta
+                            createdAt={message.createdAt}
+                            timeZone={timeZone}
+                            own={message.own}
+                            status={message.status}
+                            viewerIsClient={viewerIsClient}
+                          />
+                        ) : undefined
+                      }
                       onLayout={() => {
                         const element = scrollerRef.current;
                         if (element && pinned.current) {
@@ -439,15 +505,15 @@ export default function MessageFeed({
                     )
                   )}
                 </div>
-                {message.own && message.status && (
+                {message.own && message.status && (!photoLayout || message.status === 'failed') && (
                   <p
                     className={`mt-1 text-[11px] ${message.status === 'failed' ? 'text-red-600' : 'text-warm-gray'}`}
                     title={message.status === 'read' ? readHint(viewerIsClient) : undefined}
                   >
-                    {STATUS_TEXT[message.status]}
+                    {photoLayout ? null : STATUS_TEXT[message.status]}
                     {message.status === 'failed' && onRetry && (
                       <>
-                        {' '}
+                        {photoLayout ? null : ' '}
                         <button
                           type="button"
                           className="cursor-pointer font-medium underline"
@@ -487,6 +553,7 @@ export default function MessageFeed({
         <ImagePreview
           images={gallery}
           index={openIndex}
+          timeZone={timeZone}
           onIndexChange={(next) => {
             const image = gallery[next];
             if (!image) return;
