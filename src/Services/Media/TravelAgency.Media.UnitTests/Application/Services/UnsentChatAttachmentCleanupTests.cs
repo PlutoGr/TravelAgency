@@ -104,6 +104,64 @@ public class UnsentChatAttachmentCleanupTests
         await storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task RetryUnpurged_ReferencedDeletedFile_DoesNotPurge()
+    {
+        var file = ChatFile("owner/sent.jpg");
+        file.MarkAsDeleted();
+        var repository = Substitute.For<IMediaFileRepository>();
+        repository.ListDeletedUnpurgedChatAttachmentsAsync(32, Arg.Any<CancellationToken>())
+            .Returns([file]);
+        repository.ListExpiredChatAttachmentsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+        repository.ReloadByIdAsync(file.Id, Arg.Any<CancellationToken>()).Returns(file);
+        var storage = Substitute.For<IStorageService>();
+        var chat = Substitute.For<IChatAttachmentLookup>();
+        chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Contains(file.Id) ? new HashSet<Guid> { file.Id } : []);
+            });
+        var cleanup = Create(repository, storage, chat, new FixedClock(UploadedAt.AddHours(24)));
+
+        await cleanup.CleanupExpiredAsync(CancellationToken.None);
+
+        await storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await repository.DidNotReceive().ForgetDeletedChatBytesAsync(
+            Arg.Any<Guid>(),
+            Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
+        await repository.Received(1).MarkDeletedChatAttachmentsAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(file.Id)),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RetryUnpurged_ChatUnavailable_DoesNotPurge()
+    {
+        var file = ChatFile("owner/hold.jpg");
+        file.MarkAsDeleted();
+        var repository = Substitute.For<IMediaFileRepository>();
+        repository.ListDeletedUnpurgedChatAttachmentsAsync(32, Arg.Any<CancellationToken>())
+            .Returns([file]);
+        repository.ListExpiredChatAttachmentsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+        var storage = Substitute.For<IStorageService>();
+        var chat = Substitute.For<IChatAttachmentLookup>();
+        chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlySet<Guid>>>(_ => throw new ChatDirectoryUnavailableException("Chat is unavailable."));
+        var cleanup = Create(repository, storage, chat, new FixedClock(UploadedAt.AddHours(24)));
+
+        await cleanup.CleanupExpiredAsync(CancellationToken.None);
+
+        await storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await repository.DidNotReceive().ForgetDeletedChatBytesAsync(
+            Arg.Any<Guid>(),
+            Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
+    }
+
     private static UnsentChatAttachmentCleanup Create(
         IMediaFileRepository repository,
         IStorageService storage,

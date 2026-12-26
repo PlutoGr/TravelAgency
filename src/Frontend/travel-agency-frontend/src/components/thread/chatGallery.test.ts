@@ -28,6 +28,7 @@ describe('галерея картинок диалога', () => {
           image('a1', 'Раз.jpg'),
           image('a2', 'Два.jpg', 'pending'),
           image('a3', 'Три.jpg', 'blocked'),
+          image('a5', 'Пять.jpg', 'unavailable'),
           image('a4', 'Четыре.jpg'),
           {
             id: 'pdf',
@@ -45,7 +46,7 @@ describe('галерея картинок диалога', () => {
 
     expect(images.map((item) => item.id)).toEqual(['one', 'a1', 'a4', 'two']);
     expect(images.map((item) => item.name)).toEqual(['Один.jpg', 'Раз.jpg', 'Четыре.jpg', 'Пять.jpg']);
-    expect(images.map((item) => item.key)).toEqual(['m1:0:one', 'm2:0:a1', 'm2:3:a4', 'm4:0:two']);
+    expect(images.map((item) => item.key)).toEqual(['m1:0:one', 'm2:0:a1', 'm2:4:a4', 'm4:0:two']);
   });
 
   it('не включает картинку без миниатюры', () => {

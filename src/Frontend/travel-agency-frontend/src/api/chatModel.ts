@@ -4,8 +4,8 @@ export type Delivery = 'sending' | 'sent' | 'read' | 'failed';
 
 export type AttachmentKind = 'image' | 'file';
 
-/** Пустой ответ Media и неизвестное значение читаются как «Проверяется». */
-export type ScanStatus = 'pending' | 'clean' | 'blocked';
+/** Явный unavailable — файла нет. Пустой статус при отказе Media остаётся unknown. */
+export type ScanStatus = 'pending' | 'clean' | 'blocked' | 'unavailable' | 'unknown';
 
 export type ThreadAttachment = {
   mediaId: string;
@@ -108,8 +108,8 @@ function idOf(value: unknown): string | null {
 
 export function mapScanStatus(value: unknown): ScanStatus {
   const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (status === 'clean' || status === 'blocked' || status === 'pending') return status;
-  return 'pending';
+  if (status === 'clean' || status === 'blocked' || status === 'pending' || status === 'unavailable') return status;
+  return 'unknown';
 }
 
 export function mapAttachmentKind(value: unknown): AttachmentKind {
@@ -174,6 +174,14 @@ export function mapDtoToMessage(dto: Record<string, unknown> & {
   };
 }
 
+function isSettledScanStatus(status: ScanStatus): boolean {
+  return status === 'clean' || status === 'blocked' || status === 'unavailable';
+}
+
+function isOpenScanStatus(status: ScanStatus): boolean {
+  return status === 'pending' || status === 'unknown';
+}
+
 export function withScanStatuses(
   list: ThreadMessage[],
   updates: { id: string; scanStatus: ScanStatus }[],
@@ -191,6 +199,7 @@ export function withScanStatuses(
     const attachments = message.attachments.map((item) => {
       const status = nextStatus.get(item.mediaId);
       if (!status || status === item.scanStatus) return item;
+      if (isSettledScanStatus(item.scanStatus) && isOpenScanStatus(status)) return item;
       touched = true;
       return {
         ...item,

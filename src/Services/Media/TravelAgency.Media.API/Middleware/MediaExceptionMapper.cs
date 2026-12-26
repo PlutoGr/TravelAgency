@@ -29,6 +29,20 @@ internal sealed class MediaExceptionMapper : IExceptionMapper
                 Instance = context.Request.Path
             },
             MediaFileNotReadyException notReadyEx => MapNotReady(context, notReadyEx),
+            MediaChatAttachmentSentException sentEx => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Conflict",
+                Detail = sentEx.Message,
+                Instance = context.Request.Path
+            },
+            ChatDirectoryUnavailableException => new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "Service Unavailable",
+                Detail = "Сервис чата недоступен.",
+                Instance = context.Request.Path
+            },
             UploadRateLimitException rateEx => new ProblemDetails
             {
                 Status = StatusCodes.Status429TooManyRequests,

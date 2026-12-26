@@ -726,6 +726,81 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Delete_SentChatAttachment_Returns409()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Pdf(), "sent.pdf", "application/pdf");
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Contains(id) ? new HashSet<Guid> { id } : []);
+            });
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/media/{id}", clientId, AppRoles.Client);
+
+        deleted.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await LoadAsync(id)).Status.Should().Be(MediaFileStatus.Active);
+        using var problem = JsonDocument.Parse(await deleted.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("detail").GetString().Should().Contain("отправлен");
+    }
+
+    [Fact]
+    public async Task Delete_UnsentChatDraft_Returns204()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Pdf(), "draft.pdf", "application/pdf");
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/media/{id}", clientId, AppRoles.Client);
+
+        deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await LoadAsync(id)).Status.Should().Be(MediaFileStatus.Deleted);
+    }
+
+    [Fact]
+    public async Task Delete_ChatUnavailable_DoesNotDeleteChatAttachment()
+    {
+        var clientId = Guid.NewGuid();
+        var id = await CleanFileAsync(clientId, clientId, AppRoles.Client, Pdf(), "hold.pdf", "application/pdf");
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlySet<Guid>>>(_ => throw new ChatDirectoryUnavailableException("Chat is unavailable."));
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/media/{id}", clientId, AppRoles.Client);
+
+        deleted.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await LoadAsync(id)).Status.Should().Be(MediaFileStatus.Active);
+    }
+
+    [Fact]
+    public async Task Cleanup_DeletedReferencedUnattached_DoesNotPurge()
+    {
+        var uploadedAt = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
+        var file = await SeedDeletedUnpurgedChatFileAsync(
+            uploadedAt,
+            "owner/clean/kept.jpg",
+            [("owner/clean/kept.jpg-preview-feed", 200, 100, MediaPurposes.ChatPreviewSize)]);
+        _factory.ChatAttachments
+            .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Contains(file.Id) ? new HashSet<Guid> { file.Id } : []);
+            });
+
+        _factory.Clock.UtcNow = uploadedAt.AddHours(24);
+        await CleanupAsync();
+
+        var stored = await LoadAsync(file.Id);
+        stored.Status.Should().Be(MediaFileStatus.Deleted);
+        stored.StorageKey.Should().Be("owner/clean/kept.jpg");
+        stored.ChatAttached.Should().BeTrue();
+        await _factory.StorageService.DidNotReceive().DeleteAsync("owner/clean/kept.jpg", Arg.Any<CancellationToken>());
+        await _factory.StorageService.DidNotReceive().DeleteAsync("owner/clean/kept.jpg-preview-feed", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PendingJpeg_LargePreview_IsNotFound()
     {
         var clientId = Guid.NewGuid();
@@ -885,11 +960,12 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
 
         var own = await ReadStatus(await SendAsync(HttpMethod.Get, query, clientId, AppRoles.Client));
         var staff = await ReadStatus(await SendAsync(HttpMethod.Get, query, managerId, AppRoles.Manager));
-        own.Select(item => item.Id).Should().Equal(pending, clean, blockedId);
+        own.Select(item => item.Id).Should().Equal(pending, clean, blockedId, deleted.Id);
         staff.Select(item => item.Id).Should().BeEquivalentTo(own.Select(item => item.Id));
         own.Single(item => item.Id == pending).ScanStatus.Should().Be(ScanStatuses.Pending);
         own.Single(item => item.Id == clean).ScanStatus.Should().Be(ScanStatuses.Clean);
         own.Single(item => item.Id == blockedId).ScanStatus.Should().Be(ScanStatuses.Blocked);
+        own.Single(item => item.Id == deleted.Id).ScanStatus.Should().Be(ScanStatuses.Unavailable);
 
         var foreign = await ReadStatus(await SendAsync(HttpMethod.Get, query, otherId, AppRoles.Client));
         foreign.Should().BeEmpty();

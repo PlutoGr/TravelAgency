@@ -26,7 +26,7 @@ export type ThreadFileView = {
   sizeBytes: number;
   contentType: string;
   kind: 'image' | 'file';
-  scanStatus: 'pending' | 'clean' | 'blocked';
+  scanStatus: 'pending' | 'clean' | 'blocked' | 'unavailable' | 'unknown' | 'stalled';
 };
 
 type MessageAttachmentsProps = {
@@ -36,6 +36,7 @@ type MessageAttachmentsProps = {
   failed: Record<string, true>;
   onFail: (key: string) => void;
   onOpen: (file: ThreadFileView, opener: HTMLElement, fileIndex: number) => void;
+  onRetryScan?: (id: string) => void;
   onLayout?: () => void;
   query?: string;
   current?: boolean;
@@ -46,7 +47,7 @@ function FileGlyph({ file }: { file: ThreadFileView }) {
   const type = file.contentType.toLowerCase();
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   const icon =
-    file.scanStatus === 'blocked'
+    file.scanStatus === 'blocked' || file.scanStatus === 'unavailable'
       ? 'alert'
       : type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext)
         ? 'image'
@@ -86,7 +87,15 @@ function isAlbumTile(
   fileIndex: number,
 ): boolean {
   if (!isAlbumRaster(file)) return false;
-  if (file.scanStatus === 'pending' || file.scanStatus === 'blocked') return true;
+  if (
+    file.scanStatus === 'pending' ||
+    file.scanStatus === 'blocked' ||
+    file.scanStatus === 'unavailable' ||
+    file.scanStatus === 'unknown' ||
+    file.scanStatus === 'stalled'
+  ) {
+    return true;
+  }
   return showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
 }
 
@@ -112,6 +121,7 @@ export default function MessageAttachments({
   failed,
   onFail,
   onOpen,
+  onRetryScan,
   onLayout,
   query = '',
   current = false,
@@ -148,6 +158,7 @@ export default function MessageAttachments({
               className={albumTileClass(album.length, index)}
               square={!(album.length === 3 && index === 0)}
               onOpen={(opener) => onOpen(file, opener, files.indexOf(file))}
+              onRetryScan={onRetryScan}
               onLayout={onLayout}
               onFail={() => onFail(previewKey(messageKey, file, files.indexOf(file)))}
             />
@@ -196,6 +207,7 @@ export default function MessageAttachments({
                 pending={file.scanStatus === 'pending'}
                 query={query}
                 current={current}
+                onRetryScan={onRetryScan}
               />
             );
           })}
@@ -213,6 +225,7 @@ function AlbumTile({
   className,
   square,
   onOpen,
+  onRetryScan,
   onLayout,
   onFail,
 }: {
@@ -222,6 +235,7 @@ function AlbumTile({
   className: string;
   square: boolean;
   onOpen: (opener: HTMLElement) => void;
+  onRetryScan?: (id: string) => void;
   onLayout?: () => void;
   onFail: () => void;
 }) {
@@ -231,8 +245,29 @@ function AlbumTile({
     square && 'aspect-square',
     className,
   );
-  if (file.scanStatus === 'pending' || file.scanStatus === 'blocked') {
+  if (file.scanStatus !== 'clean') {
     const pending = file.scanStatus === 'pending';
+    const stalled = file.scanStatus === 'stalled';
+    const unavailable = file.scanStatus === 'unavailable';
+    const unknown = file.scanStatus === 'unknown';
+    const label = pending
+      ? `${name}. Проверяется. Скачать пока нельзя`
+      : stalled
+        ? `${name}. Проверка затянулась`
+        : unknown
+          ? `${name}. Статус неизвестен`
+          : unavailable
+            ? `${name}. Файл недоступен`
+            : `${name}. Заблокирован. Файл недоступен`;
+    const caption = pending
+      ? 'Проверяется'
+      : stalled
+        ? 'Проверка затянулась'
+        : unknown
+          ? 'Статус неизвестен'
+          : unavailable
+            ? 'Файл недоступен'
+            : 'Заблокирован';
     return (
       <div
         role="img"
@@ -241,19 +276,27 @@ function AlbumTile({
           'flex flex-col items-center justify-center gap-1 px-0.5 text-center',
           own ? 'bg-white/15 text-white' : 'bg-white text-dark',
         )}
-        data-pending-media={pending ? file.id : undefined}
-        aria-label={
-          pending ? `${name}. Проверяется. Скачать пока нельзя` : `${name}. Заблокирован. Файл недоступен`
-        }
+        data-pending-media={pending || unknown ? file.id : undefined}
+        aria-label={label}
       >
         {pending ? (
           <LoaderCircle size={18} className="shrink-0 animate-spin" aria-hidden />
         ) : (
           <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
         )}
-        <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">
-          {pending ? 'Проверяется' : 'Заблокирован'}
-        </span>
+        <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">{caption}</span>
+        {stalled || unknown ? (
+          <button
+            type="button"
+            className={clsx(
+              'rounded-[12px] px-2 py-0.5 text-[11px] font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+              own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
+            )}
+            onClick={() => onRetryScan?.(file.id)}
+          >
+            Повторить
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -291,6 +334,7 @@ function FileRow({
   pending,
   query,
   current,
+  onRetryScan,
 }: {
   file: ThreadFileView;
   name: string;
@@ -299,13 +343,17 @@ function FileRow({
   pending: boolean;
   query: string;
   current: boolean;
+  onRetryScan?: (id: string) => void;
 }) {
   const blocked = file.scanStatus === 'blocked';
   const clean = file.scanStatus === 'clean';
+  const unavailable = file.scanStatus === 'unavailable';
+  const unknown = file.scanStatus === 'unknown';
+  const stalled = file.scanStatus === 'stalled';
   return (
     <div
       className="flex min-w-0 items-center gap-2"
-      data-pending-media={pending ? file.id : undefined}
+      data-pending-media={pending || unknown ? file.id : undefined}
     >
       <span
         className={clsx(
@@ -320,11 +368,31 @@ function FileRow({
           {blocked ? name : <HighlightedText text={name} query={query} current={current} own={own} />}
         </span>
         <span className={clsx('block text-xs', muted)}>{formatByteSize(file.sizeBytes)}</span>
-        <span className={clsx('mt-0.5 flex items-center gap-1 text-[11px]', blocked && !own ? 'text-terracotta-dark' : muted)}>
+        <span
+          className={clsx(
+            'mt-0.5 flex flex-wrap items-center gap-1 text-[11px]',
+            (blocked || unavailable) && !own ? 'text-terracotta-dark' : muted,
+          )}
+        >
           {file.scanStatus === 'pending' && (
             <>
               <LoaderCircle size={13} className="shrink-0 animate-spin" aria-hidden />
               Проверяется. Скачать пока нельзя
+            </>
+          )}
+          {stalled && (
+            <>
+              Проверка затянулась
+              <button
+                type="button"
+                className={clsx(
+                  'rounded-[12px] px-2 py-0.5 font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                  own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
+                )}
+                onClick={() => onRetryScan?.(file.id)}
+              >
+                Повторить
+              </button>
             </>
           )}
           {clean && (
@@ -337,6 +405,27 @@ function FileRow({
             <>
               <ShieldX size={13} className="shrink-0" aria-hidden />
               Заблокирован. Файл недоступен
+            </>
+          )}
+          {unavailable && (
+            <>
+              <AlertCircle size={13} className="shrink-0" aria-hidden />
+              Файл недоступен
+            </>
+          )}
+          {unknown && (
+            <>
+              Статус неизвестен
+              <button
+                type="button"
+                className={clsx(
+                  'rounded-[12px] px-2 py-0.5 font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                  own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
+                )}
+                onClick={() => onRetryScan?.(file.id)}
+              >
+                Повторить
+              </button>
             </>
           )}
         </span>

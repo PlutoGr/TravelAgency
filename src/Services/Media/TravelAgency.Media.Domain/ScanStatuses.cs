@@ -8,4 +8,5 @@ public static class ScanStatuses
     public const string Pending = "pending";
     public const string Clean = "clean";
     public const string Blocked = "blocked";
+    public const string Unavailable = "unavailable";
 }

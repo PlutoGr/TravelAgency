@@ -15,6 +15,9 @@ public static class MediaScanStatuses
     /// <summary>Заблокирован.</summary>
     public const string Blocked = "blocked";
 
+    /// <summary>Файл удалён или недоступен. Не путать с пустым статусом при отказе Media.</summary>
+    public const string Unavailable = "unavailable";
+
     public static bool IsPending(string? status) =>
         string.Equals(status, Pending, StringComparison.Ordinal);
 
@@ -23,4 +26,7 @@ public static class MediaScanStatuses
 
     public static bool IsBlocked(string? status) =>
         string.Equals(status, Blocked, StringComparison.Ordinal);
+
+    public static bool IsUnavailable(string? status) =>
+        string.Equals(status, Unavailable, StringComparison.Ordinal);
 }

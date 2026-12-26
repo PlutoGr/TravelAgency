@@ -124,11 +124,14 @@ public sealed class MediaController(IMediator mediator, ICurrentUserService curr
 
     /// <summary>
     /// Delete a file by its ID. Only the owner can delete.
+    /// Вложение чата, которое уже есть в сообщении, не удаляется: 409.
     /// </summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await mediator.Send(new DeleteMediaCommand(id), ct);

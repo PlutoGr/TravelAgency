@@ -201,6 +201,30 @@ public class ChatAttachmentApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Feed_DeletedOrMissingAttachment_HasUnavailableStatus()
+    {
+        var clientId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        StubUser(clientId, "К1", AppRoles.Client);
+        StubFile(mediaId, clientId, clientId, "photo.jpg", 80, "image/jpeg", MediaScanStatuses.Clean);
+
+        var sent = await SendAsync(
+            clientId,
+            AppRoles.Client,
+            "/chat/conversations/me/messages",
+            "gone",
+            "снимок",
+            mediaId);
+
+        StubFiles();
+        var feed = await Messages(clientId, AppRoles.Client, sent.ConversationId, "limit=20");
+        feed.Messages.Should().ContainSingle();
+        feed.Messages[0].Attachments![0].ScanStatus.Should().Be(MediaScanStatuses.Unavailable);
+        feed.Messages[0].Attachments![0].FileName.Should().Be("photo.jpg");
+        feed.Messages[0].Text.Should().Be("снимок");
+    }
+
+    [Fact]
     public async Task Tk29_RepeatClientMessageId_ReturnsStoredMessageWithoutRechecking()
     {
         var clientId = Guid.NewGuid();

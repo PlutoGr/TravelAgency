@@ -79,6 +79,7 @@ type MessageFeedProps = {
   loadingNewer?: boolean;
   onLoadNewer?: () => void;
   onRetry?: (id: string) => void;
+  onRetryScan?: (id: string) => void;
   typingName?: string | null;
   highlight?: FeedHighlight | null;
   searchQuery?: string;
@@ -109,6 +110,7 @@ export default function MessageFeed({
   loadingNewer = false,
   onLoadNewer,
   onRetry,
+  onRetryScan,
   typingName = null,
   highlight = null,
   searchQuery = '',
@@ -405,6 +407,7 @@ export default function MessageFeed({
                       failed={failed}
                       onFail={(key) => setFailed((prev) => ({ ...prev, [key]: true }))}
                       onOpen={(file, opener, fileIndex) => openImage(message, file, opener, fileIndex)}
+                      onRetryScan={onRetryScan}
                       query={searchable ? searchQuery : ''}
                       current={currentMatch}
                       caption={

@@ -10,6 +10,7 @@ import {
   userTimeZone,
   type ConversationBooking,
   type ConversationDetails,
+  type ScanStatus,
   type SenderRole,
   type ThreadMessage,
 } from '@/api/chatModel';
@@ -60,6 +61,7 @@ type PaneProps = {
 
 const JUMP_MISSED = 'Начало этой заявки в переписке не найдено';
 const SCAN_POLL_MS = 3000;
+const SCAN_STALL_MS = 120000;
 
 function useFinePointer(): boolean {
   const [fine, setFine] = useState(() => {
@@ -183,39 +185,115 @@ export default function ConversationPane({
   const request = useRef(0);
   const { ready, loading, error, locateBooking, patchScan } = session;
   const finePointer = useFinePointer();
-  const hasPending = session.messages.some((message) =>
-    (message.attachments ?? []).some((item) => item.scanStatus === 'pending'),
+  const pendingSince = useRef(new Map<string, number>());
+  const [stalledIds, setStalledIds] = useState<Record<string, true>>({});
+  const pendingIds = session.messages.flatMap((message) =>
+    (message.attachments ?? []).filter((item) => item.scanStatus === 'pending').map((item) => item.mediaId),
   );
+  const unknownIds = session.messages.flatMap((message) =>
+    (message.attachments ?? []).filter((item) => item.scanStatus === 'unknown').map((item) => item.mediaId),
+  );
+  const pendingKey = pendingIds.slice().sort().join(',');
+  const unknownKey = unknownIds.slice().sort().join(',');
+  const pendingKeyRef = useRef(pendingKey);
+  const unknownKeyRef = useRef(unknownKey);
+  pendingKeyRef.current = pendingKey;
+  unknownKeyRef.current = unknownKey;
+  const alive = useRef(true);
+  const hasPending = pendingIds.some((id) => !stalledIds[id]) || unknownIds.length > 0;
+
+  const applyScan = (updates: { id: string; scanStatus: ScanStatus }[]) => {
+    if (updates.length > 0) patchScan(updates);
+  };
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const live = new Set(pendingKey === '' ? [] : pendingKey.split(','));
+    for (const id of [...pendingSince.current.keys()]) {
+      if (!live.has(id)) pendingSince.current.delete(id);
+    }
+    for (const id of live) {
+      if (!pendingSince.current.has(id)) pendingSince.current.set(id, now);
+    }
+  }, [pendingKey]);
 
   useEffect(() => {
     if (!hasPending) return;
     let stopped = false;
     let inflight = false;
+    const markStalled = () => {
+      const now = Date.now();
+      const pending = new Set(pendingKeyRef.current === '' ? [] : pendingKeyRef.current.split(','));
+      setStalledIds((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [id, started] of pendingSince.current) {
+          if (!pending.has(id)) continue;
+          if (now - started >= SCAN_STALL_MS && !next[id]) {
+            next[id] = true;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
     const tick = () => {
       if (stopped || inflight || document.hidden) return;
-      const ids = feedRef.current?.visiblePendingIds() ?? [];
+      markStalled();
+      const unknown = new Set(unknownKeyRef.current === '' ? [] : unknownKeyRef.current.split(','));
+      const ids = (feedRef.current?.visiblePendingIds() ?? []).filter((id) => {
+        if (unknown.has(id)) return true;
+        const started = pendingSince.current.get(id);
+        return started == null || Date.now() - started < SCAN_STALL_MS;
+      });
       if (ids.length === 0) return;
       inflight = true;
       void getMediaFileStatuses(ids)
         .then((updates) => {
-          if (!stopped) patchScan(updates);
+          if (alive.current) applyScan(updates);
         })
         .catch(() => {})
         .finally(() => {
           inflight = false;
         });
     };
-    const timer = window.setInterval(tick, SCAN_POLL_MS);
+    const poll = window.setInterval(tick, SCAN_POLL_MS);
+    const stall = window.setInterval(markStalled, 1000);
     const onVisible = () => {
       if (!document.hidden) tick();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearInterval(poll);
+      window.clearInterval(stall);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [hasPending, patchScan]);
+
+  const retryScan = (id: string) => {
+    if (pendingIds.includes(id) || stalledIds[id]) {
+      pendingSince.current.set(id, Date.now());
+      setStalledIds((prev) => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+    void getMediaFileStatuses([id])
+      .then((updates) => {
+        if (alive.current) applyScan(updates);
+      })
+      .catch(() => {});
+  };
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
   const status = presenceLine(session.presence, clock, timeZone);
   const managerName = publicName(details?.header.managerName);
@@ -258,12 +336,12 @@ export default function ConversationPane({
           sizeBytes: item.sizeBytes,
           contentType: item.contentType,
           kind: item.kind,
-          scanStatus: item.scanStatus,
+          scanStatus: item.scanStatus === 'pending' && stalledIds[item.mediaId] ? 'stalled' : item.scanStatus,
         })),
         content: bookingEventContent(message, viewerIsClient, timeZone),
       };
     });
-  }, [details?.bookings, faces, lockBookingId, session.messages, timeZone, viewer.avatar, viewer.id, viewer.name, viewerIsClient]);
+  }, [details?.bookings, faces, lockBookingId, session.messages, stalledIds, timeZone, viewer.avatar, viewer.id, viewer.name, viewerIsClient]);
 
   useEffect(() => {
     if (!highlight) return;
@@ -414,6 +492,7 @@ export default function ConversationPane({
               loadingNewer={session.loadingNewer}
               onLoadNewer={session.loadNewer}
               onRetry={session.retry}
+              onRetryScan={retryScan}
               highlight={highlight}
               searchQuery={dialogSearch.open ? dialogSearch.query.trim() : ''}
               searchCurrentId={dialogSearch.open ? dialogSearch.currentId : null}

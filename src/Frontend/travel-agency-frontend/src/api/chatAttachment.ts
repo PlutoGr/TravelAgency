@@ -90,7 +90,7 @@ export async function deleteChatAttachment(id: string): Promise<void> {
   }
 }
 
-/** Статусы пачками не больше 100 id. Неизвестное значение остаётся «Проверяется». */
+/** Статусы пачками не больше 100 id. Пропущенный id считается недоступным. Пустой статус Media остаётся неизвестным. */
 export async function getMediaFileStatuses(ids: string[]): Promise<ScanUpdate[]> {
   const unique: string[] = [];
   const seen = new Set<string>();
@@ -108,11 +108,16 @@ export async function getMediaFileStatuses(ids: string[]): Promise<ScanUpdate[]>
     });
     const record = data !== null && typeof data === 'object' ? (data as { files?: unknown }) : {};
     const files = Array.isArray(record.files) ? record.files : [];
+    const seen = new Set<string>();
     for (const item of files) {
       if (item === null || typeof item !== 'object') continue;
       const row = item as { id?: unknown; scanStatus?: unknown };
       if (typeof row.id !== 'string' || row.id === '') continue;
+      seen.add(row.id);
       result.push({ id: row.id, scanStatus: mapScanStatus(row.scanStatus) });
+    }
+    for (const id of chunk) {
+      if (!seen.has(id)) result.push({ id, scanStatus: 'unavailable' });
     }
   }
   return result;
