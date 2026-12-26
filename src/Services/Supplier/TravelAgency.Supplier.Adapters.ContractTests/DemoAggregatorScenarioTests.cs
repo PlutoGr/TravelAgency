@@ -219,6 +219,30 @@ public sealed class DemoAggregatorScenarioTests
     }
 
     [Fact]
+    public async Task SearchTrim_KeepsNewestAndRecentSessions()
+    {
+        var adapter = DemoAggregatorAdapterFactory.Create();
+        var today = DateOnly.FromDateTime(DemoAggregatorAdapterFactory.AnchorInstant.UtcDateTime);
+        var query = new SourceSearchQuery(
+            "MOW", "TR", [], [], today.AddDays(14), today.AddDays(21),
+            7, 10, 2, [], ["AI"], 3);
+
+        SearchHandle? first = null;
+        SearchHandle? latest = null;
+        for (var i = 0; i < 201; i++)
+        {
+            latest = await adapter.StartSearchAsync(query, CancellationToken.None);
+            first ??= latest;
+        }
+
+        var newest = await adapter.PollSearchAsync(latest!, CancellationToken.None);
+        newest.ProgressPercent.Should().BeGreaterThan(0);
+
+        await adapter.Invoking(a => a.PollSearchAsync(first!, CancellationToken.None))
+            .Should().ThrowAsync<SourceContractException>();
+    }
+
+    [Fact]
     public async Task Tk8_LatencyErrorsAndCancellation()
     {
         var clock = DemoAggregatorAdapterFactory.Clock();

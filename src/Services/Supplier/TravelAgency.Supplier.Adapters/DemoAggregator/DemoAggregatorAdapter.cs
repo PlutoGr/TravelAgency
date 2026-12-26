@@ -17,6 +17,7 @@ public sealed class DemoAggregatorAdapter : ISourceAdapter
     private readonly DemoAggregatorOptions _options;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, SearchSession> _searches = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _searchOrder = new();
     private readonly object _catalogLock = new();
     private DemoAggregatorCatalog? _catalog;
     private int _catalogSeed;
@@ -57,7 +58,8 @@ public sealed class DemoAggregatorAdapter : ISourceAdapter
         var id = "s-" + StableHash.Of(_options.Seed, QueryKey(query) + ":" + today.DayNumber).ToString("x8")
                  + "-" + Guid.NewGuid().ToString("N")[..8];
         _searches[id] = new SearchSession(offers);
-        TrimSearches();
+        _searchOrder.Enqueue(id);
+        TrimSearches(id);
         return new SearchHandle(id, _clock.GetUtcNow());
     }
 
@@ -187,12 +189,18 @@ public sealed class DemoAggregatorAdapter : ISourceAdapter
 
     private DateOnly Today() => DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
 
-    private void TrimSearches()
+    private void TrimSearches(string keepId)
     {
-        if (_searches.Count <= 200)
-            return;
-        foreach (var key in _searches.Keys.Take(50).ToList())
-            _searches.TryRemove(key, out _);
+        while (_searches.Count > 200 && _searchOrder.TryDequeue(out var oldest))
+        {
+            if (string.Equals(oldest, keepId, StringComparison.Ordinal))
+            {
+                _searchOrder.Enqueue(oldest);
+                break;
+            }
+
+            _searches.TryRemove(oldest, out _);
+        }
     }
 
     private List<SourceOffer> BuildSearchOffers(SourceSearchQuery query, DateOnly today)
