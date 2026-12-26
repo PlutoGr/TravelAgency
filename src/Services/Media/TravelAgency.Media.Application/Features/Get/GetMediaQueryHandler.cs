@@ -11,7 +11,8 @@ namespace TravelAgency.Media.Application.Features.Get;
 
 public sealed class GetMediaQueryHandler(
     IMediaFileRepository repository,
-    IStorageService storage
+    IStorageService storage,
+    IChatAccessLookup chatAccess
 ) : IRequestHandler<GetMediaQuery, GetMediaResponse>
 {
     public async Task<GetMediaResponse> Handle(GetMediaQuery request, CancellationToken ct)
@@ -23,6 +24,16 @@ public sealed class GetMediaQueryHandler(
             throw new MediaNotFoundException(request.Id);
 
         if (!MediaReadPolicy.CanRead(file, request.UserId, request.Roles))
+            throw new MediaNotFoundException(request.Id);
+
+        if (ChatAttachmentAccess.NeedsChatCheck(file, request.UserId, request.Roles, request.Rights)
+            && file.ChatClientId is Guid chatClientId
+            && !await chatAccess.CanAccessAsync(
+                request.UserId,
+                request.Roles.FirstOrDefault() ?? string.Empty,
+                request.Rights ?? [],
+                chatClientId,
+                ct))
             throw new MediaNotFoundException(request.Id);
 
         if (MediaPurposes.IsChatAttachment(file.Purpose))

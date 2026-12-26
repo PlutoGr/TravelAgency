@@ -113,6 +113,7 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
     public IAntivirusScanner Antivirus { get; } = Substitute.For<IAntivirusScanner>();
     public IUserAccountLookup Accounts { get; } = Substitute.For<IUserAccountLookup>();
     public IChatAttachmentLookup ChatAttachments { get; } = Substitute.For<IChatAttachmentLookup>();
+    public IChatAccessLookup ChatAccess { get; } = Substitute.For<IChatAccessLookup>();
     public MutableClock Clock { get; } = new(new DateTimeOffset(2026, 4, 2, 9, 0, 0, TimeSpan.Zero));
 
     public ChatAttachmentPostgresFactory(string connectionString)
@@ -132,6 +133,9 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
         ChatAttachments
             .ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new HashSet<Guid>());
+        ChatAccess
+            .CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -197,6 +201,8 @@ public sealed class ChatAttachmentPostgresFactory : WebApplicationFactory<Progra
             services.AddSingleton(Accounts);
             services.RemoveAll<IChatAttachmentLookup>();
             services.AddSingleton(ChatAttachments);
+            services.RemoveAll<IChatAccessLookup>();
+            services.AddSingleton(ChatAccess);
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {

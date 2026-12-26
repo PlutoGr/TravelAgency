@@ -41,7 +41,8 @@ public class UploadMediaCommandHandlerTests
             _currentUser,
             Options.Create(_uploadSettings),
             TimeProvider.System,
-            Substitute.For<IUserAccountLookup>());
+            Substitute.For<IUserAccountLookup>(),
+            AllowChat());
     }
 
     [Fact]
@@ -269,6 +270,14 @@ public class UploadMediaCommandHandlerTests
 
         result.Id.Should().NotBe(Guid.Empty);
         result.FileName.Should().Be("note.pdf");
+    }
+
+    private static IChatAccessLookup AllowChat()
+    {
+        var access = Substitute.For<IChatAccessLookup>();
+        access.CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return access;
     }
 
     private static System.Text.Json.JsonSerializerOptions WebJson() =>

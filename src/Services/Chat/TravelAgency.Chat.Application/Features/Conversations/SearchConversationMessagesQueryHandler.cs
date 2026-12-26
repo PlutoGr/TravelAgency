@@ -12,7 +12,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 public sealed class SearchConversationMessagesQueryHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
-    IMediaGrpcClient media)
+    IMediaGrpcClient media,
+    ChatAccessGuard access)
     : IRequestHandler<SearchConversationMessagesQuery, ConversationSearchDto>
 {
     public async Task<ConversationSearchDto> Handle(
@@ -35,8 +36,12 @@ public sealed class SearchConversationMessagesQueryHandler(
             throw new ForbiddenException("Нет доступа к этому чату.");
         }
 
-        if (!ChatAccessPolicy.CanRead(currentUser.Role, userId, conversation.ClientId))
-            throw new ForbiddenException("Нет доступа к этому чату.");
+        await access.EnsureCanReadAsync(
+            currentUser.Role,
+            userId,
+            currentUser.Rights,
+            conversation.ClientId,
+            cancellationToken);
 
         var prepared = ChatSearchPattern.Prepare(query.Query);
         var needle = ChatSearchPattern.Trim(query.Query)!;

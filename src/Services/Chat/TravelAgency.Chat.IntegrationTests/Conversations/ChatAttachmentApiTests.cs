@@ -24,7 +24,11 @@ public class ChatAttachmentApiTests : IDisposable
 
     private readonly ChatApiFixture _fixture;
 
-    public ChatAttachmentApiTests(ChatApiFixture fixture) => _fixture = fixture;
+    public ChatAttachmentApiTests(ChatApiFixture fixture)
+    {
+        _fixture = fixture;
+        _fixture.Factory.ApplyConversationClientDefaults();
+    }
 
     public void Dispose() => _fixture.Factory.ApplyConversationClientDefaults();
 
@@ -432,6 +436,10 @@ public class ChatAttachmentApiTests : IDisposable
         user.Setup(item => item.Role).Returns(role);
         user.Setup(item => item.IsAuthenticated).Returns(true);
         user.Setup(item => item.DisplayName).Returns("Имя");
+        user.Setup(item => item.Rights).Returns(
+            role == AppRoles.Admin ? ManagerRights.All :
+            role == AppRoles.Manager ? ManagerRights.ExistingManagers :
+            []);
     }
 
     private HttpClient Client(Guid userId, string role)

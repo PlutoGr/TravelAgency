@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using TravelAgency.Chat.Application.Abstractions;
 using TravelAgency.Chat.Application.Access;
+using TravelAgency.Chat.Application.Exceptions;
 using TravelAgency.Chat.Domain.Entities;
 using TravelAgency.Chat.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -17,6 +18,7 @@ public class ChatHub(
     IChatPresenceRepository presence,
     IIdentityGrpcClient identity,
     ChatConnectionRegistry registry,
+    ChatAccessGuard access,
     TypingGate typing,
     TimeProvider clock,
     ILogger<ChatHub> logger) : Hub
@@ -26,7 +28,7 @@ public class ChatHub(
 
     public override async Task OnConnectedAsync()
     {
-        var (userId, role) = Caller();
+        var (userId, role, rights) = Caller();
         if (userId != Guid.Empty)
         {
             var kind = KindOf(role);
@@ -34,7 +36,10 @@ public class ChatHub(
             if (kind == ChatConnectionKind.Client)
                 await Groups.AddToGroupAsync(Context.ConnectionId, ChatRealtimeNames.Clients, Context.ConnectionAborted);
             else if (kind == ChatConnectionKind.Staff)
+            {
                 await Groups.AddToGroupAsync(Context.ConnectionId, ChatRealtimeNames.Staff, Context.ConnectionAborted);
+                registry.RememberStaff(Context.ConnectionId, userId, role, rights);
+            }
 
             var change = registry.Track(userId, Context.ConnectionId, kind);
             await PublishPresenceAsync(change);
@@ -45,7 +50,8 @@ public class ChatHub(
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        var (userId, _) = Caller();
+        var (userId, _, _) = Caller();
+        registry.ForgetStaff(Context.ConnectionId);
         if (userId != Guid.Empty)
         {
             var change = registry.Untrack(userId, Context.ConnectionId);
@@ -58,10 +64,23 @@ public class ChatHub(
 
     public async Task JoinConversation(Guid conversationId)
     {
-        var (userId, role) = Caller();
+        var (userId, role, rights) = Caller();
         var conversation = await conversations.FindByIdAsync(conversationId, Context.ConnectionAborted);
-        if (conversation is null || !ChatAccessPolicy.CanRead(role, userId, conversation.ClientId))
+        if (conversation is null)
             throw new HubException("Нет доступа к этому чату.");
+
+        try
+        {
+            await access.EnsureCanReadAsync(role, userId, rights, conversation.ClientId, Context.ConnectionAborted);
+        }
+        catch (ServiceUnavailableException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+        catch (ForbiddenException)
+        {
+            throw new HubException("Нет доступа к этому чату.");
+        }
 
         await Groups.AddToGroupAsync(
             Context.ConnectionId,
@@ -85,14 +104,35 @@ public class ChatHub(
         if (!Joined().Contains(conversationId))
             throw new HubException("Сначала нужно войти в чат.");
 
+        var conversation = await conversations.FindByIdAsync(conversationId, Context.ConnectionAborted);
+        var (userId, role, rights) = Caller();
+        if (conversation is null)
+            throw new HubException("Нет доступа к этому чату.");
+
+        try
+        {
+            await access.EnsureCanReadAsync(role, userId, rights, conversation.ClientId, Context.ConnectionAborted);
+        }
+        catch (ServiceUnavailableException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+        catch (ForbiddenException)
+        {
+            Joined().Remove(conversationId);
+            await Groups.RemoveFromGroupAsync(
+                Context.ConnectionId,
+                ChatRealtimeNames.Conversation(conversationId),
+                Context.ConnectionAborted);
+            throw new HubException("Нет доступа к этому чату.");
+        }
+
         if (!typing.TryAdmit(Context.ConnectionId, conversationId, clock))
             return;
 
-        var (userId, role) = Caller();
         var side = ChatAccessPolicy.IsClient(role) ? ChatRealtimeNames.ClientSide : ChatRealtimeNames.Agency;
         var name = await AuthorNameAsync(userId);
-        await Clients.OthersInGroup(ChatRealtimeNames.Conversation(conversationId))
-            .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+        await PublishTypingAsync(conversationId, conversation.ClientId, role, side, name);
     }
 
     private async Task PublishPresenceAsync(ChatConnectionChange? change)
@@ -124,11 +164,15 @@ public class ChatHub(
                 // и рассылать устаревший переход нельзя: нового пересечения нуля не будет.
                 if (change.NotifyUser && registry.AdmitUserPresence(change.UserId, change.Sequence, change.UserOnline))
                 {
-                    await Clients.Group(ChatRealtimeNames.Staff).SendAsync(
-                        ChatRealtimeNames.Presence,
-                        change.UserId,
-                        change.UserOnline,
-                        change.UserOnline ? null : change.LastSeenAt);
+                    var recipients = await StaffWhoCanSeeAsync(change.UserId, CancellationToken.None);
+                    if (recipients.Count > 0)
+                    {
+                        await Clients.Clients(recipients).SendAsync(
+                            ChatRealtimeNames.Presence,
+                            change.UserId,
+                            change.UserOnline,
+                            change.UserOnline ? null : change.LastSeenAt);
+                    }
                 }
 
                 if (change.AgencyEdge && registry.AdmitAgencyPresence(change.Sequence, change.AgencyOnline))
@@ -214,14 +258,83 @@ public class ChatHub(
         return created;
     }
 
-    private (Guid UserId, string Role) Caller()
+    private async Task PublishTypingAsync(
+        Guid conversationId,
+        Guid clientId,
+        string role,
+        string side,
+        string name)
+    {
+        var recipients = (await StaffWhoCanSeeAsync(clientId, Context.ConnectionAborted))
+            .Where(connectionId => connectionId != Context.ConnectionId)
+            .ToList();
+        if (recipients.Count > 0)
+        {
+            await Clients.Clients(recipients).SendAsync(
+                ChatRealtimeNames.Typing,
+                conversationId,
+                side,
+                name,
+                Context.ConnectionAborted);
+        }
+
+        if (ChatAccessPolicy.IsClient(role))
+        {
+            await Clients.GroupExcept(ChatRealtimeNames.User(clientId), [Context.ConnectionId])
+                .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+            return;
+        }
+
+        await Clients.Group(ChatRealtimeNames.User(clientId))
+            .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+    }
+
+    private async Task<IReadOnlyList<string>> StaffWhoCanSeeAsync(Guid clientId, CancellationToken ct)
+    {
+        var allowed = new List<string>();
+        foreach (var session in registry.StaffSessions())
+        {
+            if (ChatAccessPolicy.SeesAllChats(session.Role, session.Rights))
+            {
+                allowed.Add(session.ConnectionId);
+                continue;
+            }
+
+            if (!ChatAccessPolicy.NeedsClientPicture(session.Role, session.Rights))
+                continue;
+
+            try
+            {
+                if (await access.CanAccessAsync(
+                        session.Role,
+                        session.UserId,
+                        session.Rights,
+                        clientId,
+                        ct))
+                    allowed.Add(session.ConnectionId);
+            }
+            catch (ServiceUnavailableException)
+            {
+                // Без картины клиента чужой чат сотруднику без права 1 не отдаём.
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+            }
+        }
+
+        return allowed;
+    }
+
+    private (Guid UserId, string Role, IReadOnlyList<string> Rights) Caller()
     {
         var user = Context.User;
         var userId = user is null ? Guid.Empty : SessionRevocationMiddleware.ReadUserId(user);
         var role = user?.FindFirst(ClaimTypes.Role)?.Value
             ?? user?.FindFirst("role")?.Value
             ?? string.Empty;
-        return (userId, role);
+        var rights = ManagerRights.ParseClaimValues(
+            user?.FindAll(ManagerRights.ClaimType).Select(claim => claim.Value));
+        return (userId, role, rights);
     }
 
     private static ChatConnectionKind KindOf(string role)

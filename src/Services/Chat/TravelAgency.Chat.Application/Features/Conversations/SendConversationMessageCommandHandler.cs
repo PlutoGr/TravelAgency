@@ -27,6 +27,7 @@ public sealed class SendConversationMessageCommandHandler(
     ConversationSupport support,
     IChatEventPublisher events,
     IMediaGrpcClient media,
+    ChatAccessGuard access,
     ILogger<SendConversationMessageCommandHandler> logger)
     : IRequestHandler<SendConversationMessageCommand, ConversationMessageDto>
 {
@@ -139,6 +140,7 @@ public sealed class SendConversationMessageCommandHandler(
                 throw new ForbiddenException("Писать клиенту может только сотрудник.");
 
             var clientId = command.ClientId ?? Guid.Empty;
+            await access.EnsureCanWriteAsync(role, userId, currentUser.Rights, clientId, ct);
             var existing = await conversations.FindByClientIdAsync(clientId, ct);
             return SendTarget.From(clientId, existing, requireClientAccount: existing is null);
         }
@@ -152,8 +154,7 @@ public sealed class SendConversationMessageCommandHandler(
             throw new ForbiddenException("Нет доступа к этому чату.");
         }
 
-        if (!ChatAccessPolicy.CanWrite(role, userId, conversation.ClientId))
-            throw new ForbiddenException("Нет доступа к этому чату.");
+        await access.EnsureCanWriteAsync(role, userId, currentUser.Rights, conversation.ClientId, ct);
 
         return SendTarget.From(conversation.ClientId, conversation, requireClientAccount: false);
     }

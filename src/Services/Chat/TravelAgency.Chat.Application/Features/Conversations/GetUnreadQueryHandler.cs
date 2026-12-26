@@ -10,7 +10,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 public sealed class GetUnreadQueryHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
-    ConversationSupport support)
+    ConversationSupport support,
+    ChatAccessGuard access)
     : IRequestHandler<GetUnreadQuery, object>
 {
     public async Task<object> Handle(GetUnreadQuery query, CancellationToken cancellationToken)
@@ -35,13 +36,20 @@ public sealed class GetUnreadQueryHandler(
         var mineIds = await support.RequireManagerClientsAsync(userId, cancellationToken);
         var mine = mineIds.ToHashSet();
         var byClient = await conversations.CountStaffUnreadByClientAsync(cancellationToken);
+        HashSet<Guid>? visibleOutside = null;
+        if (ChatAccessPolicy.NeedsClientPicture(currentUser.Role, currentUser.Rights))
+        {
+            var outsideIds = byClient.Keys.Where(clientId => !mine.Contains(clientId)).ToList();
+            visibleOutside = (await access.FreeClientIdsAsync(outsideIds, mineIds, cancellationToken)).ToHashSet();
+        }
+
         var mineCount = 0;
         var outside = 0;
         foreach (var (clientId, count) in byClient)
         {
             if (mine.Contains(clientId))
                 mineCount += count;
-            else
+            else if (visibleOutside is null || visibleOutside.Contains(clientId))
                 outside += count;
         }
 

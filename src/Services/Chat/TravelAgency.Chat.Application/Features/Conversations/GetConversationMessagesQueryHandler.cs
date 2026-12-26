@@ -14,7 +14,8 @@ namespace TravelAgency.Chat.Application.Features.Conversations;
 public sealed class GetConversationMessagesQueryHandler(
     ICurrentUserService currentUser,
     IChatConversationRepository conversations,
-    IMediaGrpcClient media)
+    IMediaGrpcClient media,
+    ChatAccessGuard access)
     : IRequestHandler<GetConversationMessagesQuery, MessagePageDto>
 {
     public async Task<MessagePageDto> Handle(GetConversationMessagesQuery query, CancellationToken cancellationToken)
@@ -32,8 +33,12 @@ public sealed class GetConversationMessagesQueryHandler(
             throw new ForbiddenException("Нет доступа к этому чату.");
         }
 
-        if (!ChatAccessPolicy.CanRead(currentUser.Role, userId, conversation.ClientId))
-            throw new ForbiddenException("Нет доступа к этому чату.");
+        await access.EnsureCanReadAsync(
+            currentUser.Role,
+            userId,
+            currentUser.Rights,
+            conversation.ClientId,
+            cancellationToken);
 
         var page = await conversations.ListMessagesAsync(
             conversation.Id,

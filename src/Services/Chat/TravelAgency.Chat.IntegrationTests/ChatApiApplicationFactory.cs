@@ -156,6 +156,9 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
             CurrentUserServiceMock
                 .Setup(x => x.DisplayName)
                 .Returns("Test User");
+            CurrentUserServiceMock
+                .Setup(x => x.Rights)
+                .Returns([]);
 
             services.RemoveAll<ICurrentUserService>();
             services.AddSingleton<ICurrentUserService>(_ => CurrentUserServiceMock.Object);
@@ -185,6 +188,8 @@ public sealed class ChatApiApplicationFactory : WebApplicationFactory<Program>, 
     /// <summary>Возвращает подмены Booking и Identity к пустым успешным ответам новых методов.</summary>
     public void ApplyConversationClientDefaults()
     {
+        BookingGrpcClientMock.Reset();
+        IdentityGrpcClientMock.Reset();
         BookingGrpcClientMock
             .Setup(x => x.ListManagerClientIdsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(RemoteList<Guid>.Ok([]));

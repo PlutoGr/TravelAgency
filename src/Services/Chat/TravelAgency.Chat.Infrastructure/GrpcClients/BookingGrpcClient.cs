@@ -11,6 +11,9 @@ namespace TravelAgency.Chat.Infrastructure.GrpcClients;
 /// </summary>
 public sealed class BookingGrpcClient : IBookingGrpcClient
 {
+    // BookingGrpcService.MaxClientIds.
+    private const int BookingClientBatchSize = 100;
+
     private readonly BookingService.BookingServiceClient _client;
     private readonly IGrpcAuthCallOptionsFactory _callOptionsFactory;
     private readonly ILogger<BookingGrpcClient> _logger;
@@ -50,43 +53,47 @@ public sealed class BookingGrpcClient : IBookingGrpcClient
         IReadOnlyCollection<Guid> clientIds,
         CancellationToken ct = default)
     {
-        if (clientIds.Count == 0)
+        var ids = clientIds.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (ids.Length == 0)
             return RemoteList<ClientBookingSnapshot>.Ok([]);
 
         try
         {
-            var request = new GetClientBookingsRequest();
-            foreach (var clientId in clientIds.Distinct())
-                request.ClientIds.Add(clientId.ToString());
-
-            var response = await _client.GetClientBookingsAsync(request, _callOptionsFactory.Create(ct));
-            var items = new List<ClientBookingSnapshot>(response.Bookings.Count);
-            foreach (var booking in response.Bookings)
+            var items = new List<ClientBookingSnapshot>();
+            foreach (var batch in ids.Chunk(BookingClientBatchSize))
             {
-                if (!Guid.TryParse(booking.BookingId, out var bookingId) || bookingId == Guid.Empty)
-                    continue;
-                if (!Guid.TryParse(booking.ClientId, out var clientId) || clientId == Guid.Empty)
-                    continue;
-                if (!DateTime.TryParse(
-                        booking.CreatedAt,
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.RoundtripKind,
-                        out var createdAt))
-                    continue;
+                var request = new GetClientBookingsRequest();
+                foreach (var clientId in batch)
+                    request.ClientIds.Add(clientId.ToString());
 
-                var createdUtc = createdAt.Kind == DateTimeKind.Utc
-                    ? createdAt
-                    : createdAt.ToUniversalTime();
-                Guid? managerId = Guid.TryParse(booking.AssignedManagerId, out var parsed) && parsed != Guid.Empty
-                    ? parsed
-                    : null;
+                var response = await _client.GetClientBookingsAsync(request, _callOptionsFactory.Create(ct));
+                foreach (var booking in response.Bookings)
+                {
+                    if (!Guid.TryParse(booking.BookingId, out var bookingId) || bookingId == Guid.Empty)
+                        continue;
+                    if (!Guid.TryParse(booking.ClientId, out var clientId) || clientId == Guid.Empty)
+                        continue;
+                    if (!DateTime.TryParse(
+                            booking.CreatedAt,
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind,
+                            out var createdAt))
+                        continue;
 
-                items.Add(new ClientBookingSnapshot(
-                    bookingId,
-                    clientId,
-                    booking.Status ?? string.Empty,
-                    managerId,
-                    createdUtc));
+                    var createdUtc = createdAt.Kind == DateTimeKind.Utc
+                        ? createdAt
+                        : createdAt.ToUniversalTime();
+                    Guid? managerId = Guid.TryParse(booking.AssignedManagerId, out var parsed) && parsed != Guid.Empty
+                        ? parsed
+                        : null;
+
+                    items.Add(new ClientBookingSnapshot(
+                        bookingId,
+                        clientId,
+                        booking.Status ?? string.Empty,
+                        managerId,
+                        createdUtc));
+                }
             }
 
             return RemoteList<ClientBookingSnapshot>.Ok(items);

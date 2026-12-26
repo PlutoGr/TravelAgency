@@ -13,6 +13,7 @@ public sealed class ChatConnectionRegistry(TimeProvider clock)
     private readonly SemaphoreSlim _presenceSend = new(1, 1);
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, Action>> _aborts = new();
     private readonly Dictionary<Guid, UserSlot> _users = new();
+    private readonly Dictionary<string, StaffChatSession> _staff = new();
     private int _staffUsers;
     private long _sequence;
     private int _userOnlineEdges;
@@ -34,6 +35,30 @@ public sealed class ChatConnectionRegistry(TimeProvider clock)
     public int Visits
     {
         get { lock (_gate) return _visits; }
+    }
+
+    public void RememberStaff(string connectionId, Guid userId, string role, IReadOnlyList<string> rights)
+    {
+        if (string.IsNullOrEmpty(connectionId) || userId == Guid.Empty)
+            return;
+
+        lock (_gate)
+            _staff[connectionId] = new StaffChatSession(connectionId, userId, role, rights);
+    }
+
+    public void ForgetStaff(string connectionId)
+    {
+        if (string.IsNullOrEmpty(connectionId))
+            return;
+
+        lock (_gate)
+            _staff.Remove(connectionId);
+    }
+
+    public IReadOnlyList<StaffChatSession> StaffSessions()
+    {
+        lock (_gate)
+            return _staff.Values.ToList();
     }
 
     public int ConnectionCount(Guid userId)

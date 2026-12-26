@@ -20,7 +20,17 @@ public static class JwtTokenHelper
     /// <summary>
     /// Generates a valid JWT for the Chat API with Client role.
     /// </summary>
-    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client, long? sessionVersion = null)
+    public static string GenerateToken(Guid? userId = null, string role = AppRoles.Client, long? sessionVersion = null) =>
+        GenerateToken(userId, role, DefaultRights(role), sessionVersion);
+
+    public static string GenerateToken(Guid userId, string role, IReadOnlyList<string> rights) =>
+        GenerateToken(userId, role, rights, sessionVersion: null);
+
+    public static string GenerateToken(
+        Guid? userId,
+        string role,
+        IReadOnlyList<string> rights,
+        long? sessionVersion)
     {
         var id = userId ?? Guid.NewGuid();
         var claims = new List<Claim>
@@ -29,6 +39,8 @@ public static class JwtTokenHelper
             new(ClaimTypes.Role, role),
             new(JwtRegisteredClaimNames.Sub, id.ToString()),
         };
+        foreach (var code in rights)
+            claims.Add(new Claim(ManagerRights.ClaimType, code));
         if (sessionVersion is long version)
             claims.Add(new Claim(SessionRevocationNames.ClaimType, version.ToString(CultureInfo.InvariantCulture)));
 
@@ -43,5 +55,14 @@ public static class JwtTokenHelper
             signingCredentials: creds);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static IReadOnlyList<string> DefaultRights(string role)
+    {
+        if (role == AppRoles.Admin)
+            return ManagerRights.All;
+        if (role == AppRoles.Manager)
+            return ManagerRights.ExistingManagers;
+        return [];
     }
 }

@@ -11,7 +11,8 @@ public sealed record IdentityUserLookup(
     IdentityLookupStatus Status,
     Guid UserId,
     string DisplayName,
-    string Role)
+    string Role,
+    bool IsBlocked = false)
 {
     public static IdentityUserLookup Unavailable(Guid userId) =>
         new(IdentityLookupStatus.Unavailable, userId, string.Empty, string.Empty);

@@ -102,6 +102,14 @@ public class UploadImageDimensionTests
         _storage.Objects.Keys.Should().NotContain(key => key.EndsWith("-thumb-800", StringComparison.Ordinal));
     }
 
+    private static IChatAccessLookup AllowChat()
+    {
+        var access = Substitute.For<IChatAccessLookup>();
+        access.CanAccessAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return access;
+    }
+
     private UploadMediaCommandHandler CreateHandler(int[] thumbnailWidths)
     {
         var settings = new UploadSettings
@@ -118,7 +126,8 @@ public class UploadImageDimensionTests
             _currentUser,
             Options.Create(settings),
             TimeProvider.System,
-            Substitute.For<IUserAccountLookup>());
+            Substitute.For<IUserAccountLookup>(),
+            AllowChat());
     }
 
     private static async Task<MemoryStream> CreatePngAsync(int width, int height)
