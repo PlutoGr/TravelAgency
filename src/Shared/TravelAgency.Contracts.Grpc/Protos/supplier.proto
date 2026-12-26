@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+option csharp_namespace = "TravelAgency.Contracts.Grpc.Supplier";
+
+package supplier;
+
+service SupplierService {
+  rpc GetOfferSnapshot (GetOfferSnapshotRequest) returns (GetOfferSnapshotResponse);
+  rpc GetHotelSummaries (GetHotelSummariesRequest) returns (GetHotelSummariesResponse);
+}
+
+message GetOfferSnapshotRequest {
+  string offer_id = 1;
+  bool actualize = 2;
+  int32 adults = 3;
+  repeated int32 child_ages = 4;
+}
+
+message GetOfferSnapshotResponse {
+  enum Status {
+    OK = 0;
+    NOT_FOUND = 1;
+    EXPIRED = 2;
+    NOT_AVAILABLE = 3;
+  }
+  Status status = 1;
+  OfferSnapshot snapshot = 2;
+}
+
+message OfferSnapshot {
+  int32 schema_version = 1;
+  string offer_id = 2;
+  HotelSummary hotel = 3;
+  string departure_city = 4;
+  string departure_date = 5;
+  string return_date = 6;
+  int32 nights = 7;
+  int32 adults = 8;
+  repeated int32 child_ages = 9;
+  string room_name = 10;
+  string meal_code = 11;
+  string meal_name = 12;
+  bool flight_included = 13;
+  repeated Flight flights = 14;
+  string price_rub = 15;
+  string price_original = 16;
+  string currency_original = 17;
+  repeated Surcharge surcharges = 18;
+  string hotel_availability = 19;
+  string flight_availability = 20;
+  bool instant_confirm = 21;
+  bool price_confirmed = 22;
+  string received_at = 23;
+  string actualized_at = 24;
+  StaffInfo staff = 25;
+}
+
+message HotelSummary {
+  string hotel_id = 1;
+  string name = 2;
+  string country = 3;
+  string resort = 4;
+  int32 stars = 5;
+}
+
+message Flight {
+  string direction = 1;
+  string carrier = 2;
+  string number = 3;
+  string from_airport = 4;
+  string to_airport = 5;
+  string departs_at_local = 6;
+  string arrives_at_local = 7;
+}
+
+message Surcharge {
+  string name = 1;
+  string amount_rub = 2;
+}
+
+message StaffInfo {
+  string source_code = 1;
+  string source_name = 2;
+  string operator_code = 3;
+  string operator_name = 4;
+  string source_offer_ref = 5;
+  string source_tour_url = 6;
+}
+
+message GetHotelSummariesRequest {
+  repeated string hotel_ids = 1;
+}
+
+message GetHotelSummariesResponse {
+  repeated HotelSummary hotels = 1;
+}

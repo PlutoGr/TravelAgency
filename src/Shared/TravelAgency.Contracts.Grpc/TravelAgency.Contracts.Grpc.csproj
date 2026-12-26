@@ -21,6 +21,7 @@
     <Protobuf Include="Protos\identity.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\media.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\chat.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos\supplier.proto" GrpcServices="Both" />
   </ItemGroup>
 
 </Project>

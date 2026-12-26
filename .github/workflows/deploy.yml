@@ -163,6 +163,9 @@ jobs:
           - name: media
             context: .
             dockerfile: src/Services/Media/TravelAgency.Media.API/Dockerfile
+          - name: supplier
+            context: .
+            dockerfile: src/Services/Supplier/TravelAgency.Supplier.API/Dockerfile
           # Фронтенд тоже собираем, иначе сайт на сервере не обновится
           - name: frontend
             context: src/Frontend/travel-agency-frontend
@@ -312,11 +315,35 @@ jobs:
           git reset --keep "$IMAGE_TAG"
           echo "Код на сервере: $(git log -1 --format='%h %s')"
           cd docker
+          # Живой override на сервере не в git. Блок supplier-service дописывается туда,
+          # иначе и этот деплой, и следующий обычный docker compose up возьмут базовый
+          # сервис: локальная сборка, Development и опубликованный порт 5060.
+          override_bak=docker-compose.override.yml.pre-supplier
+          override_changed=0
+          if grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
+            cp docker-compose.override.yml "$override_bak"
+            printf '%s\n' '' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
+            override_changed=1
+            echo "В docker-compose.override.yml добавлен supplier-service"
+          fi
+          if ! grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
+            cp docker-compose.override.yml "$override_bak"
+            awk '/^  supplier-service:[[:space:]]*$/{skip=1; next} skip && /^  [A-Za-z0-9_-]+:/{skip=0} skip && /^[^[:space:]#]/{skip=0} !skip{print}' docker-compose.override.yml > docker-compose.override.yml.tmp
+            mv docker-compose.override.yml.tmp docker-compose.override.yml
+            override_changed=1
+            echo "Из docker-compose.override.yml убран supplier-service"
+          fi
           if ! docker compose pull; then
             echo "Образы с тегом $IMAGE_TAG не скачались, код возвращён на $prev, контейнеры не менялись" >&2
+            if [ "$override_changed" = 1 ] && [ -f "$override_bak" ]; then
+              mv "$override_bak" docker-compose.override.yml
+            fi
             git -C /opt/travelagency reset --keep "$prev"
             exit 1
           fi
+          rm -f "$override_bak"
           docker compose up -d
           docker images 'ghcr.io/plutogr/travelagency-*' --format '{{.Repository}}:{{.Tag}}' \
             | grep -v -E ":(latest|$IMAGE_TAG)\$" | xargs -r docker rmi >/dev/null 2>&1 || true
@@ -354,14 +381,50 @@ jobs:
             site="https://$DEV_HOST"; resolve=""; want_redirect="301 https://$DEV_HOST/"
           fi
           echo "Домен: $domain, режим: $mode (сертификат Let's Encrypt: $cert_path)"
+          # Откат rollback_sha идёт workflow с текущего main, а код на сервере — с указанного коммита.
+          # На коммите без Supplier контейнера нет: проверка нужна только если сервис есть в выложенном compose.
+          # Сбой ssh или grep не равен отсутствию Supplier: иначе /health/ready пропускается.
+          supplier_probe=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
+          compose=/opt/travelagency/docker/docker-compose.yml
+          if [ ! -f "$compose" ]; then
+            echo "docker-compose.yml на сервере не найден" >&2
+            exit 1
+          fi
+          grep -q 'TravelAgency.Supplier.API/Dockerfile' "$compose"
+          status=$?
+          if [ "$status" -eq 0 ]; then
+            echo yes
+          elif [ "$status" -eq 1 ]; then
+            echo no
+          else
+            exit "$status"
+          fi
+          EOS
+          )
+          case "$supplier_probe" in
+            yes) supplier_required=1 ;;
+            no) supplier_required=0 ;;
+            *) echo "Не удалось определить наличие Supplier в compose"; exit 1 ;;
+          esac
           for i in $(seq 1 30); do
             redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$DEV_HOST/" || true)
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
             health=$(curl -sk $resolve "$site/healthz" || true)
             api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/catalog/tours" || true)
+            if [ "$supplier_required" = 1 ]; then
+              supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
+          cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
+          net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
+          docker run --rm --network "$net" curlimages/curl:8.22.0 -s -o /dev/null -w '%{http_code}' --max-time 10 http://supplier-service:8080/health/ready
+          EOS
+              ) || true
+            else
+              supplier=skip
+            fi
             [ "$redirect" = "$want_redirect" ] && r=ok || r="не тот (${redirect%% *})"
-            echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api"
-            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ]; then
+            echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api, Supplier=$supplier"
+            if [ "$r" = ok ] && [ "$auth" = "401" ] && [ "$health" = "Healthy" ] && [ "$api" = "200" ] \
+              && { [ "$supplier_required" = 0 ] || [ "$supplier" = "200" ]; }; then
               if [ "$mode" = redirect ]; then
                 # В режиме redirect сертификат домена обязан быть валидным (без -k)
                 curl -s $resolve -o /dev/null "$site/healthz" || { echo "Сертификат для $domain не проходит проверку"; exit 1; }
@@ -388,11 +451,28 @@ jobs:
           # Пустое gRPC-сообщение: флаг сжатия 0 и длина 0
           printf '\0\0\0\0\0' > /tmp/grpc-smoke-empty.bin
           fail=0
-          for target in \
-            catalog-service/catalog.CatalogService/GetTourSnapshot \
-            identity-service/identity.IdentityGrpc/GetUserSummary \
-            booking-service/booking.BookingService/ValidateBookingAccess \
-            media-service/media.MediaService/GetMediaFiles; do
+          targets=(
+            catalog-service/catalog.CatalogService/GetTourSnapshot
+            identity-service/identity.IdentityGrpc/GetUserSummary
+            booking-service/booking.BookingService/ValidateBookingAccess
+            media-service/media.MediaService/GetMediaFiles
+          )
+          compose=/opt/travelagency/docker/docker-compose.yml
+          if [ ! -f "$compose" ]; then
+            echo "docker-compose.yml на сервере не найден"
+            exit 1
+          fi
+          grep -q 'TravelAgency.Supplier.API/Dockerfile' "$compose"
+          supplier_grep=$?
+          if [ "$supplier_grep" -eq 0 ]; then
+            targets+=(supplier-service/supplier.SupplierService/GetOfferSnapshot)
+          elif [ "$supplier_grep" -eq 1 ]; then
+            echo "Supplier в выложенном compose нет, смоук Supplier пропущен"
+          else
+            echo "Не удалось проверить наличие Supplier в compose"
+            exit 1
+          fi
+          for target in "${targets[@]}"; do
             host=${target%%/*}; path=/${target#*/}
             out=$(docker run --rm --network "$net" -v /tmp/grpc-smoke-empty.bin:/e.bin:ro curlimages/curl:8.22.0 \
               -sS --max-time 10 --http2-prior-knowledge -o /dev/null -D - -X POST \
@@ -426,6 +506,16 @@ jobs:
           fi
           git reset --keep "$IMAGE_TAG"
           cd docker
+          if grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
+            printf '%s\n' '' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
+          fi
+          if ! grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
+            awk '/^  supplier-service:[[:space:]]*$/{skip=1; next} skip && /^  [A-Za-z0-9_-]+:/{skip=0} skip && /^[^[:space:]#]/{skip=0} !skip{print}' docker-compose.override.yml > docker-compose.override.yml.tmp
+            mv docker-compose.override.yml.tmp docker-compose.override.yml
+          fi
+          rm -f docker-compose.override.yml.pre-supplier
           docker compose pull
           docker compose up -d
           echo "Код на сервере снова: $(git -C /opt/travelagency log -1 --format='%h %s')"

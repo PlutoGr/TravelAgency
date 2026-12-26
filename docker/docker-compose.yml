@@ -85,12 +85,14 @@ services:
       - ReverseProxy__Clusters__booking-cluster__Destinations__destination1__Address=http://booking-service:8080
       - ReverseProxy__Clusters__chat-cluster__Destinations__destination1__Address=http://chat-service:8080
       - ReverseProxy__Clusters__media-cluster__Destinations__destination1__Address=http://media-service:8080
+      - ReverseProxy__Clusters__supplier-cluster__Destinations__destination1__Address=http://supplier-service:8080
       # Health check gateway (/health/ready) тоже должен ходить по именам сервисов, а не на localhost
       - HealthCheckEndpoints__Identity=http://identity-service:8080/health/live
       - HealthCheckEndpoints__Catalog=http://catalog-service:8080/health/live
       - HealthCheckEndpoints__Booking=http://booking-service:8080/health/live
       - HealthCheckEndpoints__Chat=http://chat-service:8080/health/live
       - HealthCheckEndpoints__Media=http://media-service:8080/health/live
+      - HealthCheckEndpoints__Supplier=http://supplier-service:8080/health/live
       - ConnectionStrings__Redis=redis:6379
       # Allow cookies on HTTP (localhost) for frontend dev with Vite proxy
       - Cookie__Secure=false
@@ -110,6 +112,8 @@ services:
       chat-service:
         condition: service_started
       media-service:
+        condition: service_started
+      supplier-service:
         condition: service_started
 
   identity-service:
@@ -244,6 +248,33 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+
+  supplier-service:
+    build:
+      context: ..
+      dockerfile: src/Services/Supplier/TravelAgency.Supplier.API/Dockerfile
+    platform: linux/amd64
+    ports:
+      - "5060:8080"
+    # Оба поля задают один предел 768 МиБ: mem_limit и deploy.resources.
+    mem_limit: 768m
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_RUN_MIGRATIONS=true
+      - ConnectionStrings__SupplierDb=Host=postgres;Port=5432;Database=travel_supplier;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      - JwtSettings__SigningKey=${JWT_SIGNING_KEY}
+      - JwtSettings__Issuer=TravelAgency.Identity
+      - JwtSettings__Audience=TravelAgency
+      - GrpcSettings__InternalServiceToken=${GRPC_INTERNAL_SERVICE_TOKEN}
+      - DOTNET_gcServer=0
+      - DOTNET_GCHeapHardLimitPercent=70
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   frontend:
     build:
