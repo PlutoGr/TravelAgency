@@ -195,6 +195,11 @@ function setWide(wide: boolean) {
       dispatchEvent: () => false,
     }),
   });
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    writable: true,
+    value: wide ? 1440 : 390,
+  });
 }
 
 async function typeAndSend(text: string) {
@@ -2296,6 +2301,19 @@ function fileInput(): HTMLInputElement {
   return input;
 }
 
+function expectDirectFilePicker() {
+  const inputs = document.querySelectorAll('input[type="file"]');
+  expect(inputs).toHaveLength(1);
+  const input = fileInput();
+  expect(input.multiple).toBe(true);
+  expect(input.accept).toBe('');
+  expect(document.querySelector('input[data-attach="photo"]')).toBeNull();
+  expect(screen.queryByRole('menu', { name: 'Тип вложения' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Прикрепить' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'Фото / Галерея' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Галерея' })).not.toBeInTheDocument();
+}
+
 function dragFiles(target: Element, type: 'dragEnter' | 'drop', files: File[]) {
   fireEvent[type](target, { dataTransfer: { types: ['Files'], files } });
 }
@@ -2352,6 +2370,51 @@ function domRect(top: number, bottom: number): DOMRect {
 }
 
 describe('файлы в переписке', () => {
+  it('скрепка сразу открывает выбор файла без меню типа вложения', async () => {
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const click = vi.spyOn(fileInput(), 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Прикрепить файл' }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expectDirectFilePicker();
+    click.mockRestore();
+  });
+
+  it('на телефоне скрепка сразу открывает выбор файла, после выбора открывается предпросмотр', async () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => 'blob:chat-phone-preview'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    vi.mocked(uploadChatAttachment).mockResolvedValue({
+      id: 'up-phone',
+      fileName: 'море.jpg',
+      contentType: 'image/jpeg',
+      sizeBytes: 12,
+    });
+    setWide(false);
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const click = vi.spyOn(fileInput(), 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Прикрепить файл' }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expectDirectFilePicker();
+    click.mockRestore();
+
+    await userEvent.upload(fileInput(), fileOf('море.jpg', 12, 'image/jpeg'));
+    expect(await screen.findByRole('dialog', { name: 'Предпросмотр вложений' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Параметры отправки' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Подпись')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Параметры отправки' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Сжатое фото' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menuitemradio', { name: 'Без сжатия' })).toBeInTheDocument();
+  });
+
   it('отклоняет пустой файл и файл больше 25 МБ до загрузки', async () => {
     renderPane();
     await screen.findByPlaceholderText('Введите сообщение...');
