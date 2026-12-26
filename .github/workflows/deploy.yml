@@ -315,12 +315,25 @@ jobs:
           git reset --keep "$IMAGE_TAG"
           echo "Код на сервере: $(git log -1 --format='%h %s')"
           cd docker
-          if ! docker compose pull; then
+          # Живой override на сервере не в git. Пока в нём нет supplier-service,
+          # подключается отдельный файл: иначе compose возьмёт базовый сервис
+          # с локальной сборкой, Development и опубликованным портом 5060.
+          compose_files=(-f docker-compose.yml)
+          if [ -f docker-compose.override.yml ]; then
+            compose_files+=(-f docker-compose.override.yml)
+          fi
+          if grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && { [ ! -f docker-compose.override.yml ] || ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; }; then
+            printf '%s\n' 'services:' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' > docker-compose.supplier-prod.yml
+            compose_files+=(-f docker-compose.supplier-prod.yml)
+            echo "Для supplier-service подключён docker-compose.supplier-prod.yml"
+          fi
+          if ! docker compose "${compose_files[@]}" pull; then
             echo "Образы с тегом $IMAGE_TAG не скачались, код возвращён на $prev, контейнеры не менялись" >&2
             git -C /opt/travelagency reset --keep "$prev"
             exit 1
           fi
-          docker compose up -d
+          docker compose "${compose_files[@]}" up -d
           docker images 'ghcr.io/plutogr/travelagency-*' --format '{{.Repository}}:{{.Tag}}' \
             | grep -v -E ":(latest|$IMAGE_TAG)\$" | xargs -r docker rmi >/dev/null 2>&1 || true
           docker image prune -f
@@ -363,10 +376,10 @@ jobs:
             health=$(curl -sk $resolve "$site/healthz" || true)
             api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/catalog/tours" || true)
             supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
-cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
-net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
-docker run --rm --network "$net" curlimages/curl:8.22.0 -s -o /dev/null -w '%{http_code}' --max-time 10 http://supplier-service:8080/health/ready
-EOS
+          cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
+          net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
+          docker run --rm --network "$net" curlimages/curl:8.22.0 -s -o /dev/null -w '%{http_code}' --max-time 10 http://supplier-service:8080/health/ready
+          EOS
             ) || true
             [ "$redirect" = "$want_redirect" ] && r=ok || r="не тот (${redirect%% *})"
             echo "Попытка $i: http по адресу: $r, https без пароля=$auth (ждём 401), healthz=$health, API=$api, Supplier=$supplier"
@@ -436,8 +449,17 @@ EOS
           fi
           git reset --keep "$IMAGE_TAG"
           cd docker
-          docker compose pull
-          docker compose up -d
+          compose_files=(-f docker-compose.yml)
+          if [ -f docker-compose.override.yml ]; then
+            compose_files+=(-f docker-compose.override.yml)
+          fi
+          if grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && { [ ! -f docker-compose.override.yml ] || ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; }; then
+            printf '%s\n' 'services:' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' > docker-compose.supplier-prod.yml
+            compose_files+=(-f docker-compose.supplier-prod.yml)
+          fi
+          docker compose "${compose_files[@]}" pull
+          docker compose "${compose_files[@]}" up -d
           echo "Код на сервере снова: $(git -C /opt/travelagency log -1 --format='%h %s')"
           EOF
 

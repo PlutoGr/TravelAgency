@@ -70,6 +70,7 @@ vitest-report/
 .docker/
 *.dockerfile.bak
 docker-compose.override.yml
+docker-compose.supplier-prod.yml
 
 # =========================
 # Secrets & env (never commit)
