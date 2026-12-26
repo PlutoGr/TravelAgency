@@ -339,11 +339,13 @@ export function takeOutgoing(key: string): {
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
-  // Пустой черновик снова начинает со сжатого фото и группировки.
-  // Файлы с ошибкой остаются в черновике вместе с выбранным режимом.
+  // Если среди оставшихся файлов нет переключаемого фото, режим снова сжатый.
+  // Оставшееся переключаемое фото сохраняет «Без сжатия» и группировку.
   // При сбое restoreOutgoingAttachments вернёт режим и группировку неудавшейся пачки.
-  if (bucket.files.length === 0) {
+  if (!composerHasSwitchablePhoto(bucket.files)) {
     bucket.sendAs = 'photo';
+  }
+  if (bucket.files.length === 0) {
     bucket.grouped = true;
   } else {
     syncGrouped(bucket);
