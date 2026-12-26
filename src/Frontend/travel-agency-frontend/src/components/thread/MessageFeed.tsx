@@ -119,7 +119,7 @@ function DeliveryMark({
       <Check size={13} aria-hidden />
     );
   return (
-    <span className="inline-flex items-center" title={title} aria-label={label} data-delivery={status}>
+    <span className="inline-flex items-center" title={title} role="img" aria-label={label} data-delivery={status}>
       {icon}
     </span>
   );

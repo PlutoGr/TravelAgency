@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, Search } from 'lucide-react';
 import { getMediaFileStatuses } from '@/api/chatAttachment';
@@ -340,8 +340,22 @@ export default function ConversationPane({
       : !viewerIsClient && details?.clientId
         ? { kind: 'client' as const, id: details.clientId }
         : null;
-  const headerLabel =
-    headerCard?.kind === 'manager' ? `Карточка менеджера, ${title}` : headerCard ? `Карточка клиента, ${title}` : undefined;
+  const headerActionId = useId();
+  const headerTitleId = useId();
+  const headerStatusId = useId();
+  const headerAction = headerCard?.kind === 'manager' ? 'Карточка менеджера' : 'Карточка клиента';
+  const headerStatus = (
+    <>
+      {session.typingName ? (
+        <span className="font-medium text-primary">{session.typingName} печатает…</span>
+      ) : (
+        status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
+      )}
+      {(session.typingName || status) && eyebrow ? ' · ' : ''}
+      {eyebrow}
+      {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
+    </>
+  );
 
   const feed: FeedMessage[] = useMemo(() => {
     let previousBooking: string | null | undefined;
@@ -466,22 +480,21 @@ export default function ConversationPane({
           {headerCard ? (
             <button
               type="button"
-              aria-label={headerLabel}
+              aria-labelledby={`${headerActionId} ${headerTitleId}`}
+              aria-describedby={headerStatusId}
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1 py-0.5 text-left hover:bg-sand md:gap-2"
               onClick={() => setCard(headerCard)}
             >
+              <span id={headerActionId} className="sr-only">
+                {headerAction}
+              </span>
               <Avatar name={title} src={headerSrc} size="md" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-heading text-sm font-semibold text-dark">{title}</span>
-                <span className="block truncate text-xs text-warm-gray">
-                  {session.typingName ? (
-                    <span className="font-medium text-primary">{session.typingName} печатает…</span>
-                  ) : (
-                    status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
-                  )}
-                  {(session.typingName || status) && eyebrow ? ' · ' : ''}
-                  {eyebrow}
-                  {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
+                <span id={headerTitleId} className="block truncate font-heading text-sm font-semibold text-dark">
+                  {title}
+                </span>
+                <span id={headerStatusId} className="block truncate text-xs text-warm-gray">
+                  {headerStatus}
                 </span>
               </span>
             </button>
@@ -490,16 +503,7 @@ export default function ConversationPane({
               <Avatar name={title} src={headerSrc} size="md" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-heading text-sm font-semibold text-dark">{title}</p>
-                <p className="truncate text-xs text-warm-gray">
-                  {session.typingName ? (
-                    <span className="font-medium text-primary">{session.typingName} печатает…</span>
-                  ) : (
-                    status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
-                  )}
-                  {(session.typingName || status) && eyebrow ? ' · ' : ''}
-                  {eyebrow}
-                  {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
-                </p>
+                <p className="truncate text-xs text-warm-gray">{headerStatus}</p>
               </div>
             </>
           )}
