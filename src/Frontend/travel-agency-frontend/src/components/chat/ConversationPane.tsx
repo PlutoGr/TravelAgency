@@ -590,6 +590,7 @@ export default function ConversationPane({
           sizeBytes: item.sizeBytes,
           contentType: item.contentType,
           file: item.file,
+          previewFile: item.previewFile,
           phase: item.phase,
           progress: item.progress,
           error: item.error,

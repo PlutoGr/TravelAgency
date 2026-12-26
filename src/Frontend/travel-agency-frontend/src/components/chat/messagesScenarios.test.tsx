@@ -29,6 +29,7 @@ import { useAuthStore } from '@/store/authStore';
 import BookingThread from './BookingThread';
 import { resetComposerDraftsForTests } from '@/store/composerDraft';
 import { compressChatPhoto } from '@/utils/compressChatPhoto';
+import { convertHeicToJpeg, HEIC_PREPARE_ERROR } from '@/utils/convertHeicToJpeg';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import MessagesSection from './MessagesSection';
 
@@ -83,6 +84,17 @@ vi.mock('@/utils/compressChatPhoto', async () => {
   return {
     ...actual,
     compressChatPhoto: vi.fn(async (file: File) => ({ file, compressed: false })),
+  };
+});
+
+vi.mock('@/utils/convertHeicToJpeg', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/convertHeicToJpeg')>('@/utils/convertHeicToJpeg');
+  return {
+    ...actual,
+    convertHeicToJpeg: vi.fn(async (file: File) => {
+      const name = file.name.replace(/\.(heic|heif)$/i, '') || 'photo';
+      return new File([new Uint8Array([0xff, 0xd8, 0xff])], `${name}.jpg`, { type: 'image/jpeg' });
+    }),
   };
 });
 
@@ -214,6 +226,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(compressChatPhoto).mockReset();
   vi.mocked(compressChatPhoto).mockImplementation(async (file: File) => ({ file, compressed: false }));
+  vi.mocked(convertHeicToJpeg).mockReset();
+  vi.mocked(convertHeicToJpeg).mockImplementation(async (file: File) => {
+    const name = file.name.replace(/\.(heic|heif)$/i, '') || 'photo';
+    return new File([new Uint8Array([0xff, 0xd8, 0xff])], `${name}.jpg`, { type: 'image/jpeg' });
+  });
   vi.mocked(uploadChatAttachment).mockReset();
   vi.mocked(deleteChatAttachment).mockReset();
   vi.mocked(deleteChatAttachment).mockResolvedValue(undefined);
@@ -5402,6 +5419,163 @@ describe('файлы в переписке', () => {
     const sentIds = vi.mocked(sendMyMessage).mock.calls.flatMap((call) => call[0].attachmentIds ?? []);
     expect(sentIds).toHaveLength(15);
     expect(new Set(sentIds).size).toBe(15);
+  });
+
+  it('HEIC сначала готовит превью, затем сжимает JPEG и даёт отправить исходник файлом', async () => {
+    const preview = 'blob:chat-heic-preview';
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => preview) });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+    let finish: ((file: File) => void) | undefined;
+    vi.mocked(convertHeicToJpeg).mockImplementation(
+      () =>
+        new Promise<File>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const original = fileOf('море.heic', 4000, 'image/heic');
+    const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'море.jpg', { type: 'image/jpeg' });
+    const compressed = new File([new Uint8Array(200)], 'море.jpg', { type: 'image/jpeg' });
+    vi.mocked(compressChatPhoto).mockImplementation(async (file: File) =>
+      file.type === 'image/jpeg' ? { file: compressed, compressed: true } : { file, compressed: false },
+    );
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: `up-${file.name}-${file.size}`,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    }));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    await userEvent.upload(fileInput(), original);
+
+    expect(await screen.findByText('море.heic')).toBeInTheDocument();
+    expect(screen.getByText(/подготовка фото/)).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Превью море.heic' })).not.toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+
+    finish?.(jpeg);
+    expect(await screen.findByRole('img', { name: 'Превью море.jpg' })).toHaveAttribute('src', preview);
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
+    expect(convertHeicToJpeg).toHaveBeenCalledWith(original);
+    expect(compressChatPhoto).toHaveBeenCalledWith(jpeg);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0]).toBe(compressed);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0].type).toBe('image/jpeg');
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0].name).toBe('море.jpg');
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).not.toMatchObject({ asFile: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Параметры отправки' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Без сжатия' }));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[0]).toBe(original);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[1]).toMatchObject({ asFile: true });
+  });
+
+  it('HEIC без MIME и HEIF через вставку и перетаскивание тоже готовятся как фото', async () => {
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: `up-${file.name}`,
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    }));
+    renderPane();
+    const field = await screen.findByLabelText('Сообщение');
+    const unnamed = fileOf('снимок.heic', 12, '');
+    pasteClipboard(field, { files: [unnamed] });
+    expect(await screen.findByText('снимок.heic')).toBeInTheDocument();
+    await waitFor(() => expect(convertHeicToJpeg).toHaveBeenCalledWith(unnamed));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0].type).toBe('image/jpeg');
+
+    const dropped = fileOf('кадр.heif', 16, 'application/octet-stream');
+    dragFiles(field, 'drop', [dropped]);
+    expect(await screen.findByText('кадр.heif')).toBeInTheDocument();
+    await waitFor(() => expect(convertHeicToJpeg).toHaveBeenCalledWith(dropped));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[0].name).toBe('кадр.jpg');
+  });
+
+  it('ошибка конвертации HEIC не роняет чат и оставляет отправку файлом', async () => {
+    vi.mocked(convertHeicToJpeg).mockRejectedValue(new Error(HEIC_PREPARE_ERROR));
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: `up-${file.name}`,
+      fileName: file.name,
+      contentType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+    }));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const broken = fileOf('битый.heic', 20, 'image/heic');
+    await userEvent.upload(fileInput(), broken);
+
+    expect(await screen.findByText(HEIC_PREPARE_ERROR)).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение')).toBeInTheDocument();
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Убрать битый.heic' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Параметры отправки' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Без сжатия' }));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0]).toBe(broken);
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ asFile: true });
+    expect(await screen.findByText(/готов к отправке/)).toBeInTheDocument();
+  });
+
+  it('HEIC в чате карточки заявки тоже уходит сжатым JPEG', async () => {
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => ({
+      id: 'up-heic-booking',
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    }));
+    vi.mocked(getClientConversation).mockResolvedValue(details());
+    signIn('manager');
+    render(
+      <MemoryRouter>
+        <BookingThread bookingId="booking-1" clientId="client-1" viewer={managerViewer} />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Сообщения по этой заявке');
+    await userEvent.upload(fileInput(), fileOf('заявка.heic', 24, 'image/heic'));
+    await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0].type).toBe('image/jpeg');
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0].name).toBe('заявка.jpg');
+    expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ clientId: 'client-1' });
+  });
+
+  it('после сбоя пачки возвращённый HEIC снова показывает JPEG-превью, а не исходные байты', async () => {
+    const createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}:${file.type}`);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `up-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = [
+      ...Array.from({ length: 10 }, (_, index) => fileOf(`файл-${index + 1}.txt`, 4)),
+      fileOf('море.heic', 24, 'image/heic'),
+    ];
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findByRole('img', { name: 'Превью море.jpg' })).toHaveAttribute(
+      'src',
+      'blob:море.jpg:image/jpeg',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('море.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Превью море.jpg' })).toHaveAttribute('src', 'blob:море.jpg:image/jpeg');
+    expect(createObjectURL.mock.calls.some((call) => (call[0] as File).type === 'image/heic')).toBe(false);
   });
 
 });

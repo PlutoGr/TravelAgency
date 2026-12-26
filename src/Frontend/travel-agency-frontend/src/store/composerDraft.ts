@@ -1,6 +1,8 @@
 import { ChatUploadError, deleteChatAttachment, uploadChatAttachment } from '@/api/chatAttachment';
 import { type ThreadAttachment } from '@/api/chatModel';
 import { canSendChatPhoto, canSwitchChatPhotoMode, compressChatPhoto } from '@/utils/compressChatPhoto';
+import { convertHeicToJpeg, HEIC_PREPARE_ERROR } from '@/utils/convertHeicToJpeg';
+import { isHeicChatPhoto } from '@/utils/heicChatPhoto';
 import { guessAttachmentKind, localAttachmentProblem } from '@/utils/media';
 
 export type ChatSendAs = 'photo' | 'file';
@@ -10,12 +12,13 @@ export type ComposerFile = {
   name: string;
   sizeBytes: number;
   contentType: string;
-  phase: 'queued' | 'uploading' | 'ready' | 'error';
+  phase: 'preparing' | 'queued' | 'uploading' | 'ready' | 'error';
   progress: number;
   error: string | null;
   canRetry: boolean;
   mediaId: string | null;
   file: File | null;
+  previewFile: File | null;
   sendAs: ChatSendAs;
   switchable: boolean;
 };
@@ -70,13 +73,28 @@ const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
 const waiting: UploadJob[] = [];
 /** Исходный файл по mediaId: после сбоя пачки черновик снова может сменить режим отправки. */
-const heldFiles = new Map<string, { file: File; switchable: boolean; sendAs: ChatSendAs }>();
+const heldFiles = new Map<
+  string,
+  { file: File; previewFile: File | null; switchable: boolean; sendAs: ChatSendAs }
+>();
+const convertingHeic = new Set<string>();
 let epoch = 0;
 let sequence = 0;
 
-function holdFile(item: { mediaId: string | null; file: File | null; switchable: boolean; sendAs: ChatSendAs }): void {
+function holdFile(item: {
+  mediaId: string | null;
+  file: File | null;
+  previewFile?: File | null;
+  switchable: boolean;
+  sendAs: ChatSendAs;
+}): void {
   if (item.mediaId && item.file) {
-    heldFiles.set(item.mediaId, { file: item.file, switchable: item.switchable, sendAs: item.sendAs });
+    heldFiles.set(item.mediaId, {
+      file: item.file,
+      previewFile: item.previewFile ?? null,
+      switchable: item.switchable,
+      sendAs: item.sendAs,
+    });
   }
 }
 
@@ -185,26 +203,34 @@ export function enqueueComposerFiles(
     const local = localAttachmentProblem(file);
     const missingClient = target.clientId === '' ? 'Не удалось определить клиента диалога.' : null;
     const problem = local ?? missingClient;
+    const photo = canSendChatPhoto(file);
+    const sendAs = photo ? bucket.sendAs : 'file';
+    const heic = !problem && isHeicChatPhoto(file);
     const row: ComposerFile = {
       key: nextKey(),
       name: file.name || 'Файл',
       sizeBytes: file.size,
       contentType: file.type,
-      phase: problem ? 'error' : 'queued',
+      phase: problem ? 'error' : heic && sendAs === 'photo' ? 'preparing' : 'queued',
       progress: 0,
       error: problem,
       canRetry: false,
       mediaId: null,
       file: problem ? null : file,
-      sendAs: canSendChatPhoto(file) ? bucket.sendAs : 'file',
-      switchable: canSendChatPhoto(file),
+      previewFile: null,
+      sendAs,
+      switchable: photo,
     };
     added.push(row);
   }
   bucket.files = [...bucket.files, ...added];
   syncGrouped(bucket);
   for (const row of added) {
-    if (row.phase === 'queued' && row.file) {
+    if (!row.file) continue;
+    if (isHeicChatPhoto(row.file)) {
+      void prepareHeicPreview(name, row.key, row.file, target, started);
+    }
+    if (row.phase === 'queued') {
       waiting.push({ key: name, fileKey: row.key, file: row.file, target, started });
       if (row.switchable) void markSwitchable(name, row.key, row.file, target, started);
     }
@@ -262,9 +288,10 @@ export function setComposerSendMode(
   stops.get(fileKey)?.abort();
   stops.delete(fileKey);
   const previousId = row.mediaId;
+  const heicPhoto = sendAs === 'photo' && isHeicChatPhoto(row.file) && !row.previewFile;
   updateFile(name, fileKey, {
     sendAs,
-    phase: 'queued',
+    phase: heicPhoto ? 'preparing' : 'queued',
     progress: 0,
     error: null,
     canRetry: false,
@@ -273,9 +300,13 @@ export function setComposerSendMode(
     contentType: row.file.type,
     name: row.file.name || row.name,
   });
-  waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
   releaseFile(previousId);
   if (previousId) void deleteChatAttachment(previousId);
+  if (heicPhoto) {
+    void prepareHeicPreview(name, fileKey, row.file, target, epoch);
+    return;
+  }
+  waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
   pumpUploads();
 }
 
@@ -287,7 +318,14 @@ export function retryComposerFile(
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   const row = bucket?.files.find((item) => item.key === fileKey);
-  if (!row?.file || !row.canRetry || row.phase === 'uploading' || row.phase === 'queued') return;
+  if (!row?.file || !row.canRetry || row.phase === 'uploading' || row.phase === 'queued' || row.phase === 'preparing') {
+    return;
+  }
+  if (row.sendAs === 'photo' && isHeicChatPhoto(row.file) && !row.previewFile) {
+    updateFile(name, fileKey, { phase: 'preparing', progress: 0, error: null, canRetry: false });
+    void prepareHeicPreview(name, fileKey, row.file, target, epoch);
+    return;
+  }
   updateFile(name, fileKey, { phase: 'queued', progress: 0, error: null, canRetry: false });
   waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
   pumpUploads();
@@ -329,7 +367,9 @@ export function takeOutgoing(key: string): {
   if (!bucket) {
     return null;
   }
-  if (bucket.files.some((item) => item.phase === 'uploading' || item.phase === 'queued')) return null;
+  if (bucket.files.some((item) => item.phase === 'uploading' || item.phase === 'queued' || item.phase === 'preparing')) {
+    return null;
+  }
   const ready = bucket.files.filter((item) => item.phase === 'ready' && item.mediaId);
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
@@ -389,7 +429,8 @@ export function settleDeliveredComposerMessage(
     bucket.retry = null;
   }
   const pending = bucket.files.some(
-    (item) => item.phase === 'ready' || item.phase === 'queued' || item.phase === 'uploading',
+    (item) =>
+      item.phase === 'ready' || item.phase === 'queued' || item.phase === 'uploading' || item.phase === 'preparing',
   );
   if (!pending && bucket.text.trim() === '') {
     bucket.notice = null;
@@ -428,11 +469,17 @@ export function restoreOutgoingAttachments(
       canRetry: false,
       mediaId: item.mediaId,
       file,
+      previewFile: held?.previewFile ?? null,
       sendAs: held?.sendAs ?? (item.kind === 'image' ? 'photo' : 'file'),
       switchable: Boolean(held?.switchable),
     };
   });
   bucket.files = [...rows, ...bucket.files];
+  for (const row of rows) {
+    if (row.file && isHeicChatPhoto(row.file) && !row.previewFile) {
+      void refreshHeicPreview(name, row.key, row.file, epoch);
+    }
+  }
   const restoredMode = rows.find((item) => item.switchable)?.sendAs;
   if (restoredMode) bucket.sendAs = restoredMode;
   if (grouped != null) bucket.grouped = grouped;
@@ -485,6 +532,7 @@ export function discardComposerDrafts(): Promise<void> {
   buckets.clear();
   moved.clear();
   heldFiles.clear();
+  convertingHeic.clear();
   for (const key of keys) notify(key);
   for (const id of ids) void deleteChatAttachment(id);
   return Promise.resolve();
@@ -498,6 +546,7 @@ export function resetComposerDraftsForTests(): void {
   buckets.clear();
   moved.clear();
   heldFiles.clear();
+  convertingHeic.clear();
   listeners.clear();
 }
 
@@ -508,6 +557,58 @@ function isComposerPhoto(item: { contentType: string; name: string; file: File |
 
 function syncGrouped(bucket: Bucket): void {
   if (composerPhotoCount(bucket.files) < 2) bucket.grouped = true;
+}
+
+async function refreshHeicPreview(key: string, fileKey: string, file: File, started: number): Promise<void> {
+  try {
+    const jpeg = await convertHeicToJpeg(file);
+    if (started !== epoch) return;
+    const found = locate(key, fileKey);
+    const row = found?.bucket.files.find((item) => item.key === fileKey);
+    if (!found || !row) return;
+    updateFile(found.name, fileKey, { previewFile: jpeg });
+  } catch {
+    // Превью после возврата в черновик не обязательно: исходник можно отправить файлом.
+  }
+}
+
+async function prepareHeicPreview(
+  key: string,
+  fileKey: string,
+  file: File,
+  target: { clientId: string | null },
+  started: number,
+): Promise<void> {
+  if (convertingHeic.has(fileKey)) return;
+  convertingHeic.add(fileKey);
+  try {
+    const jpeg = await convertHeicToJpeg(file);
+    if (started !== epoch) return;
+    const found = locate(key, fileKey);
+    const row = found?.bucket.files.find((item) => item.key === fileKey);
+    if (!found || !row?.file) return;
+    updateFile(found.name, fileKey, { previewFile: jpeg });
+    const current = locate(found.name, fileKey)?.bucket.files.find((item) => item.key === fileKey);
+    if (!current || current.sendAs !== 'photo' || current.phase !== 'preparing') return;
+    updateFile(found.name, fileKey, { phase: 'queued', error: null, canRetry: false });
+    waiting.push({ key: found.name, fileKey, file: current.file ?? file, target, started });
+    if (current.switchable) void markSwitchable(found.name, fileKey, current.file ?? file, target, started);
+    pumpUploads();
+  } catch {
+    if (started !== epoch) return;
+    const found = locate(key, fileKey);
+    const row = found?.bucket.files.find((item) => item.key === fileKey);
+    if (!found || !row) return;
+    if (row.sendAs !== 'photo') return;
+    updateFile(found.name, fileKey, {
+      phase: 'error',
+      error: HEIC_PREPARE_ERROR,
+      canRetry: true,
+      progress: 0,
+    });
+  } finally {
+    convertingHeic.delete(fileKey);
+  }
 }
 
 async function markSwitchable(
@@ -651,7 +752,13 @@ async function finishUpload(
     const sendAs = current?.sendAs ?? 'file';
     const switchable = current?.switchable ?? canSendChatPhoto(file);
     const asPhoto = sendAs === 'photo' && switchable;
-    const prepared = asPhoto ? (await compressChatPhoto(file)).file : file;
+    let source = file;
+    if (asPhoto && isHeicChatPhoto(file)) {
+      const preview = current?.previewFile ?? (await convertHeicToJpeg(file));
+      if (!current?.previewFile) updateFile(key, fileKey, { previewFile: preview });
+      source = preview;
+    }
+    const prepared = asPhoto ? (await compressChatPhoto(source)).file : file;
     if (started !== epoch || controller.signal.aborted || !locate(key, fileKey)) return;
     if (prepared !== file) {
       updateFile(key, fileKey, {
@@ -678,6 +785,7 @@ async function finishUpload(
     holdFile({
       mediaId: uploaded.id,
       file,
+      previewFile: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.previewFile ?? null,
       switchable: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.switchable ?? switchable,
       sendAs: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.sendAs ?? sendAs,
     });

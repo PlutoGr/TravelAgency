@@ -1,3 +1,5 @@
+import { isHeicChatPhoto } from './heicChatPhoto';
+
 /** Длинная сторона сжатого фото в чате. */
 export const CHAT_PHOTO_MAX_SIDE = 1600;
 
@@ -15,8 +17,9 @@ function mimeOf(file: File): string {
   return file.type.toLowerCase().split(';')[0]?.trim() ?? '';
 }
 
-/** JPEG, PNG и WebP можно отправить «как фото». GIF и прочие типы — нет. */
+/** JPEG, PNG, WebP, HEIC и HEIF можно отправить «как фото». GIF и прочие типы — нет. */
 export function canSendChatPhoto(file: { type: string; name?: string }): boolean {
+  if (isHeicChatPhoto(file)) return true;
   const type = file.type.toLowerCase().split(';')[0]?.trim() ?? '';
   if (COMPRESSIBLE.has(type)) return true;
   if (type !== '') return false;
@@ -177,10 +180,12 @@ function outputType(file: File): string {
 
 /**
  * Сжимает JPEG, PNG и WebP для отправки «как фото».
+ * HEIC и HEIF сюда попадают уже после конвертации в JPEG.
  * GIF, анимированный WebP и прочие файлы возвращаются без изменений.
  * Если холст недоступен, уходит исходный файл.
  */
 export async function compressChatPhoto(file: File): Promise<ChatPhotoPrepare> {
+  if (isHeicChatPhoto(file)) return { file, compressed: false };
   if (!canSendChatPhoto(file)) return { file, compressed: false };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (mimeOf(file) === 'image/webp' || file.name.toLowerCase().endsWith('.webp')) {
