@@ -6,6 +6,10 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence;
 public sealed class SupplierDbContext : DbContext
 {
     public DbSet<MealType> MealTypes => Set<MealType>();
+    public DbSet<Source> Sources => Set<Source>();
+    public DbSet<SourceSchedule> SourceSchedules => Set<SourceSchedule>();
+    public DbSet<SourceBudgetDay> SourceBudgetDays => Set<SourceBudgetDay>();
+    public DbSet<SourceRun> Runs => Set<SourceRun>();
 
     public SupplierDbContext(DbContextOptions<SupplierDbContext> options) : base(options)
     {
