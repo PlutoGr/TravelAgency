@@ -119,13 +119,13 @@ function DeliveryMark({
       <Check size={13} aria-hidden />
     );
   return (
-    <span className="inline-flex items-center" title={title} aria-label={label}>
+    <span className="inline-flex items-center" title={title} aria-label={label} data-delivery={status}>
       {icon}
     </span>
   );
 }
 
-function PhotoMessageMeta({
+function MessageMeta({
   createdAt,
   timeZone,
   own,
@@ -141,7 +141,7 @@ function PhotoMessageMeta({
   const time = clockLabel(createdAt, timeZone);
   return (
     <span
-      className={`inline-flex items-center gap-1 text-[11px] ${own ? 'text-white/80' : 'text-warm-gray'}`}
+      className={`inline-flex shrink-0 items-center gap-1 text-[11px] leading-none ${own ? 'text-white/80' : 'text-dark/55'}`}
     >
       <time dateTime={createdAt}>{time}</time>
       {own && status ? <DeliveryMark status={status} viewerIsClient={viewerIsClient} /> : null}
@@ -345,7 +345,7 @@ export default function MessageFeed({
     <div
       ref={scrollerRef}
       data-testid="chat-message-list"
-      className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-5"
+      className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 touch-pan-y md:px-5"
       onScroll={(event) => {
         pinned.current = nearBottom(event.currentTarget);
       }}
@@ -391,7 +391,7 @@ export default function MessageFeed({
           >
             {showDay && (
               <div className="flex justify-center pt-1">
-                <span className="rounded-full bg-sand px-3 py-1 text-xs font-medium text-warm-gray">{day}</span>
+                <span className="rounded-full bg-dark/35 px-2.5 py-0.5 text-[11px] font-medium text-white">{day}</span>
               </div>
             )}
             {showNew && (
@@ -476,15 +476,13 @@ export default function MessageFeed({
                         ) : undefined
                       }
                       meta={
-                        photoLayout ? (
-                          <PhotoMessageMeta
-                            createdAt={message.createdAt}
-                            timeZone={timeZone}
-                            own={message.own}
-                            status={message.status}
-                            viewerIsClient={viewerIsClient}
-                          />
-                        ) : undefined
+                        <MessageMeta
+                          createdAt={message.createdAt}
+                          timeZone={timeZone}
+                          own={message.own}
+                          status={message.status}
+                          viewerIsClient={viewerIsClient}
+                        />
                       }
                       onLayout={() => {
                         const element = scrollerRef.current;
@@ -496,33 +494,36 @@ export default function MessageFeed({
                     />
                   ) : (
                     message.text !== '' && (
-                      <MessageText
-                        text={message.text}
-                        own={message.own}
-                        query={searchable ? searchQuery : ''}
-                        current={currentMatch}
-                      />
+                      <div className="flex flex-wrap items-end justify-end gap-x-2 gap-y-0.5">
+                        <div className="min-w-0 flex-[1_1_8rem]">
+                          <MessageText
+                            text={message.text}
+                            own={message.own}
+                            query={searchable ? searchQuery : ''}
+                            current={currentMatch}
+                          />
+                        </div>
+                        <MessageMeta
+                          createdAt={message.createdAt}
+                          timeZone={timeZone}
+                          own={message.own}
+                          status={message.status}
+                          viewerIsClient={viewerIsClient}
+                        />
+                      </div>
                     )
                   )}
                 </div>
-                {message.own && message.status && (!photoLayout || message.status === 'failed') && (
-                  <p
-                    className={`mt-1 text-[11px] ${message.status === 'failed' ? 'text-red-600' : 'text-warm-gray'}`}
-                    title={message.status === 'read' ? readHint(viewerIsClient) : undefined}
-                  >
-                    {photoLayout ? null : STATUS_TEXT[message.status]}
-                    {message.status === 'failed' && onRetry && (
-                      <>
-                        {photoLayout ? null : ' '}
-                        <button
-                          type="button"
-                          className="cursor-pointer font-medium underline"
-                          onClick={() => onRetry(message.id)}
-                        >
-                          Повторить
-                        </button>
-                      </>
-                    )}
+                {message.own && message.status === 'failed' && onRetry && (
+                  <p className="mt-1 text-[11px] text-red-600">
+                    не отправлено{' '}
+                    <button
+                      type="button"
+                      className="cursor-pointer font-medium underline"
+                      onClick={() => onRetry(message.id)}
+                    >
+                      Повторить
+                    </button>
                   </p>
                 )}
               </div>

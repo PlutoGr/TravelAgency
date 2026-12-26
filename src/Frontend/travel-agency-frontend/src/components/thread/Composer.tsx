@@ -272,7 +272,7 @@ export default function Composer({
               submit();
             }
           }}
-          className="max-h-[120px] min-h-[44px] flex-1 resize-none rounded-xl border border-sand bg-cream px-4 py-2.5 text-sm text-dark outline-none transition-colors placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+          className="max-h-[120px] min-h-[44px] flex-1 resize-none rounded-xl border border-sand bg-cream px-4 py-2.5 text-base text-dark outline-none transition-colors placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60 md:text-sm"
         />
         <button
           type="button"
@@ -324,7 +324,7 @@ export default function Composer({
                     submit();
                   }
                 }}
-                className="max-h-[120px] min-h-[44px] flex-1 resize-none rounded-xl border border-sand bg-cream px-4 py-2.5 text-sm text-dark outline-none transition-colors placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+                className="max-h-[120px] min-h-[44px] flex-1 resize-none rounded-xl border border-sand bg-cream px-4 py-2.5 text-base text-dark outline-none transition-colors placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60 md:text-sm"
               />
               <button
                 type="button"

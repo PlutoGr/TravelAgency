@@ -22,6 +22,7 @@ import ConversationPane, { type Viewer } from './ConversationPane';
 import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
 import { hasRight, RIGHT } from '@/domain/rights';
 import { useMessagesUiStore } from './messagesUiStore';
+import { useChatViewportLock } from './useChatViewportLock';
 
 type Audience = 'client' | 'staff';
 type StaffTab = 'mine' | 'all';
@@ -121,6 +122,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   }
 
   const timeZone = userTimeZone();
+  useChatViewportLock(true);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAppliedQuery(draftQuery.trim()), SEARCH_DEBOUNCE_MS);
@@ -320,7 +322,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   return (
     <section
       aria-label="Сообщения"
-      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white"
+      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white touch-manipulation"
     >
       <h1 className="sr-only">Сообщения</h1>
       <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
@@ -342,7 +344,7 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
                     }}
                     placeholder="Поиск чатов и сообщений"
                     aria-label="Поиск по чатам и сообщениям"
-                    className="w-full rounded-xl border border-sand bg-cream py-2.5 pl-10 pr-10 text-sm text-dark outline-none placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className="w-full rounded-xl border border-sand bg-cream py-2.5 pl-10 pr-10 text-base text-dark outline-none placeholder:text-warm-gray focus:border-primary focus:ring-2 focus:ring-primary/20 md:text-sm"
                   />
                   {draftQuery !== '' && (
                     <button

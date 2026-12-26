@@ -25,6 +25,7 @@ import { bookingEventContent } from './bookingEvent';
 import BookingJumpMenu from './BookingJumpMenu';
 import { BOOKING_JUMP_HIGHLIGHT_MS } from './bookingJump';
 import { DialogSearchBar } from './DialogSearchBar';
+import { useChatViewportLock } from './useChatViewportLock';
 import { useDialogSearch } from './useDialogSearch';
 import { useConversationSession, type SessionSend } from './useConversationSession';
 
@@ -128,6 +129,35 @@ function useFaces(messages: ThreadMessage[], viewer: Viewer) {
   return faces;
 }
 
+function useHeaderFace(details: ConversationDetails | null, viewerIsClient: boolean) {
+  const clientId = details?.clientId ?? '';
+  const managerId = details?.header.managerId ?? '';
+  const key = viewerIsClient ? `manager:${managerId}` : `client:${clientId}`;
+  const [face, setFace] = useState<{ key: string; src?: string }>({ key: '' });
+
+  useEffect(() => {
+    let cancelled = false;
+    const pending = viewerIsClient
+      ? managerId
+        ? getManagerCard(managerId).then((card) => card.avatarUrl)
+        : null
+      : clientId
+        ? getClientCard(clientId).then((card) => card.avatarUrl)
+        : null;
+    if (!pending) return;
+    pending
+      .then((avatarUrl) => {
+        if (!cancelled) setFace({ key, src: avatarUrl || undefined });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, key, managerId, viewerIsClient]);
+
+  return face.key === key ? face.src : undefined;
+}
+
 export default function ConversationPane({
   details,
   viewer,
@@ -167,6 +197,8 @@ export default function ConversationPane({
     onBeforeLoadOlder: () => feedRef.current?.captureOlderAnchor(),
   });
   const faces = useFaces(session.messages, viewer);
+  const headerSrc = useHeaderFace(details, viewerIsClient);
+  useChatViewportLock(true);
   const dialogSearch = useDialogSearch({
     conversationId: details?.id ?? null,
     exists: details?.exists === true,
@@ -302,6 +334,14 @@ export default function ConversationPane({
     ? managerName || details?.header.title || 'Турагентство'
     : publicName(details?.clientName) || 'Клиент';
   const eyebrow = viewerIsClient ? (managerName ? 'Ваш менеджер' : null) : 'Клиент';
+  const headerCard =
+    viewerIsClient && details?.header.managerId
+      ? { kind: 'manager' as const, id: details.header.managerId }
+      : !viewerIsClient && details?.clientId
+        ? { kind: 'client' as const, id: details.clientId }
+        : null;
+  const headerLabel =
+    headerCard?.kind === 'manager' ? `Карточка менеджера, ${title}` : headerCard ? `Карточка клиента, ${title}` : undefined;
 
   const feed: FeedMessage[] = useMemo(() => {
     let previousBooking: string | null | undefined;
@@ -423,20 +463,46 @@ export default function ConversationPane({
               <ChevronLeft size={22} aria-hidden />
             </button>
           )}
-          <Avatar name={title} size="md" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-heading text-sm font-semibold text-dark">{title}</p>
-            <p className="truncate text-xs text-warm-gray">
-              {session.typingName ? (
-                <span className="font-medium text-primary">{session.typingName} печатает…</span>
-              ) : (
-                status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
-              )}
-              {(session.typingName || status) && eyebrow ? ' · ' : ''}
-              {eyebrow}
-              {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
-            </p>
-          </div>
+          {headerCard ? (
+            <button
+              type="button"
+              aria-label={headerLabel}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1 py-0.5 text-left hover:bg-sand md:gap-2"
+              onClick={() => setCard(headerCard)}
+            >
+              <Avatar name={title} src={headerSrc} size="md" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-heading text-sm font-semibold text-dark">{title}</span>
+                <span className="block truncate text-xs text-warm-gray">
+                  {session.typingName ? (
+                    <span className="font-medium text-primary">{session.typingName} печатает…</span>
+                  ) : (
+                    status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
+                  )}
+                  {(session.typingName || status) && eyebrow ? ' · ' : ''}
+                  {eyebrow}
+                  {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
+                </span>
+              </span>
+            </button>
+          ) : (
+            <>
+              <Avatar name={title} src={headerSrc} size="md" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-heading text-sm font-semibold text-dark">{title}</p>
+                <p className="truncate text-xs text-warm-gray">
+                  {session.typingName ? (
+                    <span className="font-medium text-primary">{session.typingName} печатает…</span>
+                  ) : (
+                    status && <span className={session.presence.online ? 'text-olive-dark' : ''}>{status}</span>
+                  )}
+                  {(session.typingName || status) && eyebrow ? ' · ' : ''}
+                  {eyebrow}
+                  {!viewerIsClient && managerName ? ` · Менеджер: ${managerName}` : ''}
+                </p>
+              </div>
+            </>
+          )}
           {!lockBookingId && (
             <BookingJumpMenu
               bookings={details?.bookings ?? []}

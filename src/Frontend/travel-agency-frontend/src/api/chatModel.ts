@@ -405,11 +405,12 @@ export function dayLabel(iso: string, now: Date, timeZone: string): string {
   const today = calendarDay(now.toISOString(), timeZone);
   if (day === today) return 'Сегодня';
   if (day === shiftDay(today, -1)) return 'Вчера';
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
   return new Intl.DateTimeFormat('ru-RU', {
     timeZone,
     day: 'numeric',
     month: 'long',
-    year: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
   }).format(new Date(iso));
 }
 

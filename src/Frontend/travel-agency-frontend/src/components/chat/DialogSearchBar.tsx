@@ -75,7 +75,7 @@ export function DialogSearchBar({
         maxLength={DIALOG_QUERY_MAX}
         aria-label="Поиск в диалоге"
         placeholder="Поиск в диалоге"
-        className="min-w-0 flex-1 bg-transparent text-sm text-dark outline-none placeholder:text-warm-gray focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="min-w-0 flex-1 bg-transparent text-base text-dark outline-none placeholder:text-warm-gray focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:text-sm"
       />
       <span id={statusId} className="min-w-0 max-w-[9.5rem] truncate text-xs text-warm-gray" aria-live="polite" aria-atomic="true">
         {search.error ? 'Не удалось выполнить поиск' : search.counter}
