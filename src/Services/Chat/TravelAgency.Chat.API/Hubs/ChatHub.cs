@@ -132,8 +132,7 @@ public class ChatHub(
 
         var side = ChatAccessPolicy.IsClient(role) ? ChatRealtimeNames.ClientSide : ChatRealtimeNames.Agency;
         var name = await AuthorNameAsync(userId);
-        await Clients.OthersInGroup(ChatRealtimeNames.Conversation(conversationId))
-            .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+        await PublishTypingAsync(conversationId, conversation.ClientId, role, side, name);
     }
 
     private async Task PublishPresenceAsync(ChatConnectionChange? change)
@@ -165,7 +164,7 @@ public class ChatHub(
                 // и рассылать устаревший переход нельзя: нового пересечения нуля не будет.
                 if (change.NotifyUser && registry.AdmitUserPresence(change.UserId, change.Sequence, change.UserOnline))
                 {
-                    var recipients = await StaffWhoCanSeeAsync(change.UserId);
+                    var recipients = await StaffWhoCanSeeAsync(change.UserId, CancellationToken.None);
                     if (recipients.Count > 0)
                     {
                         await Clients.Clients(recipients).SendAsync(
@@ -259,7 +258,38 @@ public class ChatHub(
         return created;
     }
 
-    private async Task<IReadOnlyList<string>> StaffWhoCanSeeAsync(Guid clientId)
+    private async Task PublishTypingAsync(
+        Guid conversationId,
+        Guid clientId,
+        string role,
+        string side,
+        string name)
+    {
+        var recipients = (await StaffWhoCanSeeAsync(clientId, Context.ConnectionAborted))
+            .Where(connectionId => connectionId != Context.ConnectionId)
+            .ToList();
+        if (recipients.Count > 0)
+        {
+            await Clients.Clients(recipients).SendAsync(
+                ChatRealtimeNames.Typing,
+                conversationId,
+                side,
+                name,
+                Context.ConnectionAborted);
+        }
+
+        if (ChatAccessPolicy.IsClient(role))
+        {
+            await Clients.GroupExcept(ChatRealtimeNames.User(clientId), [Context.ConnectionId])
+                .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+            return;
+        }
+
+        await Clients.Group(ChatRealtimeNames.User(clientId))
+            .SendAsync(ChatRealtimeNames.Typing, conversationId, side, name, Context.ConnectionAborted);
+    }
+
+    private async Task<IReadOnlyList<string>> StaffWhoCanSeeAsync(Guid clientId, CancellationToken ct)
     {
         var allowed = new List<string>();
         foreach (var session in registry.StaffSessions())
@@ -280,12 +310,15 @@ public class ChatHub(
                         session.UserId,
                         session.Rights,
                         clientId,
-                        Context.ConnectionAborted))
+                        ct))
                     allowed.Add(session.ConnectionId);
             }
             catch (ServiceUnavailableException)
             {
-                // Без картины клиента присутствие чужого клиента сотруднику без права 1 не отдаём.
+                // Без картины клиента чужой чат сотруднику без права 1 не отдаём.
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
             }
         }
 

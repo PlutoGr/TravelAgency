@@ -134,6 +134,31 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
 
         var typing = async () => await staff.Connection.InvokeAsync("Typing", conversationId);
         await typing.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>();
+
+        await using var client = await Connect(clientId, AppRoles.Client, []);
+        await client.Connection.InvokeAsync("JoinConversation", conversationId);
+        await client.Connection.InvokeAsync("Typing", conversationId);
+        await NotSeenTyping(staff.Typing, conversationId);
+    }
+
+    [Fact]
+    public async Task FreeClientDisconnect_OfflinePresenceReachesManagerWithoutRight()
+    {
+        var withoutRight = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        await Seed(clientId);
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.ListManagerClientIdsAsync(withoutRight, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<Guid>.Ok([]));
+        _fixture.Factory.BookingGrpcClientMock
+            .Setup(x => x.GetClientBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RemoteList<ClientBookingSnapshot>.Ok([]));
+
+        await using var staff = await Connect(withoutRight, AppRoles.Manager, []);
+        var client = await Connect(clientId, AppRoles.Client, []);
+        await WaitPresence(staff.Presence, clientId, online: true);
+        await client.DisposeAsync();
+        await WaitPresence(staff.Presence, clientId, online: false);
     }
 
     [Fact]
@@ -164,7 +189,7 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         await using var open = await Connect(withRight, AppRoles.Manager, [ManagerRights.OthersClients]);
         await using var client = await Connect(clientId, AppRoles.Client, []);
 
-        await WaitPresence(open.Presence, clientId);
+        await WaitPresence(open.Presence, clientId, online: true);
         await NotSeenPresence(hidden.Presence, clientId);
     }
 
@@ -211,10 +236,8 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         var live = new Live(connection);
         connection.On<Guid, ConversationMessageDto>("MessageCreated", (_, message) => live.Messages.Enqueue(message));
         connection.On<string, bool, DateTime?>("Presence", (subject, online, _) =>
-        {
-            if (online)
-                live.Presence.Enqueue(subject);
-        });
+            live.Presence.Enqueue((subject, online)));
+        connection.On<Guid, string, string>("Typing", (id, _, _) => live.Typing.Enqueue(id));
         await connection.StartAsync();
         return live;
     }
@@ -251,12 +274,12 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         }
     }
 
-    private static async Task WaitPresence(ConcurrentQueue<string> queue, Guid clientId)
+    private static async Task WaitPresence(ConcurrentQueue<(string Subject, bool Online)> queue, Guid clientId, bool online)
     {
         var start = Stopwatch.StartNew();
         while (start.Elapsed < WaitLimit)
         {
-            if (queue.ToArray().Any(subject => subject == clientId.ToString()))
+            if (queue.ToArray().Any(item => item.Subject == clientId.ToString() && item.Online == online))
                 return;
             await Task.Delay(20);
         }
@@ -264,12 +287,22 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
         throw new TimeoutException("Присутствие не пришло.");
     }
 
-    private static async Task NotSeenPresence(ConcurrentQueue<string> queue, Guid clientId)
+    private static async Task NotSeenPresence(ConcurrentQueue<(string Subject, bool Online)> queue, Guid clientId)
     {
         var start = Stopwatch.StartNew();
         while (start.Elapsed < Quiet)
         {
-            queue.ToArray().Should().NotContain(clientId.ToString());
+            queue.ToArray().Should().NotContain(item => item.Subject == clientId.ToString());
+            await Task.Delay(20);
+        }
+    }
+
+    private static async Task NotSeenTyping(ConcurrentQueue<Guid> queue, Guid conversationId)
+    {
+        var start = Stopwatch.StartNew();
+        while (start.Elapsed < Quiet)
+        {
+            queue.ToArray().Should().NotContain(conversationId);
             await Task.Delay(20);
         }
     }
@@ -277,7 +310,8 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
     private sealed class Live(HubConnection connection) : IAsyncDisposable
     {
         public ConcurrentQueue<ConversationMessageDto> Messages { get; } = new();
-        public ConcurrentQueue<string> Presence { get; } = new();
+        public ConcurrentQueue<(string Subject, bool Online)> Presence { get; } = new();
+        public ConcurrentQueue<Guid> Typing { get; } = new();
         public HubConnection Connection => connection;
 
         public async ValueTask DisposeAsync()
