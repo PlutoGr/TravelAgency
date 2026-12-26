@@ -37,6 +37,8 @@ import {
   enqueueComposerFiles,
   readComposerDraft,
   removeComposerFile,
+  releaseHeldAttachments,
+  resetComposerSendOptions,
   restoreOutgoingAttachments,
   retryComposerFile,
   setComposerBatchSendMode,
@@ -564,6 +566,7 @@ export function useConversationSession(options: SessionOptions) {
           const already = confirmedByClientId(messagesRef.current, clientMessageId);
           if (already) {
             sentAny = true;
+            releaseHeldAttachments((chunks[index] ?? []).map((item) => item.mediaId));
             if (bornLater && !born) born = already;
             continue;
           }
@@ -573,6 +576,7 @@ export function useConversationSession(options: SessionOptions) {
             const delivered = confirmedByClientId(messagesRef.current, clientMessageId);
             if (delivered) {
               sentAny = true;
+              releaseHeldAttachments((chunks[index] ?? []).map((item) => item.mediaId));
               if (bornLater && !born) born = delivered;
               continue;
             }
@@ -608,7 +612,11 @@ export function useConversationSession(options: SessionOptions) {
             break;
           }
           sentAny = true;
+          releaseHeldAttachments((chunks[index] ?? []).map((item) => item.mediaId));
           if (bornLater && result.saved && !born) born = result.saved;
+        }
+        if (composerDraftEpoch() === started) {
+          resetComposerSendOptions(draftKey(optionsRef.current.conversationId, optionsRef.current.clientId));
         }
         if (!born && pendingBorn.current) born = pendingBorn.current;
         pendingBorn.current = null;

@@ -70,12 +70,28 @@ const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
 const waiting: UploadJob[] = [];
 /** Исходный файл по mediaId: после сбоя пачки черновик снова может сменить режим отправки. */
-const heldFiles = new Map<string, File>();
+const heldFiles = new Map<string, { file: File; switchable: boolean; sendAs: ChatSendAs }>();
 let epoch = 0;
 let sequence = 0;
 
-function holdFile(mediaId: string | null, file: File | null): void {
-  if (mediaId && file) heldFiles.set(mediaId, file);
+function holdFile(item: { mediaId: string | null; file: File | null; switchable: boolean; sendAs: ChatSendAs }): void {
+  if (item.mediaId && item.file) {
+    heldFiles.set(item.mediaId, { file: item.file, switchable: item.switchable, sendAs: item.sendAs });
+  }
+}
+
+export function releaseHeldAttachments(mediaIds: string[]): void {
+  for (const id of mediaIds) releaseFile(id);
+}
+
+export function resetComposerSendOptions(key: string): void {
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
+  if (!bucket || bucket.files.length > 0) return;
+  if (bucket.sendAs === 'photo' && bucket.grouped) return;
+  bucket.sendAs = 'photo';
+  bucket.grouped = true;
+  notify(name);
 }
 
 function releaseFile(mediaId: string | null): void {
@@ -319,16 +335,11 @@ export function takeOutgoing(key: string): {
   if (text === '' && ready.length === 0) return null;
   const retry = bucket.retry;
   const grouped = bucket.grouped || composerPhotoCount(ready) < 2;
-  for (const item of ready) holdFile(item.mediaId, item.file);
+  for (const item of ready) holdFile(item);
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
-  if (bucket.files.length === 0) {
-    bucket.sendAs = 'photo';
-    bucket.grouped = true;
-  } else {
-    syncGrouped(bucket);
-  }
+  if (bucket.files.length > 0) syncGrouped(bucket);
   notify(name);
   return {
     text,
@@ -394,7 +405,8 @@ export function restoreOutgoingAttachments(
   const name = resolveKey(key);
   const bucket = ensure(name);
   const rows: ComposerFile[] = attachments.map((item) => {
-    const file = heldFiles.get(item.mediaId) ?? null;
+    const held = heldFiles.get(item.mediaId);
+    const file = held?.file ?? null;
     return {
       key: nextKey(),
       name: item.fileName,
@@ -406,11 +418,13 @@ export function restoreOutgoingAttachments(
       canRetry: false,
       mediaId: item.mediaId,
       file,
-      sendAs: item.kind === 'image' ? 'photo' : 'file',
-      switchable: Boolean(file) && canSendChatPhoto(file ?? { type: item.contentType, name: item.fileName }),
+      sendAs: held?.sendAs ?? (item.kind === 'image' ? 'photo' : 'file'),
+      switchable: Boolean(held?.switchable),
     };
   });
   bucket.files = [...rows, ...bucket.files];
+  const restoredMode = rows.find((item) => item.switchable)?.sendAs;
+  if (restoredMode) bucket.sendAs = restoredMode;
   if (grouped != null) bucket.grouped = grouped;
   syncGrouped(bucket);
   notify(name);
@@ -651,7 +665,12 @@ async function finishUpload(
       await deleteChatAttachment(uploaded.id);
       return;
     }
-    holdFile(uploaded.id, file);
+    holdFile({
+      mediaId: uploaded.id,
+      file,
+      switchable: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.switchable ?? switchable,
+      sendAs: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.sendAs ?? sendAs,
+    });
     updateFile(key, fileKey, {
       phase: 'ready',
       progress: 100,
