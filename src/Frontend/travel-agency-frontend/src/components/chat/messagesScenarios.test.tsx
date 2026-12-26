@@ -2291,7 +2291,7 @@ function fileOf(name: string, size: number, type = 'text/plain'): File {
 }
 
 function fileInput(): HTMLInputElement {
-  const input = document.querySelector('input[type="file"]');
+  const input = document.querySelector('input[data-attach="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error('нет поля файла');
   return input;
 }
@@ -5224,18 +5224,21 @@ describe('файлы в переписке', () => {
     await screen.findByPlaceholderText('Введите сообщение...');
     await userEvent.upload(fileInput(), original);
 
-    expect(await screen.findByRole('group', { name: 'Режим отправки море.jpg' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Отправить море.jpg как фото' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: 'Параметры отправки' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Параметры отправки' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Сжатое фото' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'Отправить море.jpg как фото' })).not.toBeInTheDocument();
     await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(1));
     expect(compressChatPhoto).toHaveBeenCalled();
     expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[0]).toBe(compressed);
     expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).not.toMatchObject({ asFile: true });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Отправить море.jpg как файл' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Без сжатия' }));
     await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
     expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[0]).toBe(original);
     expect(vi.mocked(uploadChatAttachment).mock.calls[1]?.[1]).toMatchObject({ asFile: true });
-    expect(screen.getByRole('button', { name: 'Отправить море.jpg как файл' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Параметры отправки' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Без сжатия' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('GIF и PDF уходят без сжатия и без выбора режима', async () => {
@@ -5252,6 +5255,7 @@ describe('файлы в переписке', () => {
     await userEvent.upload(fileInput(), [gif, pdf]);
 
     expect(await screen.findByText('ход.gif')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Параметры отправки' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: /Режим отправки/ })).not.toBeInTheDocument();
     await waitFor(() => expect(uploadChatAttachment).toHaveBeenCalledTimes(2));
     expect(compressChatPhoto).not.toHaveBeenCalled();
@@ -5273,7 +5277,8 @@ describe('файлы в переписке', () => {
       send: (input) => sendConversationMessage('conv-1', input),
     });
     await userEvent.upload(fileInput(), photo);
-    expect(await screen.findByRole('button', { name: 'Отправить вид.png как файл' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Параметры отправки' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Без сжатия' })).toBeInTheDocument();
     managerPane.unmount();
     resetComposerDraftsForTests();
 
@@ -5282,7 +5287,8 @@ describe('файлы в переписке', () => {
       send: (input) => sendConversationMessage('conv-1', input),
     });
     await userEvent.upload(fileInput(), photo);
-    expect(await screen.findByRole('button', { name: 'Отправить вид.png как фото' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Параметры отправки' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Сжатое фото' })).toBeInTheDocument();
   });
 
   it('при многих выбранных файлах список ограничен и прокручивается, отправка уходит со всеми файлами', async () => {

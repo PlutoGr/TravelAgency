@@ -1,6 +1,6 @@
 import { ChatUploadError, deleteChatAttachment, uploadChatAttachment } from '@/api/chatAttachment';
 import { type ThreadAttachment } from '@/api/chatModel';
-import { canSendChatPhoto, compressChatPhoto } from '@/utils/compressChatPhoto';
+import { canSendChatPhoto, canSwitchChatPhotoMode, compressChatPhoto } from '@/utils/compressChatPhoto';
 import { guessAttachmentKind, localAttachmentProblem } from '@/utils/media';
 
 export type ChatSendAs = 'photo' | 'file';
@@ -17,6 +17,7 @@ export type ComposerFile = {
   mediaId: string | null;
   file: File | null;
   sendAs: ChatSendAs;
+  switchable: boolean;
 };
 
 export type ComposerRetry = {
@@ -30,6 +31,8 @@ export type ComposerSnapshot = {
   files: ComposerFile[];
   notice: string | null;
   retry: ComposerRetry | null;
+  sendAs: ChatSendAs;
+  grouped: boolean;
 };
 
 type Bucket = {
@@ -37,10 +40,19 @@ type Bucket = {
   files: ComposerFile[];
   notice: string | null;
   retry: ComposerRetry | null;
+  sendAs: ChatSendAs;
+  grouped: boolean;
 };
 
 const EMPTY_FILES: ComposerFile[] = [];
-const EMPTY: ComposerSnapshot = { text: '', files: EMPTY_FILES, notice: null, retry: null };
+const EMPTY: ComposerSnapshot = {
+  text: '',
+  files: EMPTY_FILES,
+  notice: null,
+  retry: null,
+  sendAs: 'photo',
+  grouped: true,
+};
 /** Одновременно грузятся не больше трёх файлов; остальные ждут в очереди. */
 export const CHAT_ATTACHMENT_UPLOAD_CONCURRENCY = 3;
 
@@ -57,8 +69,34 @@ const listeners = new Map<string, Set<() => void>>();
 const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
 const waiting: UploadJob[] = [];
+/** Исходный файл по mediaId: после сбоя пачки черновик снова может сменить режим отправки. */
+const heldFiles = new Map<string, { file: File; switchable: boolean; sendAs: ChatSendAs }>();
 let epoch = 0;
 let sequence = 0;
+
+function holdFile(item: { mediaId: string | null; file: File | null; switchable: boolean; sendAs: ChatSendAs }): void {
+  if (item.mediaId && item.file) {
+    heldFiles.set(item.mediaId, { file: item.file, switchable: item.switchable, sendAs: item.sendAs });
+  }
+}
+
+export function releaseHeldAttachments(mediaIds: string[]): void {
+  for (const id of mediaIds) releaseFile(id);
+}
+
+export function resetComposerSendOptions(key: string): void {
+  const name = resolveKey(key);
+  const bucket = buckets.get(name);
+  if (!bucket || bucket.files.length > 0) return;
+  if (bucket.sendAs === 'photo' && bucket.grouped) return;
+  bucket.sendAs = 'photo';
+  bucket.grouped = true;
+  notify(name);
+}
+
+function releaseFile(mediaId: string | null): void {
+  if (mediaId) heldFiles.delete(mediaId);
+}
 
 function resolveKey(key: string): string {
   let current = key;
@@ -158,19 +196,56 @@ export function enqueueComposerFiles(
       canRetry: false,
       mediaId: null,
       file: problem ? null : file,
-      sendAs: canSendChatPhoto(file) ? 'photo' : 'file',
+      sendAs: canSendChatPhoto(file) ? bucket.sendAs : 'file',
+      switchable: canSendChatPhoto(file),
     };
     added.push(row);
   }
   bucket.files = [...bucket.files, ...added];
+  syncGrouped(bucket);
   for (const row of added) {
     if (row.phase === 'queued' && row.file) {
       waiting.push({ key: name, fileKey: row.key, file: row.file, target, started });
+      if (row.switchable) void markSwitchable(name, row.key, row.file, target, started);
     }
   }
   pumpUploads();
   notify(name);
   return null;
+}
+
+export function setComposerBatchSendMode(
+  key: string,
+  sendAs: ChatSendAs,
+  target: { clientId: string | null },
+): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  if (bucket.sendAs !== sendAs) {
+    bucket.sendAs = sendAs;
+    notify(name);
+  }
+  for (const row of bucket.files) {
+    if (!row.switchable || !row.file) continue;
+    setComposerSendMode(name, row.key, sendAs, target);
+  }
+}
+
+export function setComposerGrouped(key: string, grouped: boolean): void {
+  const name = resolveKey(key);
+  const bucket = ensure(name);
+  const next = grouped || composerPhotoCount(bucket.files) < 2;
+  if (bucket.grouped === next) return;
+  bucket.grouped = next;
+  notify(name);
+}
+
+export function composerPhotoCount(files: { contentType: string; name: string; file: File | null }[]): number {
+  return files.filter((item) => isComposerPhoto(item)).length;
+}
+
+export function composerHasSwitchablePhoto(files: { switchable: boolean }[]): boolean {
+  return files.some((item) => item.switchable);
 }
 
 export function setComposerSendMode(
@@ -182,7 +257,7 @@ export function setComposerSendMode(
   const name = resolveKey(key);
   const bucket = buckets.get(name);
   const row = bucket?.files.find((item) => item.key === fileKey);
-  if (!row?.file || !canSendChatPhoto(row.file) || row.sendAs === sendAs) return;
+  if (!row?.file || !row.switchable || !canSendChatPhoto(row.file) || row.sendAs === sendAs) return;
   dropWaiting(fileKey);
   stops.get(fileKey)?.abort();
   stops.delete(fileKey);
@@ -199,6 +274,7 @@ export function setComposerSendMode(
     name: row.file.name || row.name,
   });
   waiting.push({ key: name, fileKey, file: row.file, target, started: epoch });
+  releaseFile(previousId);
   if (previousId) void deleteChatAttachment(previousId);
   pumpUploads();
 }
@@ -227,7 +303,12 @@ export function removeComposerFile(key: string, fileKey: string): void {
   stops.get(fileKey)?.abort();
   stops.delete(fileKey);
   bucket.files = bucket.files.filter((item) => item.key !== fileKey);
+  syncGrouped(bucket);
+  if (!composerHasSwitchablePhoto(bucket.files)) {
+    bucket.sendAs = 'photo';
+  }
   notify(name);
+  releaseFile(row.mediaId);
   if (row.mediaId) void deleteChatAttachment(row.mediaId);
   pumpUploads();
 }
@@ -241,6 +322,7 @@ export function takeOutgoing(key: string): {
   text: string;
   attachments: ThreadAttachment[];
   retry: ComposerRetry | null;
+  grouped: boolean;
 } | null {
   const name = resolveKey(key);
   const bucket = buckets.get(name);
@@ -252,13 +334,27 @@ export function takeOutgoing(key: string): {
   const text = bucket.text.trim();
   if (text === '' && ready.length === 0) return null;
   const retry = bucket.retry;
+  const grouped = bucket.grouped || composerPhotoCount(ready) < 2;
+  for (const item of ready) holdFile(item);
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
+  // Если среди оставшихся файлов нет переключаемого фото, режим снова сжатый.
+  // Оставшееся переключаемое фото сохраняет «Без сжатия» и группировку.
+  // При сбое restoreOutgoingAttachments вернёт режим и группировку неудавшейся пачки.
+  if (!composerHasSwitchablePhoto(bucket.files)) {
+    bucket.sendAs = 'photo';
+  }
+  if (bucket.files.length === 0) {
+    bucket.grouped = true;
+  } else {
+    syncGrouped(bucket);
+  }
   notify(name);
   return {
     text,
     retry,
+    grouped,
     attachments: ready.map((item) => ({
       mediaId: item.mediaId ?? '',
       fileName: item.name,
@@ -285,6 +381,8 @@ export function settleDeliveredComposerMessage(
   const drop = new Set(message.attachments.map((item) => item.mediaId).filter((id) => id !== ''));
   if (drop.size > 0) {
     bucket.files = bucket.files.filter((item) => !(item.mediaId && drop.has(item.mediaId)));
+    for (const id of drop) releaseFile(id);
+    syncGrouped(bucket);
   }
   if (bucket.retry && message.clientMessageId && bucket.retry.clientMessageId === message.clientMessageId) {
     if (bucket.text === bucket.retry.text) bucket.text = '';
@@ -308,24 +406,37 @@ export function settleDeliveredComposerMessage(
 }
 
 /** Возвращает уже загруженные файлы в черновик, сохраняя их порядок перед новыми строками. */
-export function restoreOutgoingAttachments(key: string, attachments: ThreadAttachment[]): void {
+export function restoreOutgoingAttachments(
+  key: string,
+  attachments: ThreadAttachment[],
+  grouped?: boolean,
+): void {
   if (attachments.length === 0) return;
   const name = resolveKey(key);
   const bucket = ensure(name);
-  const rows: ComposerFile[] = attachments.map((item) => ({
-    key: nextKey(),
-    name: item.fileName,
-    sizeBytes: item.sizeBytes,
-    contentType: item.contentType,
-    phase: 'ready',
-    progress: 100,
-    error: null,
-    canRetry: false,
-    mediaId: item.mediaId,
-    file: null,
-    sendAs: item.kind === 'image' ? 'photo' : 'file',
-  }));
+  const rows: ComposerFile[] = attachments.map((item) => {
+    const held = heldFiles.get(item.mediaId);
+    const file = held?.file ?? null;
+    return {
+      key: nextKey(),
+      name: item.fileName,
+      sizeBytes: item.sizeBytes,
+      contentType: item.contentType,
+      phase: 'ready',
+      progress: 100,
+      error: null,
+      canRetry: false,
+      mediaId: item.mediaId,
+      file,
+      sendAs: held?.sendAs ?? (item.kind === 'image' ? 'photo' : 'file'),
+      switchable: Boolean(held?.switchable),
+    };
+  });
   bucket.files = [...rows, ...bucket.files];
+  const restoredMode = rows.find((item) => item.switchable)?.sendAs;
+  if (restoredMode) bucket.sendAs = restoredMode;
+  if (grouped != null) bucket.grouped = grouped;
+  syncGrouped(bucket);
   notify(name);
 }
 
@@ -342,8 +453,13 @@ export function adoptComposerDraft(from: string, to: string): void {
   if (target.text === '') target.text = source.text;
   if (target.notice == null) target.notice = source.notice;
   if (target.retry == null) target.retry = source.retry;
+  if (target.files.length === 0) {
+    target.sendAs = source.sendAs;
+    target.grouped = source.grouped;
+  }
   const present = new Set(target.files.map((item) => item.key));
   target.files = [...target.files, ...source.files.filter((item) => !present.has(item.key))];
+  syncGrouped(target);
   buckets.delete(sourceKey);
   notify(sourceKey);
   notify(targetKey);
@@ -368,6 +484,7 @@ export function discardComposerDrafts(): Promise<void> {
   }
   buckets.clear();
   moved.clear();
+  heldFiles.clear();
   for (const key of keys) notify(key);
   for (const id of ids) void deleteChatAttachment(id);
   return Promise.resolve();
@@ -380,13 +497,57 @@ export function resetComposerDraftsForTests(): void {
   stops.clear();
   buckets.clear();
   moved.clear();
+  heldFiles.clear();
   listeners.clear();
+}
+
+function isComposerPhoto(item: { contentType: string; name: string; file: File | null }): boolean {
+  const type = item.file?.type || item.contentType;
+  return guessAttachmentKind(type) === 'image' || canSendChatPhoto({ type, name: item.name });
+}
+
+function syncGrouped(bucket: Bucket): void {
+  if (composerPhotoCount(bucket.files) < 2) bucket.grouped = true;
+}
+
+async function markSwitchable(
+  key: string,
+  fileKey: string,
+  file: File,
+  target: { clientId: string | null },
+  started: number,
+): Promise<void> {
+  const switchable = await canSwitchChatPhotoMode(file);
+  if (started !== epoch) return;
+  const found = locate(key, fileKey);
+  const row = found?.bucket.files.find((item) => item.key === fileKey);
+  if (!found || !row) return;
+  if (row.switchable === switchable) return;
+  if (switchable) {
+    updateFile(found.name, fileKey, { switchable: true });
+    return;
+  }
+  const previousId = row.mediaId;
+  dropWaiting(fileKey);
+  stops.get(fileKey)?.abort();
+  stops.delete(fileKey);
+  updateFile(found.name, fileKey, {
+    switchable: false,
+    sendAs: 'photo',
+    phase: row.file ? 'queued' : row.phase,
+    progress: 0,
+    mediaId: row.file ? null : row.mediaId,
+  });
+  if (row.file) waiting.push({ key: found.name, fileKey, file: row.file, target, started: epoch });
+  if (previousId && row.file) releaseFile(previousId);
+  if (previousId && row.file) void deleteChatAttachment(previousId);
+  pumpUploads();
 }
 
 function ensure(key: string): Bucket {
   const existing = buckets.get(key);
   if (existing) return existing;
-  const created: Bucket = { text: '', files: [], notice: null, retry: null };
+  const created: Bucket = { text: '', files: [], notice: null, retry: null, sendAs: 'photo', grouped: true };
   buckets.set(key, created);
   return created;
 }
@@ -488,7 +649,9 @@ async function finishUpload(
   try {
     const current = locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey);
     const sendAs = current?.sendAs ?? 'file';
-    const prepared = sendAs === 'photo' ? (await compressChatPhoto(file)).file : file;
+    const switchable = current?.switchable ?? canSendChatPhoto(file);
+    const asPhoto = sendAs === 'photo' && switchable;
+    const prepared = asPhoto ? (await compressChatPhoto(file)).file : file;
     if (started !== epoch || controller.signal.aborted || !locate(key, fileKey)) return;
     if (prepared !== file) {
       updateFile(key, fileKey, {
@@ -498,7 +661,7 @@ async function finishUpload(
     }
     const uploaded = await uploadChatAttachment(prepared, {
       clientId: target.clientId,
-      asFile: sendAs === 'file' && canSendChatPhoto(file),
+      asFile: sendAs === 'file' && switchable,
       signal: controller.signal,
       onProgress: (ratio) => {
         if (started !== epoch || controller.signal.aborted) return;
@@ -512,6 +675,12 @@ async function finishUpload(
       await deleteChatAttachment(uploaded.id);
       return;
     }
+    holdFile({
+      mediaId: uploaded.id,
+      file,
+      switchable: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.switchable ?? switchable,
+      sendAs: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.sendAs ?? sendAs,
+    });
     updateFile(key, fileKey, {
       phase: 'ready',
       progress: 100,
