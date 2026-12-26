@@ -47,6 +47,20 @@ describe('compressChatPhoto helpers', () => {
     expect(canSendChatPhoto({ type: '', name: 'снимок.JPG' })).toBe(true);
   });
 
+  it('считает HEIC и HEIF фото по MIME и по расширению без типа', () => {
+    expect(canSendChatPhoto({ type: 'image/heic' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'image/heif' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'image/heic-sequence' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'image/heif-sequence' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'IMAGE/HEIC' })).toBe(true);
+    expect(canSendChatPhoto({ type: '', name: 'море.heic' })).toBe(true);
+    expect(canSendChatPhoto({ type: '', name: 'море.HEIF' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'application/octet-stream', name: 'снимок.heic' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'application/octet-stream', name: 'снимок.heif' })).toBe(true);
+    expect(canSendChatPhoto({ type: 'application/octet-stream', name: 'архив.bin' })).toBe(false);
+    expect(canSendChatPhoto({ type: 'application/pdf', name: 'море.heic' })).toBe(false);
+  });
+
   it('уменьшает длинную сторону до 1600 и не увеличивает маленькое фото', () => {
     expect(fitChatPhotoSize(4000, 3000)).toEqual({ width: 1600, height: 1200 });
     expect(fitChatPhotoSize(800, 600)).toEqual({ width: 800, height: 600 });

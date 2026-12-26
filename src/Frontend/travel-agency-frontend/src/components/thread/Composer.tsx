@@ -13,10 +13,11 @@ export type ComposerAttachment = {
   sizeBytes: number;
   contentType: string;
   file: File | null;
-  phase: 'queued' | 'uploading' | 'ready' | 'error';
+  phase: 'preparing' | 'queued' | 'uploading' | 'ready' | 'error';
   progress: number;
   error: string | null;
   canRetry: boolean;
+  previewFile?: File | null;
   sendAs?: 'photo' | 'file';
   switchable?: boolean;
 };
@@ -114,7 +115,9 @@ export default function Composer({
   const finePointer = useDesktopAttach();
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const pending = attachments.some((item) => item.phase === 'uploading' || item.phase === 'queued');
+  const pending = attachments.some(
+    (item) => item.phase === 'uploading' || item.phase === 'queued' || item.phase === 'preparing',
+  );
   const hasReady = attachments.some((item) => item.phase === 'ready');
   const canSend = !disabled && !pending && (value.trim() !== '' || hasReady);
   const hint = placeholder ?? (attachments.length > 0 ? 'Добавьте подпись...' : 'Введите сообщение...');
@@ -522,14 +525,16 @@ function AttachmentPreview({
   );
 }
 
-function useLocalImagePreview(file: File | null, contentType: string): string | null {
+function useLocalImagePreview(file: File | null, previewFile: File | null, contentType: string): string | null {
   const [url, setUrl] = useState<string | null>(null);
+  const source = previewFile ?? file;
+  const sourceType = previewFile?.type || contentType || file?.type || '';
   useEffect(() => {
     let cancelled = false;
     const apply = (value: string | null) => {
       if (!cancelled) setUrl(value);
     };
-    if (!file || guessAttachmentKind(contentType || file.type) !== 'image') {
+    if (!source || guessAttachmentKind(sourceType) !== 'image') {
       queueMicrotask(() => apply(null));
       return () => {
         cancelled = true;
@@ -541,13 +546,13 @@ function useLocalImagePreview(file: File | null, contentType: string): string | 
         cancelled = true;
       };
     }
-    const next = URL.createObjectURL(file);
+    const next = URL.createObjectURL(source);
     queueMicrotask(() => apply(next));
     return () => {
       cancelled = true;
       URL.revokeObjectURL(next);
     };
-  }, [file, contentType]);
+  }, [source, sourceType]);
   return url;
 }
 
@@ -560,16 +565,19 @@ function AttachmentChip({
   onRemove?: (key: string) => void;
   onRetry?: (key: string) => void;
 }) {
-  const preview = useLocalImagePreview(item.file, item.contentType);
+  const preview = useLocalImagePreview(item.file, item.previewFile ?? null, item.contentType);
   const failed = item.phase === 'error';
+  const preparing = item.phase === 'preparing';
   const waiting = item.phase === 'queued';
   const status = failed
     ? item.error || 'Не удалось загрузить файл.'
-    : waiting
-      ? `${formatByteSize(item.sizeBytes)} · ожидает загрузки`
-      : item.phase === 'uploading'
-        ? `${formatByteSize(item.sizeBytes)} · ${item.progress}%`
-        : `${formatByteSize(item.sizeBytes)} · готов к отправке`;
+    : preparing
+      ? `${formatByteSize(item.sizeBytes)} · подготовка фото`
+      : waiting
+        ? `${formatByteSize(item.sizeBytes)} · ожидает загрузки`
+        : item.phase === 'uploading'
+          ? `${formatByteSize(item.sizeBytes)} · ${item.progress}%`
+          : `${formatByteSize(item.sizeBytes)} · готов к отправке`;
   return (
     <div
       className={clsx(
@@ -577,13 +585,18 @@ function AttachmentChip({
         failed ? 'border-terracotta/40 bg-terracotta/10' : 'border-sand bg-cream',
       )}
     >
-      {preview && (
+      {preview ? (
         <img
           src={preview}
           alt={`Превью ${item.name}`}
           className="h-12 w-12 shrink-0 rounded-lg object-cover"
         />
-      )}
+      ) : preparing ? (
+        <span
+          className="h-12 w-12 shrink-0 animate-pulse rounded-lg bg-sand"
+          aria-label={`Подготовка фото ${item.name}`}
+        />
+      ) : null}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-dark" title={item.name}>
           {item.name}
