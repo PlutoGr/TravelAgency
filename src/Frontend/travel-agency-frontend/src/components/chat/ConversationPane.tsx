@@ -212,10 +212,12 @@ export default function ConversationPane({
     let inflight = false;
     const markStalled = () => {
       const now = Date.now();
+      const pending = new Set(pendingKey === '' ? [] : pendingKey.split(','));
       setStalledIds((prev) => {
         let changed = false;
         const next = { ...prev };
         for (const [id, started] of pendingSince.current) {
+          if (!pending.has(id)) continue;
           if (now - started >= SCAN_STALL_MS && !next[id]) {
             next[id] = true;
             changed = true;
@@ -255,16 +257,18 @@ export default function ConversationPane({
       window.clearInterval(stall);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [hasPending, patchScan, unknownIds.join(',')]);
+  }, [hasPending, patchScan, pendingKey, unknownIds.join(',')]);
 
   const retryScan = (id: string) => {
-    pendingSince.current.set(id, Date.now());
-    setStalledIds((prev) => {
-      if (!prev[id]) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+    if (pendingIds.includes(id) || stalledIds[id]) {
+      pendingSince.current.set(id, Date.now());
+      setStalledIds((prev) => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     void getMediaFileStatuses([id])
       .then((updates) => patchScan(updates))
       .catch(() => {});

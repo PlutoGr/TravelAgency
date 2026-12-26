@@ -3514,6 +3514,58 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('повтор неизвестного статуса не останавливает последующую проверку', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'unknown-retry', text: 'файл' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-unknown',
+              fileName: 'Живой.pdf',
+              sizeBytes: 20,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'unknown',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(getMediaFileStatuses).mockResolvedValue([{ id: 'media-unknown', scanStatus: 'unknown' }]);
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Статус неизвестен')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120000);
+      });
+      vi.mocked(getMediaFileStatuses).mockResolvedValue([{ id: 'media-unknown', scanStatus: 'pending' }]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByText(/Проверяется/)).toBeInTheDocument();
+      expect(screen.queryByText('Проверка затянулась')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [
