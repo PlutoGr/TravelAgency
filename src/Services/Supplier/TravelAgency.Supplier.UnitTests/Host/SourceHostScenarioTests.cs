@@ -140,6 +140,72 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
     }
 
     [Fact]
+    public async Task ConcurrentCalls_StayWithinMaxConcurrentSearches()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100, maxConcurrentSearches: 2);
+        var holds = Enumerable.Range(0, 4).Select(_ => _kit.Adapter.EnqueueHold()).ToArray();
+        var tasks = Enumerable.Range(0, 4).Select(_ => Call(BudgetShareKind.Visitors)).ToArray();
+
+        await HostWait.UntilAsync(() => _kit.Adapter.Calls >= 2);
+        await Task.Delay(80);
+        _kit.Adapter.Calls.Should().Be(2);
+
+        foreach (var hold in holds)
+            hold.TrySetResult();
+        await Task.WhenAll(tasks);
+        _kit.Adapter.Calls.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Reload_DoesNotDisposeConcurrencyWhileCallIsRunning()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100, maxConcurrentSearches: 2);
+        var hold = _kit.Adapter.EnqueueHold();
+        var call = Call(BudgetShareKind.Visitors);
+        await HostWait.UntilAsync(() => _kit.Adapter.Calls >= 1);
+
+        await _kit.WithDbAsync(async db =>
+        {
+            var source = await db.Sources.SingleAsync(s => s.Id == _kit.SourceId);
+            source.MaxConcurrentSearches = 3;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await _kit.Host.ReloadAsync(CancellationToken.None);
+
+        hold.TrySetResult();
+        await call;
+        _kit.Adapter.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ParallelStartRun_CreatesSingleRunningRow()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
+        var hold = _kit.Adapter.EnqueueHold();
+        var first = _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
+        var second = _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
+        var ids = await Task.WhenAll(first, second);
+
+        ids[0].Should().Be(ids[1]);
+        var running = await _kit.WithDbAsync(async db =>
+            await db.Runs.CountAsync(r => r.SourceId == _kit.SourceId && r.JobKind == JobKinds.Health && r.Status == "running"));
+        running.Should().Be(1);
+
+        hold.TrySetResult();
+        for (var i = 0; i < 50; i++)
+        {
+            var status = await _kit.WithDbAsync(async db =>
+                (await db.Runs.SingleAsync(r => r.Id == ids[0])).Status);
+            if (status != "running")
+                return;
+            await Task.Delay(40);
+        }
+
+        throw new TimeoutException("Запуск не завершился.");
+    }
+
+    [Fact]
     public async Task Tk5_CredentialsStayOutOfDatabaseAndErrors()
     {
         await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 20);

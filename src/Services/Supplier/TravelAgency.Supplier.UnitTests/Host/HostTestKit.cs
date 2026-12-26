@@ -70,7 +70,7 @@ public sealed class HostTestKit : IAsyncLifetime
 
     public ISourceHost Host => Services.GetRequiredService<ISourceHost>();
 
-    public async Task ResetAsync(int perMinuteLimit = 2, int dailyBudget = 20)
+    public async Task ResetAsync(int perMinuteLimit = 2, int dailyBudget = 20, int maxConcurrentSearches = 8)
     {
         Adapter.Reset();
         await using var scope = Services.CreateAsyncScope();
@@ -82,6 +82,7 @@ public sealed class HostTestKit : IAsyncLifetime
         source.DisabledUntil = null;
         source.ConsecutiveFailures = 0;
         source.PerMinuteLimit = perMinuteLimit;
+        source.MaxConcurrentSearches = maxConcurrentSearches;
         source.DailyBudget = dailyBudget;
         source.BudgetShares = """{"visitors":60,"background":25,"actualization":15}""";
         source.BudgetTimezone = "Europe/Moscow";
@@ -108,7 +109,9 @@ public sealed class HostTestKit : IAsyncLifetime
 public sealed class ControllableAdapter : ISourceAdapter
 {
     private readonly Queue<Func<CancellationToken, Task>> _script = new();
-    public int Calls { get; private set; }
+    private readonly object _sync = new();
+    private int _calls;
+    public int Calls => Volatile.Read(ref _calls);
     public List<DateTimeOffset> CallTimes { get; } = [];
     public TimeProvider? Clock { get; set; }
 
@@ -121,28 +124,63 @@ public sealed class ControllableAdapter : ISourceAdapter
 
     public void Reset()
     {
-        Calls = 0;
-        CallTimes.Clear();
-        _script.Clear();
-        HealthMessage = null;
+        lock (_sync)
+        {
+            _calls = 0;
+            CallTimes.Clear();
+            _script.Clear();
+            HealthMessage = null;
+        }
     }
 
-    public void EnqueueFailure(Exception error) => _script.Enqueue(_ => Task.FromException(error));
-
-    public void EnqueueHang() => _script.Enqueue(async ct =>
+    public void EnqueueFailure(Exception error)
     {
-        var hang = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var _ = ct.Register(() => hang.TrySetCanceled(ct));
-        await hang.Task;
-    });
+        lock (_sync)
+            _script.Enqueue(_ => Task.FromException(error));
+    }
+
+    public void EnqueueHang()
+    {
+        lock (_sync)
+        {
+            _script.Enqueue(async ct =>
+            {
+                var hang = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using var _ = ct.Register(() => hang.TrySetCanceled(ct));
+                await hang.Task;
+            });
+        }
+    }
+
+    public TaskCompletionSource EnqueueHold()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            _script.Enqueue(async ct =>
+            {
+                await using var _ = ct.Register(() => hold.TrySetCanceled(ct));
+                await hold.Task;
+            });
+        }
+
+        return hold;
+    }
 
     private async Task BeforeCall(CancellationToken ct)
     {
-        Calls++;
-        if (Clock is not null)
-            CallTimes.Add(Clock.GetUtcNow());
-        if (_script.Count > 0)
-            await _script.Dequeue()(ct);
+        Func<CancellationToken, Task>? next = null;
+        lock (_sync)
+        {
+            Interlocked.Increment(ref _calls);
+            if (Clock is not null)
+                CallTimes.Add(Clock.GetUtcNow());
+            if (_script.Count > 0)
+                next = _script.Dequeue();
+        }
+
+        if (next is not null)
+            await next(ct);
         ct.ThrowIfCancellationRequested();
     }
 

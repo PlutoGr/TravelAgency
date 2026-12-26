@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
@@ -102,14 +103,12 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             throw new AppValidationException("Неизвестный вид задачи.");
 
         var source = await LoadSourceAsync(sourceId, cancellationToken);
-        var runId = Guid.NewGuid();
-        await using (var scope = _scopes.CreateAsyncScope())
+        for (var attempt = 0; attempt < 3; attempt++)
         {
+            var runId = Guid.NewGuid();
+            await using var scope = _scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-            var running = await db.Runs.AsNoTracking()
-                .Where(r => r.SourceId == source.Id && r.JobKind == jobKind && r.Status == RunStatuses.Running)
-                .Select(r => r.Id)
-                .FirstOrDefaultAsync(cancellationToken);
+            var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
             if (running != Guid.Empty)
                 return running;
 
@@ -121,12 +120,47 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                 StartedAt = _clock.GetUtcNow(),
                 Status = RunStatuses.Running
             });
-            await db.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            {
+                continue;
+            }
+
+            var counter = new RequestCounter();
+            _ = Task.Run(() => ExecuteRunAsync(runId, source.Id, jobKind, counter), CancellationToken.None);
+            return runId;
         }
 
-        var counter = new RequestCounter();
-        _ = Task.Run(() => ExecuteRunAsync(runId, source.Id, jobKind, counter), CancellationToken.None);
-        return runId;
+        await using (var scope = _scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
+            if (running != Guid.Empty)
+                return running;
+        }
+
+        throw new SourceUnavailableException("Не удалось начать запуск источника.");
+    }
+
+    private static async Task<Guid> FindRunningAsync(
+        SupplierDbContext db, Guid sourceId, string jobKind, CancellationToken cancellationToken)
+        => await db.Runs.AsNoTracking()
+            .Where(r => r.SourceId == sourceId && r.JobKind == jobKind && r.Status == RunStatuses.Running)
+            .Select(r => r.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static bool IsUniqueViolation(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.UniqueViolation)
+                return true;
+        }
+
+        return false;
     }
 
     internal async Task ExecuteRunAsync(Guid runId, Guid sourceId, string jobKind, RequestCounter counter)
@@ -675,14 +709,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
+        private readonly ConcurrentDictionary<Task, byte> _inflight = new();
 
         public Channel<IHostWorkItem> Queue { get; }
-        public SemaphoreSlim Concurrency { get; private set; }
+        public ConcurrencyGate Concurrency { get; }
         public List<DateTimeOffset> Window { get; } = [];
         public object RateLock { get; } = new();
         public DateTimeOffset? PausedUntil { get; set; }
         private int _admitted;
-        private int _concurrency = 8;
 
         public void ResetLimits()
         {
@@ -701,8 +735,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                 SingleReader = true,
                 SingleWriter = false
             });
-            _concurrency = Math.Max(1, concurrency);
-            Concurrency = new SemaphoreSlim(_concurrency, _concurrency);
+            Concurrency = new ConcurrencyGate(Math.Max(1, concurrency));
             _loop = Task.Run(() => LoopAsync(sourceId, processor));
         }
 
@@ -717,23 +750,24 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
         public void ReleaseAdmit() => Interlocked.Decrement(ref _admitted);
 
-        public void SetConcurrency(int concurrency)
-        {
-            var next = Math.Max(1, concurrency);
-            if (next == _concurrency)
-                return;
-            _concurrency = next;
-            var previous = Concurrency;
-            Concurrency = new SemaphoreSlim(next, next);
-            previous.Dispose();
-        }
+        public void SetConcurrency(int concurrency) => Concurrency.SetLimit(concurrency);
 
         private async Task LoopAsync(Guid sourceId, Func<Guid, IHostWorkItem, Task> processor)
         {
             try
             {
                 await foreach (var item in Queue.Reader.ReadAllAsync(_cts.Token))
-                    await processor(sourceId, item);
+                {
+                    var work = processor(sourceId, item);
+                    _inflight[work] = 0;
+                    _ = work.ContinueWith(
+                        completed => _inflight.TryRemove(completed, out _),
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    if (work.IsCompleted)
+                        _inflight.TryRemove(work, out _);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -745,8 +779,83 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             Queue.Writer.TryComplete();
             _cts.Cancel();
             try { await _loop; } catch (OperationCanceledException) { }
+            try { await Task.WhenAll(_inflight.Keys); } catch (Exception) { }
             _cts.Dispose();
-            Concurrency.Dispose();
+        }
+    }
+
+    internal sealed class ConcurrencyGate
+    {
+        private readonly object _sync = new();
+        private readonly LinkedList<TaskCompletionSource> _waiters = new();
+        private int _limit;
+        private int _inUse;
+
+        public ConcurrencyGate(int limit) => _limit = Math.Max(1, limit);
+
+        public void SetLimit(int limit)
+        {
+            lock (_sync)
+            {
+                _limit = Math.Max(1, limit);
+                Pulse();
+            }
+        }
+
+        public async Task WaitAsync(CancellationToken cancellationToken)
+        {
+            TaskCompletionSource waiter;
+            lock (_sync)
+            {
+                if (_inUse < _limit)
+                {
+                    _inUse++;
+                    return;
+                }
+
+                waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.AddLast(waiter);
+            }
+
+            await using var registration = cancellationToken.Register(
+                static state => ((TaskCompletionSource)state!).TrySetCanceled(),
+                waiter);
+            try
+            {
+                await waiter.Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                lock (_sync)
+                {
+                    if (_waiters.Remove(waiter))
+                        throw;
+                    _inUse--;
+                    Pulse();
+                }
+
+                throw;
+            }
+        }
+
+        public void Release()
+        {
+            lock (_sync)
+            {
+                if (_inUse > 0)
+                    _inUse--;
+                Pulse();
+            }
+        }
+
+        private void Pulse()
+        {
+            while (_inUse < _limit && _waiters.First is { } node)
+            {
+                _waiters.RemoveFirst();
+                if (node.Value.TrySetResult())
+                    _inUse++;
+            }
         }
     }
 }

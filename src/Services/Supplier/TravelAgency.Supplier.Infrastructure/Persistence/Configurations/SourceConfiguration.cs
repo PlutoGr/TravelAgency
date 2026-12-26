@@ -78,6 +78,10 @@ public sealed class SourceRunConfiguration : IEntityTypeConfiguration<SourceRun>
         builder.Property(x => x.ErrorKind).HasColumnName("error_kind").HasMaxLength(32);
         builder.Property(x => x.ErrorMessage).HasColumnName("error_message").HasMaxLength(1000);
         builder.HasIndex(x => x.StartedAt);
+        builder.HasIndex(x => new { x.SourceId, x.JobKind })
+            .IsUnique()
+            .HasFilter("status = 'running'")
+            .HasDatabaseName("IX_runs_source_id_job_kind_running");
         builder.HasOne<Source>().WithMany().HasForeignKey(x => x.SourceId);
     }
 }

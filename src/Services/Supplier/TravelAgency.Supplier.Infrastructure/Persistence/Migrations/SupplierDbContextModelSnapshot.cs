@@ -241,9 +241,12 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SourceId");
-
                     b.HasIndex("StartedAt");
+
+                    b.HasIndex("SourceId", "JobKind")
+                        .IsUnique()
+                        .HasDatabaseName("IX_runs_source_id_job_kind_running")
+                        .HasFilter("status = 'running'");
 
                     b.ToTable("runs", (string)null);
                 });
