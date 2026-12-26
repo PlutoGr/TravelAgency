@@ -1,13 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Image as ImageIcon, MoreVertical, Paperclip, Send, X } from 'lucide-react';
+import { MoreVertical, Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
 import { CloseButton } from '@/components/ui';
 import { composerHasSwitchablePhoto, composerPhotoCount } from '@/store/composerDraft';
 import { formatByteSize, guessAttachmentKind } from '@/utils/media';
 import { filesToAttachFromClipboard } from './clipboardFiles';
-
-const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif';
 
 export type ComposerAttachment = {
   key: string;
@@ -57,7 +55,7 @@ function useFinePointer(): boolean {
   return fine;
 }
 
-/** Мышь на любой ширине — меню у скрепки. Телефон — шторка. Широкое окно без точного указателя тоже меню. */
+/** Мышь на любой ширине или широкое окно — предпросмотр над полем. Телефон — шторка предпросмотра. */
 function useDesktopAttach(): boolean {
   const fine = useFinePointer();
   const [wide, setWide] = useState(() => (typeof window === 'undefined' ? false : window.innerWidth >= 1024));
@@ -110,13 +108,10 @@ export default function Composer({
 }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const previewField = useRef<HTMLTextAreaElement>(null);
-  const photoPicker = useRef<HTMLInputElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
-  const attachRoot = useRef<HTMLDivElement>(null);
   const optionsRoot = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(autoFocus);
   const finePointer = useDesktopAttach();
-  const [attachOpen, setAttachOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const pending = attachments.some((item) => item.phase === 'uploading' || item.phase === 'queued');
@@ -129,8 +124,7 @@ export default function Composer({
   );
   const showOptions = canChooseMode || photoCount >= 2;
   const previewVisible = previewOpen && attachments.length > 0 && !finePointer;
-  const keyboardInset = useKeyboardInset(previewVisible || attachOpen);
-  const attachMenuId = useId();
+  const keyboardInset = useKeyboardInset(previewVisible);
   const optionsMenuId = useId();
 
   useEffect(() => {
@@ -138,19 +132,13 @@ export default function Composer({
   }, []);
 
   useEffect(() => {
-    if (!attachOpen && !optionsOpen) return;
+    if (!optionsOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
-      // Шторка телефона рисуется в document.body, поэтому нажатие по «Галерея»
-      // или «Файл» не входит в attachRoot. Закрытие шторки делает её фон.
-      if (attachOpen && finePointer && !attachRoot.current?.contains(target)) setAttachOpen(false);
-      if (optionsOpen && !optionsRoot.current?.contains(target)) setOptionsOpen(false);
+      if (!optionsRoot.current?.contains(target)) setOptionsOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setAttachOpen(false);
-        setOptionsOpen(false);
-      }
+      if (event.key === 'Escape') setOptionsOpen(false);
     }
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -158,7 +146,7 @@ export default function Composer({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [attachOpen, finePointer, optionsOpen]);
+  }, [optionsOpen]);
 
   useEffect(() => {
     if (previewVisible) previewField.current?.focus();
@@ -172,20 +160,13 @@ export default function Composer({
   const pickFiles = (files: File[]) => {
     if (files.length === 0) return;
     onPickFiles?.(files);
-    setAttachOpen(false);
     if (!finePointer) setPreviewOpen(true);
-  };
-
-  const openPicker = (kind: 'photo' | 'file') => {
-    setAttachOpen(false);
-    if (kind === 'photo') photoPicker.current?.click();
-    else filePicker.current?.click();
   };
 
   const onAttachClick = () => {
     if (disabled) return;
     setOptionsOpen(false);
-    setAttachOpen((open) => !open);
+    filePicker.current?.click();
   };
 
   const previewList = (
@@ -206,7 +187,6 @@ export default function Composer({
       canChooseMode={canChooseMode}
       canGroup={photoCount >= 2}
       onToggle={() => {
-        setAttachOpen(false);
         setOptionsOpen((open) => !open);
       }}
       onChangeSendMode={(next) => {
@@ -248,43 +228,15 @@ export default function Composer({
         </>
       )}
       <div className="flex shrink-0 items-end gap-2">
-        <div ref={attachRoot} className="relative mb-0.5 shrink-0">
-          <button
-            type="button"
-            aria-label="Прикрепить файл"
-            aria-haspopup={finePointer ? 'menu' : 'dialog'}
-            aria-expanded={attachOpen}
-            aria-controls={attachOpen ? attachMenuId : undefined}
-            disabled={disabled}
-            onClick={onAttachClick}
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-warm-gray transition-colors hover:bg-sand hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Paperclip size={18} aria-hidden />
-          </button>
-          {attachOpen && finePointer && (
-            <AttachDropdown
-              menuId={attachMenuId}
-              photoLabel="Фото / Галерея"
-              onPhoto={() => openPicker('photo')}
-              onFile={() => openPicker('file')}
-            />
-          )}
-        </div>
-        <input
-          ref={photoPicker}
-          type="file"
-          accept={PHOTO_ACCEPT}
-          multiple
-          tabIndex={-1}
-          aria-hidden
-          data-attach="photo"
-          className="sr-only"
-          onChange={(event) => {
-            const list = event.target.files;
-            if (list && list.length > 0) pickFiles([...list]);
-            event.target.value = '';
-          }}
-        />
+        <button
+          type="button"
+          aria-label="Прикрепить файл"
+          disabled={disabled}
+          onClick={onAttachClick}
+          className="mb-0.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-warm-gray transition-colors hover:bg-sand hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <Paperclip size={18} aria-hidden />
+        </button>
         <input
           ref={filePicker}
           type="file"
@@ -341,19 +293,6 @@ export default function Composer({
         Enter отправляет, Shift+Enter переносит строку.
         <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога или вставить из буфера обмена.</span>
       </p>
-      {attachOpen && !finePointer && (
-        <BottomSheet
-          label="Прикрепить"
-          keyboardInset={keyboardInset}
-          escapeCloses
-          onClose={() => setAttachOpen(false)}
-        >
-          <div id={attachMenuId} className="flex flex-col gap-1 px-3 pb-3">
-            <SheetAction icon={<ImageIcon size={20} aria-hidden />} label="Галерея" onClick={() => openPicker('photo')} />
-            <SheetAction icon={<FileText size={20} aria-hidden />} label="Файл" onClick={() => openPicker('file')} />
-          </div>
-        </BottomSheet>
-      )}
       {previewVisible && (
         <BottomSheet
           label="Предпросмотр вложений"
@@ -419,90 +358,6 @@ function filesCountLabel(count: number): string {
   if (mod10 === 1 && mod100 !== 11) return `${count} файл`;
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} файла`;
   return `${count} файлов`;
-}
-
-function AttachDropdown({
-  menuId,
-  photoLabel,
-  onPhoto,
-  onFile,
-}: {
-  menuId: string;
-  photoLabel: string;
-  onPhoto: () => void;
-  onFile: () => void;
-}) {
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-  }, []);
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      items[(index + 1) % items.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      items[(index - 1 + items.length) % items.length]?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      items[0]?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      items[items.length - 1]?.focus();
-    }
-  };
-  return (
-    <div
-      id={menuId}
-      role="menu"
-      aria-label="Тип вложения"
-      onKeyDown={onKeyDown}
-      className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-[16px] border border-sand bg-white py-1 shadow-card"
-    >
-      <button
-        ref={first}
-        type="button"
-        role="menuitem"
-        className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-[12px] px-3 py-2 text-left text-sm text-dark hover:bg-cream focus:bg-cream focus:outline-none"
-        onClick={onPhoto}
-      >
-        <ImageIcon size={18} className="shrink-0 text-primary" aria-hidden />
-        {photoLabel}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-[12px] px-3 py-2 text-left text-sm text-dark hover:bg-cream focus:bg-cream focus:outline-none"
-        onClick={onFile}
-      >
-        <FileText size={18} className="shrink-0 text-primary" aria-hidden />
-        Файл
-      </button>
-    </div>
-  );
-}
-
-function SheetAction({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-[12px] px-3 py-2 text-left text-sm font-medium text-dark hover:bg-cream"
-      onClick={onClick}
-    >
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-sand text-primary">{icon}</span>
-      {label}
-    </button>
-  );
 }
 
 function BottomSheet({
