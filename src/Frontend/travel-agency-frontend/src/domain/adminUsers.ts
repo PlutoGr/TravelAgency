@@ -38,9 +38,13 @@ export function roleChangeConfirm(
   const next =
     role === 'Client' ? 'клиентом' : role === 'Manager' ? 'менеджером без прав' : 'администратором';
   let text = `${name} станет ${next}.`;
-  if (currentRole === 'Manager') {
-    const count = unfinishedCount ?? 0;
-    text += ` Все права менеджера будут сняты. Его заявки (${count}) вернутся в очередь, их закрепление и возврат попадут в журнал.`;
+  if (currentRole === 'Manager' && role === 'Client') {
+    text += ' Все права менеджера будут сняты.';
+    if (typeof unfinishedCount === 'number') {
+      text += ` Его заявки (${unfinishedCount}) вернутся в очередь, их закрепление и возврат попадут в журнал.`;
+    }
+  } else if (currentRole === 'Manager') {
+    text += ' Все права менеджера будут сняты.';
   }
   if (currentRole === 'Client' && role === 'Manager') {
     text +=
@@ -51,9 +55,10 @@ export function roleChangeConfirm(
 
 export function blockConfirm(name: string, role: string, unfinishedCount?: number | null): string {
   let text = `Заблокировать ${name}?`;
-  if (role === 'Manager') {
-    const count = unfinishedCount ?? 0;
-    text += ` Заявки менеджера (${count}) вернутся в очередь, запись попадёт в журнал. Сессии будут завершены сразу.`;
+  if (role === 'Manager' && typeof unfinishedCount === 'number') {
+    text += ` Заявки менеджера (${unfinishedCount}) вернутся в очередь, запись попадёт в журнал. Сессии будут завершены сразу.`;
+  } else if (role === 'Manager') {
+    text += ' Сессии будут завершены сразу.';
   }
   return text;
 }

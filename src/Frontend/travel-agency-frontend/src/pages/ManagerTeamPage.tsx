@@ -83,7 +83,7 @@ export default function ManagerTeamPage() {
         <p className="mt-6 text-sm text-warm-gray">Менеджеры не найдены.</p>
       )}
 
-      {!loading && items.length > 0 && (
+      {!loading && !loadError && items.length > 0 && (
         <div className="mt-6 overflow-x-auto rounded-[16px] border border-sand bg-white">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-sand text-warm-gray">

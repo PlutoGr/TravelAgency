@@ -13,7 +13,6 @@ import {
   SENIOR_MANAGER_SET,
   canEditTargetRights,
   canToggleRight,
-  isSeniorManager,
   normalizeRights,
   rightsDifferFromSets,
   rightsLockReason,
@@ -66,7 +65,8 @@ export default function RightsEditor({
   const dirty = !sameRights(draft, saved);
   const granted = draft.filter((code) => !saved.includes(code));
   const revoked = saved.filter((code) => !draft.includes(code));
-  const seniorDraft = isSeniorManager(draft);
+  const managerPreset = sameRights(draft, MANAGER_SET);
+  const seniorPreset = sameRights(draft, SENIOR_MANAGER_SET);
   const changedFromSet = rightsDifferFromSets(draft);
 
   function applyPreset(next: readonly ManagerRight[]) {
@@ -122,8 +122,8 @@ export default function RightsEditor({
               <button
                 type="button"
                 role="radio"
-                aria-checked={!seniorDraft}
-                className={`rounded-xl px-3 py-1.5 text-sm ${!seniorDraft ? 'bg-primary text-white' : 'text-dark'}`}
+                aria-checked={managerPreset}
+                className={`rounded-xl px-3 py-1.5 text-sm ${managerPreset ? 'bg-primary text-white' : 'text-dark'}`}
                 onClick={() => applyPreset(MANAGER_SET)}
               >
                 Менеджер
@@ -131,8 +131,8 @@ export default function RightsEditor({
               <button
                 type="button"
                 role="radio"
-                aria-checked={seniorDraft}
-                className={`rounded-xl px-3 py-1.5 text-sm ${seniorDraft ? 'bg-primary text-white' : 'text-dark'}`}
+                aria-checked={seniorPreset}
+                className={`rounded-xl px-3 py-1.5 text-sm ${seniorPreset ? 'bg-primary text-white' : 'text-dark'}`}
                 onClick={() => applyPreset(SENIOR_MANAGER_SET)}
               >
                 Главный менеджер

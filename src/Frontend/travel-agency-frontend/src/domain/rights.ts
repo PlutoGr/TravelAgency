@@ -267,3 +267,19 @@ export function canChangeTargetStaff(
   }
   return target.role === 'Client' || target.role === 'client' || target.role === 'Manager' || target.role === 'manager';
 }
+
+/** Право 8 блокирует менеджеров; клиента оно только назначает менеджером. */
+export function canBlockTargetStaff(
+  actorRole: string | null | undefined,
+  actorRights: readonly string[] | null | undefined,
+  actorId: string,
+  target: { id: string; role: string; rights?: readonly string[] | null },
+): boolean {
+  if (!canChangeTargetStaff(actorRole, actorRights, actorId, target)) return false;
+  if (actorRole === 'admin') return true;
+  return target.role === 'Manager' || target.role === 'manager';
+}
+
+export function roleChangeReturnsBookings(currentRole: string, nextRole: string): boolean {
+  return currentRole === 'Manager' && nextRole === 'Client';
+}

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactElement } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { setAuthSessionHandler } from '@/api/client';
@@ -60,6 +60,16 @@ const NewPasswordPage = lazy(() => import('@/pages/account/NewPasswordPage'));
 const ConfirmEmailPage = lazy(() => import('@/pages/account/ConfirmEmailPage'));
 const CancelEmailPage = lazy(() => import('@/pages/account/CancelEmailPage'));
 
+function ManagerTeamCardRoute() {
+  const { userId = '' } = useParams();
+  return <ManagerTeamCardPage key={userId} />;
+}
+
+function AdminUserCardRoute() {
+  const { userId = '' } = useParams();
+  return <AdminUserCardPage key={userId} />;
+}
+
 function managerRouteElement(path: string): ReactElement | null {
   switch (path) {
     case 'manager':
@@ -82,7 +92,7 @@ function managerRouteElement(path: string): ReactElement | null {
     case 'manager/managers':
       return <ManagerTeamPage />;
     case 'manager/managers/:userId':
-      return <ManagerTeamCardPage />;
+      return <ManagerTeamCardRoute />;
     default:
       return null;
   }
@@ -143,7 +153,7 @@ export function AppRoutes() {
             ))}
             <Route element={<RightsRoute allow={canOpenManagers} section="Менеджеры" />}>
               <Route path="manager/managers" element={<ManagerTeamPage />} />
-              <Route path="manager/managers/:userId" element={<ManagerTeamCardPage />} />
+              <Route path="manager/managers/:userId" element={<ManagerTeamCardRoute />} />
             </Route>
           </Route>
         </Route>
@@ -156,7 +166,7 @@ export function AppRoutes() {
             </Route>
             <Route element={<RightsRoute allow={canOpenUsers} section="Пользователи" />}>
               <Route path="admin/users" element={<AdminUsersPage />} />
-              <Route path="admin/users/:userId" element={<AdminUserCardPage />} />
+              <Route path="admin/users/:userId" element={<AdminUserCardRoute />} />
             </Route>
             <Route element={<RightsRoute allow={(role) => canOpenAdminMessages(role)} section="Сообщения" />}>
               <Route path="admin/messages" element={<MessagesPage />} />

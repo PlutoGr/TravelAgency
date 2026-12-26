@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { ru } from 'date-fns/locale';
@@ -26,7 +26,13 @@ import {
   type AdminUser,
   type UserAdminAuditItem,
 } from '@/domain/adminUsers';
-import { canChangeTargetStaff, canManageStaffRights, rightTitle } from '@/domain/rights';
+import {
+  canBlockTargetStaff,
+  canChangeTargetStaff,
+  canManageStaffRights,
+  rightTitle,
+  roleChangeReturnsBookings,
+} from '@/domain/rights';
 import { useAuthStore } from '@/store/authStore';
 
 function formatStamp(value: string | null): string {
@@ -74,6 +80,7 @@ export default function AdminUserCardPage() {
   const [unfinished, setUnfinished] = useState<number | null>(null);
   const [unfinishedError, setUnfinishedError] = useState(false);
   const [unfinishedLoading, setUnfinishedLoading] = useState(false);
+  const unfinishedRequest = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,9 +104,13 @@ export default function AdminUserCardPage() {
   const canStaff = user
     ? canChangeTargetStaff(actor?.role, actor?.rights, currentUserId, user)
     : false;
+  const canBlock = user
+    ? canBlockTargetStaff(actor?.role, actor?.rights, currentUserId, user)
+    : false;
   const showStaff = canManageStaffRights(actor?.role, actor?.rights);
 
   async function loadUnfinished(target: AdminUser) {
+    const requestId = ++unfinishedRequest.current;
     if (target.role !== 'Manager') {
       setUnfinished(null);
       setUnfinishedError(false);
@@ -111,11 +122,14 @@ export default function AdminUserCardPage() {
     setUnfinished(null);
     try {
       const result = await getUnfinishedBookings(target.id);
+      if (requestId !== unfinishedRequest.current) return;
       setUnfinished(result.count);
+      setUnfinishedError(false);
     } catch {
+      if (requestId !== unfinishedRequest.current) return;
       setUnfinishedError(true);
     } finally {
-      setUnfinishedLoading(false);
+      if (requestId === unfinishedRequest.current) setUnfinishedLoading(false);
     }
   }
 
@@ -127,7 +141,12 @@ export default function AdminUserCardPage() {
 
   async function confirmRole() {
     if (!user || !pendingRole) return;
-    if (user.role === 'Manager' && (unfinishedLoading || unfinishedError || unfinished === null)) return;
+    if (
+      roleChangeReturnsBookings(user.role, pendingRole) &&
+      (unfinishedLoading || unfinishedError || unfinished === null)
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       const saved = await changeAdminUserRole(user.id, pendingRole);
@@ -187,8 +206,10 @@ export default function AdminUserCardPage() {
   }
 
   const roleConfirmBlocked =
+    Boolean(user && pendingRole && roleChangeReturnsBookings(user.role, pendingRole)) &&
+    (unfinishedLoading || unfinishedError || unfinished === null);
+  const blockConfirmBlocked =
     user?.role === 'Manager' && (unfinishedLoading || unfinishedError || unfinished === null);
-  const blockConfirmBlocked = roleConfirmBlocked;
 
   return (
     <PageTransition>
@@ -264,7 +285,13 @@ export default function AdminUserCardPage() {
                       return;
                     }
                     setPendingRole(next);
-                    void loadUnfinished(user);
+                    if (roleChangeReturnsBookings(user.role, next)) void loadUnfinished(user);
+                    else {
+                      unfinishedRequest.current += 1;
+                      setUnfinished(null);
+                      setUnfinishedError(false);
+                      setUnfinishedLoading(false);
+                    }
                   }}
                 >
                   {ROLE_OPTIONS.filter((option) => actor?.role === 'admin' || option.value !== 'Admin').map(
@@ -281,7 +308,7 @@ export default function AdminUserCardPage() {
                     <Button
                       type="button"
                       variant="secondary"
-                      disabled={!canStaff}
+                      disabled={!canBlock}
                       onClick={() => setUnblockOpen(true)}
                     >
                       Разблокировать
@@ -290,7 +317,7 @@ export default function AdminUserCardPage() {
                     <Button
                       type="button"
                       variant="danger"
-                      disabled={isSelf || !canStaff}
+                      disabled={isSelf || !canBlock}
                       onClick={() => {
                         setBlockOpen(true);
                         void loadUnfinished(user);

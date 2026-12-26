@@ -260,6 +260,51 @@ describe('экраны управления правами', () => {
     expect(screen.getByRole('switch', { name: 'Клиенты других менеджеров' })).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('набор «Менеджер» не отмечен, пока черновик не пустой', async () => {
+    getAdminUser.mockResolvedValue({
+      user: person({
+        rights: [RIGHT.othersClients, RIGHT.takeQueue, RIGHT.manageForeignBookings],
+        rightsCount: 3,
+      }),
+      audit: [],
+    });
+    renderCard();
+
+    expect(await screen.findByRole('radio', { name: 'Менеджер' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('radio', { name: 'Главный менеджер' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('пока число заявок не получено, подтверждение не пишет ноль', async () => {
+    const actor = userEvent.setup();
+    let release: (value: { count: number }) => void = () => undefined;
+    getUnfinishedBookings.mockImplementation(
+      () =>
+        new Promise<{ count: number }>((resolve) => {
+          release = resolve;
+        }),
+    );
+    getAdminUser.mockResolvedValue({ user: person(), audit: [] });
+    renderCard();
+
+    await actor.selectOptions(await screen.findByLabelText('Роль'), 'Client');
+    expect(screen.queryByText(/заявки \(0\)/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подтвердить' })).toBeDisabled();
+    release({ count: 3 });
+    expect(await screen.findByText(/Его заявки \(3\) вернутся в очередь/)).toBeInTheDocument();
+  });
+
+  it('повышение менеджера до администратора не говорит о возврате заявок', async () => {
+    const actor = userEvent.setup();
+    getAdminUser.mockResolvedValue({ user: person(), audit: [] });
+    renderCard();
+
+    await actor.selectOptions(await screen.findByLabelText('Роль'), 'Admin');
+    expect(await screen.findByText(/станет администратором/)).toBeInTheDocument();
+    expect(screen.queryByText(/вернутся в очередь/)).not.toBeInTheDocument();
+    expect(getUnfinishedBookings).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+  });
+
   it('смена роли менеджера ждёт число заявок и показывает возврат в очередь', async () => {
     const actor = userEvent.setup();
     getAdminUser.mockResolvedValue({ user: person(), audit: [] });
