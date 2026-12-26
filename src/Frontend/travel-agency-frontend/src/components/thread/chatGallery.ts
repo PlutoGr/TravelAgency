@@ -75,17 +75,18 @@ export function isAlbumTile(
   return showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
 }
 
-/** Сообщение с фото: одиночная миниатюра или альбом, без полосы пузыря вокруг. */
+/** Сообщение с фото: альбом из двух и больше плиток или одиночная живая миниатюра. */
 export function messageHasPhotoLayout(
   files: ThreadFileView[] | undefined,
   failed: Record<string, true>,
   messageKey: string,
 ): boolean {
   if (!files || files.length === 0) return false;
-  return files.some((file, fileIndex) => {
-    if (isAlbumTile(file, failed, messageKey, fileIndex)) return true;
-    return showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)];
-  });
+  const albumCount = files.filter((file, fileIndex) => isAlbumTile(file, failed, messageKey, fileIndex)).length;
+  if (albumCount >= 2) return true;
+  return files.some(
+    (file, fileIndex) => showsRasterPreview(file) && !failed[previewKey(messageKey, file, fileIndex)],
+  );
 }
 
 /** Картинка, которую можно открыть в галерее: проверенный растр с живой миниатюрой. */
