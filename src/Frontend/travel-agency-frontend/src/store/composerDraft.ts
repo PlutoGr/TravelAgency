@@ -73,14 +73,28 @@ const stops = new Map<string, AbortController>();
 const moved = new Map<string, string>();
 const waiting: UploadJob[] = [];
 /** Исходный файл по mediaId: после сбоя пачки черновик снова может сменить режим отправки. */
-const heldFiles = new Map<string, { file: File; switchable: boolean; sendAs: ChatSendAs }>();
+const heldFiles = new Map<
+  string,
+  { file: File; previewFile: File | null; switchable: boolean; sendAs: ChatSendAs }
+>();
 const convertingHeic = new Set<string>();
 let epoch = 0;
 let sequence = 0;
 
-function holdFile(item: { mediaId: string | null; file: File | null; switchable: boolean; sendAs: ChatSendAs }): void {
+function holdFile(item: {
+  mediaId: string | null;
+  file: File | null;
+  previewFile?: File | null;
+  switchable: boolean;
+  sendAs: ChatSendAs;
+}): void {
   if (item.mediaId && item.file) {
-    heldFiles.set(item.mediaId, { file: item.file, switchable: item.switchable, sendAs: item.sendAs });
+    heldFiles.set(item.mediaId, {
+      file: item.file,
+      previewFile: item.previewFile ?? null,
+      switchable: item.switchable,
+      sendAs: item.sendAs,
+    });
   }
 }
 
@@ -455,12 +469,17 @@ export function restoreOutgoingAttachments(
       canRetry: false,
       mediaId: item.mediaId,
       file,
-      previewFile: null,
+      previewFile: held?.previewFile ?? null,
       sendAs: held?.sendAs ?? (item.kind === 'image' ? 'photo' : 'file'),
       switchable: Boolean(held?.switchable),
     };
   });
   bucket.files = [...rows, ...bucket.files];
+  for (const row of rows) {
+    if (row.file && isHeicChatPhoto(row.file) && !row.previewFile) {
+      void refreshHeicPreview(name, row.key, row.file, epoch);
+    }
+  }
   const restoredMode = rows.find((item) => item.switchable)?.sendAs;
   if (restoredMode) bucket.sendAs = restoredMode;
   if (grouped != null) bucket.grouped = grouped;
@@ -538,6 +557,19 @@ function isComposerPhoto(item: { contentType: string; name: string; file: File |
 
 function syncGrouped(bucket: Bucket): void {
   if (composerPhotoCount(bucket.files) < 2) bucket.grouped = true;
+}
+
+async function refreshHeicPreview(key: string, fileKey: string, file: File, started: number): Promise<void> {
+  try {
+    const jpeg = await convertHeicToJpeg(file);
+    if (started !== epoch) return;
+    const found = locate(key, fileKey);
+    const row = found?.bucket.files.find((item) => item.key === fileKey);
+    if (!found || !row) return;
+    updateFile(found.name, fileKey, { previewFile: jpeg });
+  } catch {
+    // Превью после возврата в черновик не обязательно: исходник можно отправить файлом.
+  }
 }
 
 async function prepareHeicPreview(
@@ -753,6 +785,7 @@ async function finishUpload(
     holdFile({
       mediaId: uploaded.id,
       file,
+      previewFile: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.previewFile ?? null,
       switchable: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.switchable ?? switchable,
       sendAs: locate(key, fileKey)?.bucket.files.find((item) => item.key === fileKey)?.sendAs ?? sendAs,
     });

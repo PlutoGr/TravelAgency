@@ -5543,4 +5543,39 @@ describe('файлы в переписке', () => {
     expect(vi.mocked(uploadChatAttachment).mock.calls[0]?.[1]).toMatchObject({ clientId: 'client-1' });
   });
 
+  it('после сбоя пачки возвращённый HEIC снова показывает JPEG-превью, а не исходные байты', async () => {
+    const createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}:${file.type}`);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `up-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    vi.mocked(sendMyMessage)
+      .mockImplementationOnce(async (body) => saved(body, 1))
+      .mockRejectedValueOnce(new Error('сеть'));
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = [
+      ...Array.from({ length: 10 }, (_, index) => fileOf(`файл-${index + 1}.txt`, 4)),
+      fileOf('море.heic', 24, 'image/heic'),
+    ];
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findByRole('img', { name: 'Превью море.jpg' })).toHaveAttribute(
+      'src',
+      'blob:море.jpg:image/jpeg',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('море.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Превью море.jpg' })).toHaveAttribute('src', 'blob:море.jpg:image/jpeg');
+    expect(createObjectURL.mock.calls.some((call) => (call[0] as File).type === 'image/heic')).toBe(false);
+  });
+
 });

@@ -4,6 +4,7 @@ import { MoreVertical, Paperclip, Send, X } from 'lucide-react';
 import clsx from 'clsx';
 import { CloseButton } from '@/components/ui';
 import { composerHasSwitchablePhoto, composerPhotoCount } from '@/store/composerDraft';
+import { isHeicChatPhoto } from '@/utils/heicChatPhoto';
 import { formatByteSize, guessAttachmentKind } from '@/utils/media';
 import { filesToAttachFromClipboard } from './clipboardFiles';
 
@@ -527,8 +528,8 @@ function AttachmentPreview({
 
 function useLocalImagePreview(file: File | null, previewFile: File | null, contentType: string): string | null {
   const [url, setUrl] = useState<string | null>(null);
-  const source = previewFile ?? file;
-  const sourceType = previewFile?.type || contentType || file?.type || '';
+  const source = previewFile ?? (file && isHeicChatPhoto(file) ? null : file);
+  const sourceType = previewFile?.type || contentType || source?.type || '';
   useEffect(() => {
     let cancelled = false;
     const apply = (value: string | null) => {
