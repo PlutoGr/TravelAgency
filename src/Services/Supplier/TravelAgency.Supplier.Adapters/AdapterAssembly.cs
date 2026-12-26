@@ -1,7 +1,7 @@
 namespace TravelAgency.Supplier.Adapters;
 
 /// <summary>
-/// Сборка переходников. Конкретные переходники добавляются следующими фичами эпика.
+/// Сборка переходников. Первый переходник: demo-aggregator.
 /// </summary>
 public static class AdapterAssembly
 {

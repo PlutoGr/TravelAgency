@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using System.Globalization;
+using TravelAgency.Supplier.Adapters.DemoAggregator;
 using TravelAgency.Supplier.Application;
+using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Admin;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Infrastructure.Hosting;
@@ -50,6 +53,7 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString));
 
         services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton<ISourceAdapter>(sp => CreateDemoAggregator(configuration, sp.GetRequiredService<TimeProvider>()));
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
 
@@ -63,5 +67,27 @@ public static class DependencyInjection
         services.AddHostedService<SourceSchedulerWorker>();
 
         return services;
+    }
+
+    private static DemoAggregatorAdapter CreateDemoAggregator(IConfiguration configuration, TimeProvider clock)
+    {
+        var section = configuration.GetSection("Sources:demo-aggregator");
+        var seed = int.TryParse(section["Seed"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeed)
+            ? parsedSeed
+            : DemoAggregatorOptions.DefaultSeed;
+        var latency = int.TryParse(section["ResponseLatencyMs"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLatency)
+            ? Math.Max(0, parsedLatency)
+            : 0;
+        var errorShare = double.TryParse(section["ErrorShare"], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedShare)
+            ? Math.Clamp(parsedShare, 0, 1)
+            : 0;
+        return new DemoAggregatorAdapter(
+            new DemoAggregatorOptions
+            {
+                Seed = seed,
+                ResponseLatencyMs = latency,
+                ErrorShare = errorShare
+            },
+            clock);
     }
 }
