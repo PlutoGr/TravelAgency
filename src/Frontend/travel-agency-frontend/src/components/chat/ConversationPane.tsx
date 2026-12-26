@@ -10,6 +10,7 @@ import {
   userTimeZone,
   type ConversationBooking,
   type ConversationDetails,
+  type ScanStatus,
   type SenderRole,
   type ThreadMessage,
 } from '@/api/chatModel';
@@ -199,7 +200,20 @@ export default function ConversationPane({
   pendingKeyRef.current = pendingKey;
   unknownKeyRef.current = unknownKey;
   const alive = useRef(true);
+  const messagesRef = useRef(session.messages);
+  messagesRef.current = session.messages;
   const hasPending = pendingIds.some((id) => !stalledIds[id]) || unknownIds.length > 0;
+
+  const applyScan = (updates: { id: string; scanStatus: ScanStatus }[]) => {
+    const open = new Set<string>();
+    for (const message of messagesRef.current) {
+      for (const item of message.attachments ?? []) {
+        if (item.scanStatus === 'pending' || item.scanStatus === 'unknown') open.add(item.mediaId);
+      }
+    }
+    const fresh = updates.filter((update) => open.has(update.id));
+    if (fresh.length > 0) patchScan(fresh);
+  };
 
   useEffect(() => {
     alive.current = true;
@@ -252,7 +266,7 @@ export default function ConversationPane({
       inflight = true;
       void getMediaFileStatuses(ids)
         .then((updates) => {
-          if (alive.current) patchScan(updates);
+          if (alive.current) applyScan(updates);
         })
         .catch(() => {})
         .finally(() => {
@@ -284,7 +298,9 @@ export default function ConversationPane({
       });
     }
     void getMediaFileStatuses([id])
-      .then((updates) => patchScan(updates))
+      .then((updates) => {
+        if (alive.current) applyScan(updates);
+      })
       .catch(() => {});
   };
   const [card, setCard] = useState<{ kind: 'manager' | 'client'; id: string } | null>(null);
