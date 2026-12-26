@@ -97,6 +97,15 @@ describe('mapDtoToMessage', () => {
     const blocked = withScanStatuses(same, [{ id: 'file-1', scanStatus: 'blocked' }]);
     expect(blocked[0]?.attachments[0]).toMatchObject({ scanStatus: 'blocked', fileName: '' });
     expect(blocked[0]?.attachments[1]?.scanStatus).toBe('unknown');
+    expect(withScanStatuses(same, [{ id: 'file-1', scanStatus: 'pending' }])).toBe(same);
+    expect(withScanStatuses(same, [{ id: 'file-1', scanStatus: 'unknown' }])).toBe(same);
+    const gone = withScanStatuses(
+      [{ ...message, attachments: [{ ...message.attachments[0]!, scanStatus: 'unavailable' }] }],
+      [{ id: 'file-1', scanStatus: 'pending' }],
+    );
+    expect(gone[0]?.attachments[0]?.scanStatus).toBe('unavailable');
+    const blockedBack = withScanStatuses(blocked, [{ id: 'file-1', scanStatus: 'unknown' }]);
+    expect(blockedBack[0]?.attachments[0]?.scanStatus).toBe('blocked');
   });
 
   it('явный unavailable остаётся недоступным, пустой статус не становится проверкой и не путается с удалением', () => {

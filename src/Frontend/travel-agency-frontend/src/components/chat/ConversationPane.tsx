@@ -6,6 +6,7 @@ import { getClientCard } from '@/api/clientCards';
 import { getManagerCard } from '@/api/managerCard';
 import {
   bookingStatusLabel,
+  mapScanStatus,
   presenceLine,
   userTimeZone,
   type ConversationBooking,
@@ -200,18 +201,15 @@ export default function ConversationPane({
   pendingKeyRef.current = pendingKey;
   unknownKeyRef.current = unknownKey;
   const alive = useRef(true);
-  const messagesRef = useRef(session.messages);
-  messagesRef.current = session.messages;
+  const openScanRef = useRef(new Set<string>());
   const hasPending = pendingIds.some((id) => !stalledIds[id]) || unknownIds.length > 0;
 
   const applyScan = (updates: { id: string; scanStatus: ScanStatus }[]) => {
-    const open = new Set<string>();
-    for (const message of messagesRef.current) {
-      for (const item of message.attachments ?? []) {
-        if (item.scanStatus === 'pending' || item.scanStatus === 'unknown') open.add(item.mediaId);
-      }
+    const fresh = updates.filter((update) => openScanRef.current.has(update.id));
+    for (const update of fresh) {
+      const status = mapScanStatus(update.scanStatus);
+      if (status !== 'pending' && status !== 'unknown') openScanRef.current.delete(update.id);
     }
-    const fresh = updates.filter((update) => open.has(update.id));
     if (fresh.length > 0) patchScan(fresh);
   };
 
@@ -221,6 +219,13 @@ export default function ConversationPane({
       alive.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const open = new Set<string>();
+    if (pendingKey !== '') for (const id of pendingKey.split(',')) open.add(id);
+    if (unknownKey !== '') for (const id of unknownKey.split(',')) open.add(id);
+    openScanRef.current = open;
+  }, [pendingKey, unknownKey]);
 
   useEffect(() => {
     const now = Date.now();

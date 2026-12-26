@@ -3700,6 +3700,67 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('ответ повтора и запоздалый опрос в одном кадре не возвращают файл в проверку', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'same-frame', text: 'файл' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-same-frame',
+              fileName: 'Кадр.pdf',
+              sizeBytes: 20,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    let release: ((value: { id: string; scanStatus: 'pending' }[]) => void) | undefined;
+    vi.mocked(getMediaFileStatuses)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue([{ id: 'media-same-frame', scanStatus: 'clean' }]);
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      await act(async () => {
+        release?.([{ id: 'media-same-frame', scanStatus: 'pending' }]);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('link', { name: 'Скачать Кадр.pdf' })).toBeInTheDocument();
+      expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [
