@@ -43,6 +43,7 @@ updates:
       - "/src/Services/Booking/TravelAgency.Booking.API"
       - "/src/Services/Chat/TravelAgency.Chat.API"
       - "/src/Services/Media/TravelAgency.Media.API"
+      - "/src/Services/Supplier/TravelAgency.Supplier.API"
       - "/src/Frontend/travel-agency-frontend"
     schedule:
       interval: weekly
