@@ -141,7 +141,9 @@ export default function Composer({
     if (!attachOpen && !optionsOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
-      if (attachOpen && !attachRoot.current?.contains(target)) setAttachOpen(false);
+      // Шторка телефона рисуется в document.body, поэтому нажатие по «Галерея»
+      // или «Файл» не входит в attachRoot. Закрытие шторки делает её фон.
+      if (attachOpen && finePointer && !attachRoot.current?.contains(target)) setAttachOpen(false);
       if (optionsOpen && !optionsRoot.current?.contains(target)) setOptionsOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
@@ -156,7 +158,7 @@ export default function Composer({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [attachOpen, optionsOpen]);
+  }, [attachOpen, finePointer, optionsOpen]);
 
   useEffect(() => {
     if (previewVisible) previewField.current?.focus();
