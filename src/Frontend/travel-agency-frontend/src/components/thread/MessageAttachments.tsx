@@ -26,7 +26,7 @@ export type ThreadFileView = {
   sizeBytes: number;
   contentType: string;
   kind: 'image' | 'file';
-  scanStatus: 'pending' | 'clean' | 'blocked' | 'unavailable' | 'stalled';
+  scanStatus: 'pending' | 'clean' | 'blocked' | 'unavailable' | 'unknown' | 'stalled';
 };
 
 type MessageAttachmentsProps = {
@@ -91,6 +91,7 @@ function isAlbumTile(
     file.scanStatus === 'pending' ||
     file.scanStatus === 'blocked' ||
     file.scanStatus === 'unavailable' ||
+    file.scanStatus === 'unknown' ||
     file.scanStatus === 'stalled'
   ) {
     return true;
@@ -248,14 +249,25 @@ function AlbumTile({
     const pending = file.scanStatus === 'pending';
     const stalled = file.scanStatus === 'stalled';
     const unavailable = file.scanStatus === 'unavailable';
+    const unknown = file.scanStatus === 'unknown';
     const label = pending
       ? `${name}. Проверяется. Скачать пока нельзя`
       : stalled
         ? `${name}. Проверка затянулась`
-        : unavailable
-          ? `${name}. Файл недоступен`
-          : `${name}. Заблокирован. Файл недоступен`;
-    const caption = pending ? 'Проверяется' : stalled ? 'Проверка затянулась' : unavailable ? 'Файл недоступен' : 'Заблокирован';
+        : unknown
+          ? `${name}. Статус неизвестен`
+          : unavailable
+            ? `${name}. Файл недоступен`
+            : `${name}. Заблокирован. Файл недоступен`;
+    const caption = pending
+      ? 'Проверяется'
+      : stalled
+        ? 'Проверка затянулась'
+        : unknown
+          ? 'Статус неизвестен'
+          : unavailable
+            ? 'Файл недоступен'
+            : 'Заблокирован';
     return (
       <div
         role="img"
@@ -264,7 +276,7 @@ function AlbumTile({
           'flex flex-col items-center justify-center gap-1 px-0.5 text-center',
           own ? 'bg-white/15 text-white' : 'bg-white text-dark',
         )}
-        data-pending-media={pending ? file.id : undefined}
+        data-pending-media={pending || unknown ? file.id : undefined}
         aria-label={label}
       >
         {pending ? (
@@ -273,7 +285,7 @@ function AlbumTile({
           <ShieldX size={18} className={clsx('shrink-0', own ? 'text-white' : 'text-terracotta-dark')} aria-hidden />
         )}
         <span className="max-w-full text-[11px] leading-tight [overflow-wrap:anywhere]">{caption}</span>
-        {stalled ? (
+        {stalled || unknown ? (
           <button
             type="button"
             className={clsx(
@@ -336,11 +348,12 @@ function FileRow({
   const blocked = file.scanStatus === 'blocked';
   const clean = file.scanStatus === 'clean';
   const unavailable = file.scanStatus === 'unavailable';
+  const unknown = file.scanStatus === 'unknown';
   const stalled = file.scanStatus === 'stalled';
   return (
     <div
       className="flex min-w-0 items-center gap-2"
-      data-pending-media={pending ? file.id : undefined}
+      data-pending-media={pending || unknown ? file.id : undefined}
     >
       <span
         className={clsx(
@@ -398,6 +411,21 @@ function FileRow({
             <>
               <AlertCircle size={13} className="shrink-0" aria-hidden />
               Файл недоступен
+            </>
+          )}
+          {unknown && (
+            <>
+              Статус неизвестен
+              <button
+                type="button"
+                className={clsx(
+                  'rounded-[12px] px-2 py-0.5 font-heading font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                  own ? 'bg-white text-primary focus-visible:outline-white' : 'bg-primary text-white focus-visible:outline-primary',
+                )}
+                onClick={() => onRetryScan?.(file.id)}
+              >
+                Повторить
+              </button>
             </>
           )}
         </span>

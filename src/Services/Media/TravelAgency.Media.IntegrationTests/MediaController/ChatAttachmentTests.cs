@@ -795,7 +795,7 @@ public class ChatAttachmentTests : IClassFixture<CustomWebApplicationFactory>
         var stored = await LoadAsync(file.Id);
         stored.Status.Should().Be(MediaFileStatus.Deleted);
         stored.StorageKey.Should().Be("owner/clean/kept.jpg");
-        stored.ChatAttached.Should().BeFalse();
+        stored.ChatAttached.Should().BeTrue();
         await _factory.StorageService.DidNotReceive().DeleteAsync("owner/clean/kept.jpg", Arg.Any<CancellationToken>());
         await _factory.StorageService.DidNotReceive().DeleteAsync("owner/clean/kept.jpg-preview-feed", Arg.Any<CancellationToken>());
     }

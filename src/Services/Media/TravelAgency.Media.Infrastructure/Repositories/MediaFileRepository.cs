@@ -415,6 +415,41 @@ public sealed class MediaFileRepository : IMediaFileRepository
         return updated == 1;
     }
 
+    public async Task<bool> TryMarkChatDraftDeletedAsync(Guid id, CancellationToken ct = default)
+    {
+        var updated = await _db.MediaFiles
+            .Where(row => row.Id == id
+                && row.Purpose == MediaPurposes.ChatAttachment
+                && row.Status == MediaFileStatus.Active
+                && !row.ChatAttached)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(row => row.Status, MediaFileStatus.Deleted),
+                ct);
+
+        return updated == 1;
+    }
+
+    public Task MarkDeletedChatAttachmentsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return Task.CompletedTask;
+
+        var wanted = ids.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (wanted.Length == 0)
+            return Task.CompletedTask;
+
+        return _db.MediaFiles
+            .Where(file => wanted.Contains(file.Id)
+                && file.Purpose == MediaPurposes.ChatAttachment
+                && file.Status == MediaFileStatus.Deleted
+                && !file.ChatAttached)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(file => file.ChatAttached, true),
+                ct);
+    }
+
     public async Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
         int limit,
         CancellationToken ct = default)

@@ -215,7 +215,7 @@ describe('соединение чата', () => {
     expect(seen[0]?.attachments[1]).toMatchObject({
       fileName: '<b>a.exe</b>',
       kind: 'file',
-      scanStatus: 'unavailable',
+      scanStatus: 'unknown',
     });
   });
 

@@ -189,8 +189,11 @@ export default function ConversationPane({
   const pendingIds = session.messages.flatMap((message) =>
     (message.attachments ?? []).filter((item) => item.scanStatus === 'pending').map((item) => item.mediaId),
   );
+  const unknownIds = session.messages.flatMap((message) =>
+    (message.attachments ?? []).filter((item) => item.scanStatus === 'unknown').map((item) => item.mediaId),
+  );
   const pendingKey = pendingIds.slice().sort().join(',');
-  const hasPending = pendingIds.some((id) => !stalledIds[id]);
+  const hasPending = pendingIds.some((id) => !stalledIds[id]) || unknownIds.length > 0;
 
   useEffect(() => {
     const now = Date.now();
@@ -225,6 +228,7 @@ export default function ConversationPane({
       if (stopped || inflight || document.hidden) return;
       markStalled();
       const ids = (feedRef.current?.visiblePendingIds() ?? []).filter((id) => {
+        if (unknownIds.includes(id)) return true;
         const started = pendingSince.current.get(id);
         return started == null || Date.now() - started < SCAN_STALL_MS;
       });
@@ -251,7 +255,7 @@ export default function ConversationPane({
       window.clearInterval(stall);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [hasPending, patchScan]);
+  }, [hasPending, patchScan, unknownIds.join(',')]);
 
   const retryScan = (id: string) => {
     pendingSince.current.set(id, Date.now());

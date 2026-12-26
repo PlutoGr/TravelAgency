@@ -90,7 +90,7 @@ export async function deleteChatAttachment(id: string): Promise<void> {
   }
 }
 
-/** Статусы пачками не больше 100 id. Пропущенный или неизвестный id считается недоступным. */
+/** Статусы пачками не больше 100 id. Пропущенный id считается недоступным. Пустой статус Media остаётся неизвестным. */
 export async function getMediaFileStatuses(ids: string[]): Promise<ScanUpdate[]> {
   const unique: string[] = [];
   const seen = new Set<string>();

@@ -24,6 +24,8 @@ public class DeleteMediaCommandHandlerTests
         _currentUser.UserId.Returns(OwnerGuid);
         _chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new HashSet<Guid>());
+        _repository.TryMarkChatDraftDeletedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
         _handler = new DeleteMediaCommandHandler(_repository, _storage, _currentUser, _chat);
     }
 
@@ -178,6 +180,21 @@ public class DeleteMediaCommandHandlerTests
         mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Active);
         await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().TryMarkChatDraftDeletedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ChatDraftBoundDuringDelete_ThrowsConflictAndDoesNotPurge()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = ChatDraft();
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+        _repository.TryMarkChatDraftDeletedAsync(mediaFile.Id, Arg.Any<CancellationToken>()).Returns(false);
+
+        var act = async () => await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MediaChatAttachmentSentException>();
+        await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -133,6 +133,15 @@ public interface IMediaFileRepository
         DateTimeOffset uploadedAtOrBefore,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Помечает удалённым активное непривязанное вложение чата.
+    /// Ложь, если файл уже привязан, удалён или не является вложением чата.
+    /// </summary>
+    Task<bool> TryMarkChatDraftDeletedAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Помечает удалённые вложения чата привязанными, чтобы уборка их больше не выбирала.</summary>
+    Task MarkDeletedChatAttachmentsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
     /// <summary>Удалённые непривязанные вложения чата, чьи байты ещё не стёрты из хранилища.</summary>
     Task<IReadOnlyList<MediaFile>> ListDeletedUnpurgedChatAttachmentsAsync(
         int limit,

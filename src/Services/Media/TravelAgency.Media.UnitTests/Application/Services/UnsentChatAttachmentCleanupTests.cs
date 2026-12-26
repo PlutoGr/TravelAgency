@@ -132,6 +132,9 @@ public class UnsentChatAttachmentCleanupTests
             Arg.Any<Guid>(),
             Arg.Any<string>(),
             Arg.Any<CancellationToken>());
+        await repository.Received(1).MarkDeletedChatAttachmentsAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(file.Id)),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -3469,6 +3469,51 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('пустой статус при отказе Media опрашивается и не выглядит как удалённый файл', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'empty', text: 'снимок' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-empty',
+              fileName: 'Живое.jpg',
+              sizeBytes: 80,
+              contentType: 'image/jpeg',
+              kind: 'image',
+              scanStatus: 'unknown',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(getMediaFileStatuses).mockResolvedValue([{ id: 'media-empty', scanStatus: 'clean' }]);
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Статус неизвестен')).toBeInTheDocument();
+      expect(screen.queryByText('Файл недоступен')).not.toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Открыть фото Живое.jpg' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [

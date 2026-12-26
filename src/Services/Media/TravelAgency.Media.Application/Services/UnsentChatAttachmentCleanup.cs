@@ -106,29 +106,40 @@ public sealed class UnsentChatAttachmentCleanup(
 
     private async Task RetryUnpurgedAsync(int batch, CancellationToken ct)
     {
-        var leftover = await repository.ListDeletedUnpurgedChatAttachmentsAsync(batch, ct);
-        if (leftover.Count == 0)
-            return;
-
-        IReadOnlySet<Guid> referenced;
-        try
-        {
-            referenced = await chat.ListReferencedAsync(leftover.Select(file => file.Id).ToArray(), ct);
-        }
-        catch (ChatDirectoryUnavailableException ex)
-        {
-            logger.LogWarning(ex, "Повторная очистка удалённых вложений отложена: Chat недоступен");
-            return;
-        }
-
-        foreach (var file in leftover)
+        for (var round = 0; round < 32; round++)
         {
             ct.ThrowIfCancellationRequested();
-            if (referenced.Contains(file.Id))
-                continue;
+            var leftover = await repository.ListDeletedUnpurgedChatAttachmentsAsync(batch, ct);
+            if (leftover.Count == 0)
+                return;
 
-            var current = await repository.ReloadByIdAsync(file.Id, ct) ?? file;
-            await PurgeBytesAsync(current, file, ct);
+            IReadOnlySet<Guid> referenced;
+            try
+            {
+                referenced = await chat.ListReferencedAsync(leftover.Select(file => file.Id).ToArray(), ct);
+            }
+            catch (ChatDirectoryUnavailableException ex)
+            {
+                logger.LogWarning(ex, "Повторная очистка удалённых вложений отложена: Chat недоступен");
+                return;
+            }
+
+            var kept = leftover.Where(file => referenced.Contains(file.Id)).Select(file => file.Id).ToArray();
+            if (kept.Length > 0)
+                await repository.MarkDeletedChatAttachmentsAsync(kept, ct);
+
+            foreach (var file in leftover)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (referenced.Contains(file.Id))
+                    continue;
+
+                var current = await repository.ReloadByIdAsync(file.Id, ct) ?? file;
+                await PurgeBytesAsync(current, file, ct);
+            }
+
+            if (leftover.Count < batch)
+                return;
         }
     }
 

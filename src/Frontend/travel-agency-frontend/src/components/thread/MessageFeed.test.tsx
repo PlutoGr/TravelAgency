@@ -767,6 +767,38 @@ describe('лента сообщений', () => {
     expect(screen.getByRole('button', { name: 'Открыть фото Живое.jpg' })).toBeInTheDocument();
   });
 
+  it('пустой статус показывает неизвестное состояние с повтором и не крутит проверку', () => {
+    installScroll();
+    const onRetryScan = vi.fn();
+    render(
+      feed(
+        [
+          {
+            ...message('одно'),
+            text: '',
+            files: [
+              {
+                id: 'unknown',
+                name: 'Живой.pdf',
+                sizeBytes: 10,
+                contentType: 'application/pdf',
+                kind: 'file',
+                scanStatus: 'unknown',
+              },
+            ],
+          },
+        ],
+        { onRetryScan },
+      ),
+    );
+    expect(screen.getByText('Статус неизвестен')).toBeInTheDocument();
+    expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Файл недоступен')).not.toBeInTheDocument();
+    expect(document.querySelector('.animate-spin')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(onRetryScan).toHaveBeenCalledWith('unknown');
+  });
+
   it('затянувшаяся проверка показывает понятное состояние и кнопку повтора', () => {
     installScroll();
     const onRetryScan = vi.fn();

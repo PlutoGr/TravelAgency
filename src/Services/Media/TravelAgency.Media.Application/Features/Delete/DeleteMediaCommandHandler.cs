@@ -27,7 +27,11 @@ public sealed class DeleteMediaCommandHandler(
             throw new MediaAccessDeniedException(request.Id);
 
         if (MediaPurposes.IsChatAttachment(file.Purpose))
+        {
             await EnsureChatDraftAsync(file, ct);
+            if (!await repository.TryMarkChatDraftDeletedAsync(file.Id, ct))
+                throw new MediaChatAttachmentSentException();
+        }
 
         file.MarkAsDeleted();
         await storage.DeleteAsync(file.StorageKey, ct);
