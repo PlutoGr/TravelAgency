@@ -5285,4 +5285,50 @@ describe('файлы в переписке', () => {
     expect(await screen.findByRole('button', { name: 'Отправить вид.png как фото' })).toBeInTheDocument();
   });
 
+  it('при многих выбранных файлах список ограничен и прокручивается, отправка уходит со всеми файлами', async () => {
+    let uploaded = 0;
+    vi.mocked(uploadChatAttachment).mockImplementation(async (file) => {
+      uploaded += 1;
+      return {
+        id: `up-${uploaded}`,
+        fileName: file.name,
+        contentType: file.type || 'text/plain',
+        sizeBytes: file.size,
+      };
+    });
+    let seq = 0;
+    vi.mocked(sendMyMessage).mockImplementation(async (body) => {
+      seq += 1;
+      return saved(body, seq);
+    });
+    renderPane();
+    await screen.findByPlaceholderText('Введите сообщение...');
+    const picked = Array.from({ length: 15 }, (_, index) => fileOf(`файл-${index + 1}.txt`, 4));
+    await userEvent.upload(fileInput(), picked);
+    expect(await screen.findAllByText(/готов к отправке/)).toHaveLength(15);
+
+    const list = screen.getByLabelText('Выбранные файлы');
+    expect(list.className).toMatch(/max-h-/);
+    expect(list).toHaveClass('min-h-0', 'overflow-y-auto', 'overscroll-contain');
+    expect(list.className).toMatch(/webkit-overflow-scrolling:touch/);
+
+    const composer = list.parentElement;
+    expect(composer).toHaveClass('min-h-0');
+    expect(composer).not.toHaveClass('shrink-0');
+    expect(composer?.className).toMatch(/max-h-/);
+
+    const field = screen.getByLabelText('Сообщение');
+    const send = screen.getByRole('button', { name: 'Отправить' });
+    expect(field).toBeVisible();
+    expect(send).toBeVisible();
+    expect(send).toBeEnabled();
+    expect(field.parentElement).toHaveClass('shrink-0');
+
+    fireEvent.click(send);
+    await waitFor(() => expect(sendMyMessage).toHaveBeenCalledTimes(2));
+    const sentIds = vi.mocked(sendMyMessage).mock.calls.flatMap((call) => call[0].attachmentIds ?? []);
+    expect(sentIds).toHaveLength(15);
+    expect(new Set(sentIds).size).toBe(15);
+  });
+
 });

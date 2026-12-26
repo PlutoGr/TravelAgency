@@ -65,14 +65,18 @@ export default function Composer({
   };
 
   return (
-    <div className="shrink-0 border-t border-sand bg-white px-3 py-3 md:px-4">
+    <div className="flex min-h-0 max-h-full flex-col border-t border-sand bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
       {notice && (
-        <p className="mb-2 text-xs text-terracotta-dark" role="status">
+        <p className="mb-2 shrink-0 text-xs text-terracotta-dark" role="status">
           {notice}
         </p>
       )}
       {attachments.length > 0 && (
-        <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap" aria-label="Выбранные файлы">
+        <div
+          className="mb-2 flex min-h-0 max-h-[min(14rem,32dvh)] flex-col gap-2 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] sm:max-h-[min(18rem,35dvh)] sm:flex-row sm:flex-wrap"
+          aria-label="Выбранные файлы"
+          tabIndex={0}
+        >
           {attachments.map((item) => (
             <AttachmentChip
               key={item.key}
@@ -84,7 +88,7 @@ export default function Composer({
           ))}
         </div>
       )}
-      <div className="flex items-end gap-2">
+      <div className="flex shrink-0 items-end gap-2">
         <button
           type="button"
           aria-label="Прикрепить файл"
@@ -145,7 +149,7 @@ export default function Composer({
           <Send size={18} aria-hidden />
         </button>
       </div>
-      <p className="mt-1 hidden px-1 text-[11px] text-warm-gray md:block">
+      <p className="mt-1 hidden shrink-0 px-1 text-[11px] text-warm-gray md:block">
         Enter отправляет, Shift+Enter переносит строку.
         <span className="hidden lg:inline"> Файлы можно перетащить в окно диалога или вставить из буфера обмена.</span>
       </p>
