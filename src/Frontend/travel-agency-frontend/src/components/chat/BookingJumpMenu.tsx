@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, ClipboardList } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import { bookingStatusLabel, type ConversationBooking } from '@/api/chatModel';
 import { bookingCreatedLabel, bookingsNewestFirst } from './bookingJump';
 
@@ -38,19 +38,16 @@ export default function BookingJumpMenu({ bookings, timeZone, onSelect }: Bookin
       <button
         type="button"
         aria-label="Перейти к заявке"
+        title="Перейти к заявке"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen((value) => !value)}
-        className={`flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-sm font-medium transition-colors sm:px-3 ${
-          open
-            ? 'border-primary/40 bg-primary/5 text-primary'
-            : 'border-sand bg-white text-dark/80 hover:bg-sand'
+        className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+          open ? 'bg-sand text-primary' : 'text-dark/70 hover:bg-sand'
         }`}
       >
-        <ClipboardList size={18} className="shrink-0 text-primary" aria-hidden />
-        <span className="hidden sm:inline">Перейти к заявке</span>
-        <ChevronDown size={16} className={`shrink-0 text-warm-gray transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        <ClipboardList size={20} aria-hidden />
       </button>
       {open && (
         <div

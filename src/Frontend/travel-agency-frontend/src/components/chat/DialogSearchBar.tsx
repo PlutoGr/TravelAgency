@@ -27,7 +27,7 @@ export function DialogSearchBar({
       if (target instanceof Element && target.closest('[role="dialog"]')) return;
       event.preventDefault();
       closeRef.current();
-      openerRef.current?.focus();
+      window.requestAnimationFrame(() => openerRef.current?.focus());
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -37,7 +37,7 @@ export function DialogSearchBar({
 
   function finish() {
     search.closeSearch();
-    openerRef.current?.focus();
+    window.requestAnimationFrame(() => openerRef.current?.focus());
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -64,7 +64,7 @@ export function DialogSearchBar({
 
   return (
     <div
-      className="flex shrink-0 items-center gap-2 border-b border-sand bg-cream px-3 py-2 md:px-4"
+      className="flex shrink-0 items-center gap-1 border-b border-sand bg-white px-2 py-2 md:gap-2 md:px-3"
       onKeyDown={onKeyDown}
     >
       <Search size={18} className="shrink-0 text-warm-gray" aria-hidden />

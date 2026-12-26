@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
@@ -21,6 +21,7 @@ import { useUnreadStore } from './unreadStore';
 import ConversationPane, { type Viewer } from './ConversationPane';
 import { adoptComposerDraft, draftKey } from '@/store/composerDraft';
 import { hasRight, RIGHT } from '@/domain/rights';
+import { useMessagesUiStore } from './messagesUiStore';
 
 type Audience = 'client' | 'staff';
 type StaffTab = 'mine' | 'all';
@@ -228,6 +229,12 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
 
   const showDialog = audience === 'client' ? wide || phoneOpen : wide || Boolean(selectedId);
   const showList = wide || !showDialog;
+  const setPhoneDialogOpen = useMessagesUiStore((state) => state.setPhoneDialogOpen);
+
+  useLayoutEffect(() => {
+    setPhoneDialogOpen(!wide && showDialog);
+    return () => setPhoneDialogOpen(false);
+  }, [setPhoneDialogOpen, showDialog, wide]);
 
   const consumeBookingJump = useCallback(() => {
     setParams((prev) => {
@@ -313,10 +320,10 @@ export default function MessagesSection({ audience }: { audience: Audience }) {
   return (
     <section
       aria-label="Сообщения"
-      className="flex h-[calc(100dvh-4rem-2rem)] min-h-0 flex-col lg:h-[calc(100dvh-5rem-4rem)]"
+      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white"
     >
       <h1 className="sr-only">Сообщения</h1>
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-[16px] bg-white shadow-card">
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
         {showList && (
           <div
             className={`flex min-h-0 flex-col border-sand ${wide ? 'w-[320px] shrink-0 border-r' : 'w-full'}`}
