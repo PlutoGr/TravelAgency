@@ -174,7 +174,8 @@ describe('дни и ссылки', () => {
     expect(calendarDay('2026-04-03T23:30:00Z', 'Europe/Moscow')).toBe('2026-04-04');
     expect(dayLabel('2026-04-03T10:00:00Z', NOW, ZONE)).toBe('Сегодня');
     expect(dayLabel('2026-04-02T10:00:00Z', NOW, ZONE)).toBe('Вчера');
-    expect(dayLabel('2026-03-01T10:00:00Z', NOW, ZONE)).toContain('2026');
+    expect(dayLabel('2026-03-01T10:00:00Z', NOW, ZONE)).toBe('1 марта');
+    expect(dayLabel('2025-12-25T10:00:00Z', NOW, ZONE)).toMatch(/^25 декабря 2025/);
 
     const parts = splitLinks('Смотрите https://example.com/tour.');
     expect(parts.map((part) => part.value)).toEqual(['Смотрите ', 'https://example.com/tour', '.']);

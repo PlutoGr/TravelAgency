@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { getConversation, getUnread, listConversations, type ConversationListItem } from '@/api/chat';
@@ -143,10 +143,10 @@ describe('вкладка сообщений по умолчанию', () => {
   it('1. администратор без tab видит «Общие» и запрашивает tab=all', async () => {
     renderMessages('/admin/messages');
 
-    expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.queryByRole('button', { name: /Мой клиент/ })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Мой клиент/ })).not.toBeInTheDocument();
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(false);
     expect(locationSearch()).toBe('/admin/messages');
@@ -155,9 +155,9 @@ describe('вкладка сообщений по умолчанию', () => {
   it('2. администратор с ?tab=mine открывает «Мои»', async () => {
     renderMessages('/admin/messages?tab=mine');
 
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(false);
     expect(locationSearch()).toBe('/admin/messages?tab=mine');
@@ -166,7 +166,7 @@ describe('вкладка сообщений по умолчанию', () => {
   it('3. администратор с ?tab=all открывает «Общие»', async () => {
     renderMessages('/admin/messages?tab=all');
 
-    expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
     expect(locationSearch()).toBe('/admin/messages?tab=all');
@@ -174,12 +174,12 @@ describe('вкладка сообщений по умолчанию', () => {
 
   it('4. переключение на «Мои» записывает tab=mine', async () => {
     renderMessages('/admin/messages');
-    expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Мои/ }));
 
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(locationSearch()).toBe('/admin/messages?tab=mine'));
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
@@ -189,7 +189,7 @@ describe('вкладка сообщений по умолчанию', () => {
     setWide(true);
     renderMessages('/admin/messages');
 
-    expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
     await waitFor(() => expect(locationSearch()).toBe('/admin/messages?chat=conv-shared'));
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'true');
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(true);
@@ -201,10 +201,10 @@ describe('вкладка сообщений по умолчанию', () => {
     signIn('manager');
     renderMessages('/manager/messages');
 
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Мои/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Общий клиент/ })).not.toBeInTheDocument();
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine')).toBe(true);
     expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'all')).toBe(false);
     expect(locationSearch()).toBe('/manager/messages');

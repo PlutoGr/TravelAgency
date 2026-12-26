@@ -93,6 +93,8 @@ describe('лента сообщений', () => {
     installScroll();
     render(feed([message('одно'), message('два')]));
     expect(screen.getByTestId('chat-message-list').scrollTop).toBe(500);
+    expect(screen.getByText('Сегодня')).toBeInTheDocument();
+    expect(screen.getAllByText('10:00').length).toBeGreaterThan(0);
   });
 
   it('чужое сообщение прокручивает вниз только у нижнего края', () => {

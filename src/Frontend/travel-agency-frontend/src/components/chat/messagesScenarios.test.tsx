@@ -257,16 +257,16 @@ describe('сценарии переписки', () => {
     );
     renderPane();
     await typeAndSend('Жду');
-    expect(await screen.findByText('отправляется')).toBeInTheDocument();
+    expect(await screen.findByLabelText('отправляется')).toBeInTheDocument();
 
     await act(async () => {
       resolveSend?.(saved({ clientMessageId: vi.mocked(sendMyMessage).mock.calls[0][0].clientMessageId, text: 'Жду' }, 1));
     });
-    expect(await screen.findByText('отправлено')).toBeInTheDocument();
+    expect(await screen.findByLabelText('отправлено')).toBeInTheDocument();
 
     emit('onRead', 'conv-1', 'agency', 1);
-    expect(await screen.findByText('прочитано')).toBeInTheDocument();
-    expect(screen.getByText('прочитано')).toHaveAttribute('title', 'Прочитано агентством');
+    expect(await screen.findByLabelText('прочитано')).toBeInTheDocument();
+    expect(screen.getByLabelText('прочитано')).toHaveAttribute('title', 'Прочитано агентством');
 
     vi.mocked(sendMyMessage).mockRejectedValueOnce(new Error('network'));
     await typeAndSend('Сбой');
@@ -318,7 +318,7 @@ describe('сценарии переписки', () => {
 
     expect(await screen.findByRole('tab', { name: /Мои/ })).toHaveTextContent('2');
     expect(screen.getByRole('tab', { name: /Общие/ })).toHaveTextContent('3');
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
     expect(await screen.findByText('Менеджер: Тест Менеджер')).toBeInTheDocument();
@@ -833,7 +833,7 @@ describe('сценарии переписки', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать ещё' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'История: общие' }));
@@ -894,7 +894,7 @@ describe('сценарии переписки', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     const list = await screen.findByLabelText('Список чатов');
     expect(await within(list).findByRole('button', { name: /Следующий клиент/ })).toBeInTheDocument();
@@ -962,7 +962,7 @@ describe('сценарии переписки', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
 
@@ -983,7 +983,7 @@ describe('сценарии переписки', () => {
         nextCursor: null,
       });
     });
-    expect(await screen.findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
+    expect(await within(screen.getByLabelText('Список чатов')).findByRole('button', { name: /Общий клиент/ })).toBeInTheDocument();
 
     await act(async () => {
       releaseMore?.({
@@ -1058,9 +1058,9 @@ describe('сценарии переписки', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-    expect(await screen.findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
     const calls = vi.mocked(listConversations).mock.calls.length;
     act(() => {
       emit('onMessage', 'conv-1', {
@@ -1157,7 +1157,7 @@ describe('сценарии переписки', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     act(() => emit('onConversation', 'conv-1'));
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     await waitFor(() => expect(releaseReload).toBeTruthy());
@@ -1179,7 +1179,7 @@ describe('сценарии переписки', () => {
         nextCursor: 'page-fresh',
       });
     });
-    expect(await screen.findByRole('button', { name: /Свежий клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Свежий клиент/ })).toBeInTheDocument();
 
     await act(async () => {
       releaseMore?.({
@@ -1198,7 +1198,7 @@ describe('сценарии переписки', () => {
         nextCursor: 'page-3',
       });
     });
-    expect(screen.queryByRole('button', { name: /Чужой клиент/ })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Чужой клиент/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     await waitFor(() =>
@@ -1251,12 +1251,12 @@ describe('сценарии переписки', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Мой клиент/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     expect(await screen.findByRole('button', { name: 'Повторить' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Вторая страница/ })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText('Список чатов')).queryByRole('button', { name: /Вторая страница/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
-    expect(await screen.findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Вторая страница/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
   });
 
@@ -2013,7 +2013,7 @@ describe('переход к заявке', () => {
 
     vi.mocked(sendMyMessage).mockImplementation(async (body) => saved({ ...body, bookingId: null }, 8));
     await typeAndSend('После перехода');
-    expect(await screen.findByText('отправлено')).toBeInTheDocument();
+    expect(await screen.findByLabelText('отправлено')).toBeInTheDocument();
     expect(screen.getAllByText('После перехода')).toHaveLength(1);
   });
 
@@ -2238,10 +2238,11 @@ describe('переход к заявке', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Второй Клиент/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Первый Клиент/ }));
+    const chats = await screen.findByLabelText('Список чатов');
+    expect(await within(chats).findByRole('button', { name: /Второй Клиент/ })).toBeInTheDocument();
+    fireEvent.click(within(chats).getByRole('button', { name: /Первый Клиент/ }));
     expect(screen.getByTestId('booking-param')).toHaveTextContent('booking-1');
-    fireEvent.click(screen.getByRole('button', { name: /Второй Клиент/ }));
+    fireEvent.click(within(chats).getByRole('button', { name: /Второй Клиент/ }));
     await waitFor(() => expect(screen.getByTestId('booking-param')).toHaveTextContent(''));
   });
 
@@ -2491,7 +2492,7 @@ describe('файлы в переписке', () => {
     expect(screen.getByRole('button', { name: 'Отправить' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
 
-    expect(await screen.findByText('отправляется')).toBeInTheDocument();
+    expect(await screen.findByLabelText('отправляется')).toBeInTheDocument();
     expect(screen.getByText('заметка.txt')).toBeInTheDocument();
     expect(screen.getByText('Подпись')).toBeInTheDocument();
     expect(vi.mocked(sendMyMessage).mock.calls.at(-1)?.[0]).toMatchObject({
@@ -2501,7 +2502,7 @@ describe('файлы в переписке', () => {
     await act(async () => {
       release(saved({ clientMessageId: 'x', text: 'Подпись' }, 1));
     });
-    expect(await screen.findByText('отправлено')).toBeInTheDocument();
+    expect(await screen.findByLabelText('отправлено')).toBeInTheDocument();
   });
 
   it('повтор неудачной отправки сохраняет файлы и clientMessageId', async () => {
@@ -4114,15 +4115,16 @@ describe('файлы в переписке', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('button', { name: /Другой клиент/ })).toBeInTheDocument();
+    const chats = await screen.findByLabelText('Список чатов');
+    expect(await within(chats).findByRole('button', { name: /Другой клиент/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Поиск по чатам и сообщениям'), { target: { value: 'тур' } });
     await waitFor(() =>
       expect(vi.mocked(listConversations).mock.calls.some((call) => call[2] === 'тур')).toBe(true),
     );
-    expect(await screen.findByRole('button', { name: /Анна Тур/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Другой клиент/ })).not.toBeInTheDocument();
+    expect(await within(chats).findByRole('button', { name: /Анна Тур/ })).toBeInTheDocument();
+    expect(within(chats).queryByRole('button', { name: /Другой клиент/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Анна Тур/ }));
+    fireEvent.click(within(chats).getByRole('button', { name: /Анна Тур/ }));
     expect(await screen.findByRole('textbox', { name: 'Поиск в диалоге' })).toHaveValue('тур');
     await waitFor(() => expect(searchConversation).toHaveBeenCalledWith('conv-found', 'тур', expect.anything()));
     expect(await screen.findByText('1 из 1')).toBeInTheDocument();
@@ -4161,11 +4163,11 @@ describe('файлы в переписке', () => {
         <MessagesSection audience="staff" />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /Тест Клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Тест Клиент/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Поиск по чатам и сообщениям'), { target: { value: 'неттакого' } });
     expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
-    expect(await screen.findByRole('button', { name: /Тест Клиент/ })).toBeInTheDocument();
+    expect(await within(await screen.findByLabelText('Список чатов')).findByRole('button', { name: /Тест Клиент/ })).toBeInTheDocument();
     expect(screen.queryByText('Ничего не найдено')).not.toBeInTheDocument();
   });
 
@@ -5030,18 +5032,19 @@ describe('файлы в переписке', () => {
       expect(vi.mocked(listConversations).mock.calls.some((call) => call[0] === 'mine' && call[2] === 'Ирина')).toBe(true),
     );
     fireEvent.click(screen.getByRole('tab', { name: /Общие/ }));
-    expect(await screen.findByRole('button', { name: /Ирина Первая/ })).toBeInTheDocument();
+    const chats = await screen.findByLabelText('Список чатов');
+    expect(await within(chats).findByRole('button', { name: /Ирина Первая/ })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('Выберите диалог')).toBeInTheDocument();
     expect(getConversation).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
-    expect(await screen.findByRole('button', { name: /Клиент Тестов/ })).toBeInTheDocument();
+    expect(await within(chats).findByRole('button', { name: /Клиент Тестов/ })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('Выберите диалог')).toBeInTheDocument();
     expect(getConversation).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Ирина Первая/ }));
+    fireEvent.click(within(chats).getByRole('button', { name: /Ирина Первая/ }));
     await waitFor(() => expect(getConversation).toHaveBeenCalledWith('conv-irina'));
   });
 

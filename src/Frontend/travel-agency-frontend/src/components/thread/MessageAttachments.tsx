@@ -124,7 +124,7 @@ export default function MessageAttachments({
       <div className="flex min-w-0 flex-col">
         {caption}
         {files.length > 0 && (
-          <div className="mt-1 flex min-w-0 flex-col gap-2">
+          <div className={`${caption ? 'mt-1' : ''} flex min-w-0 flex-col gap-2`}>
             {files.map((file) => (
               <FileRow
                 key={file.id}
@@ -140,6 +140,7 @@ export default function MessageAttachments({
             ))}
           </div>
         )}
+        {meta ? <div className="mt-0.5 flex justify-end">{meta}</div> : null}
       </div>
     );
   }

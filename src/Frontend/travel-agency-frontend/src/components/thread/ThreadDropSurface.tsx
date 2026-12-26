@@ -24,7 +24,7 @@ export default function ThreadDropSurface({ enabled, onFiles, children }: Thread
 
   return (
     <div
-      className="relative flex h-full min-h-0 flex-1 flex-col"
+      className="relative flex h-full min-h-0 flex-1 flex-col touch-manipulation"
       onDragEnter={(event) => {
         if (!enabled || !draggedFiles(event)) return;
         event.preventDefault();
