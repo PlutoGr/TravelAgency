@@ -1,6 +1,8 @@
+using TravelAgency.Media.Application.Exceptions;
 using TravelAgency.Media.Application.Features.Delete;
 using TravelAgency.Media.Application.Interfaces;
 using TravelAgency.Shared.Contracts.Abstractions;
+using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Exceptions;
 using TravelAgency.Media.Domain.Interfaces;
@@ -12,6 +14,7 @@ public class DeleteMediaCommandHandlerTests
     private readonly IMediaFileRepository _repository = Substitute.For<IMediaFileRepository>();
     private readonly IStorageService _storage = Substitute.For<IStorageService>();
     private readonly ICurrentUserService _currentUser = Substitute.For<ICurrentUserService>();
+    private readonly IChatAttachmentLookup _chat = Substitute.For<IChatAttachmentLookup>();
     private readonly DeleteMediaCommandHandler _handler;
 
     private static readonly Guid OwnerGuid = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -19,7 +22,9 @@ public class DeleteMediaCommandHandlerTests
     public DeleteMediaCommandHandlerTests()
     {
         _currentUser.UserId.Returns(OwnerGuid);
-        _handler = new DeleteMediaCommandHandler(_repository, _storage, _currentUser);
+        _chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<Guid>());
+        _handler = new DeleteMediaCommandHandler(_repository, _storage, _currentUser, _chat);
     }
 
     private static MediaFile CreateActiveFile(string? ownerId = null) =>
@@ -158,4 +163,100 @@ public class DeleteMediaCommandHandlerTests
 
         await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Handle_ChatAttachedFile_ThrowsConflictAndDoesNotDelete()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = ChatDraft();
+        mediaFile.MarkChatAttached();
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+
+        var act = async () => await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MediaChatAttachmentSentException>();
+        mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Active);
+        await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ChatFileReferencedByMessage_ThrowsConflictAndDoesNotDelete()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = ChatDraft();
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+        _chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var ids = call.Arg<IReadOnlyCollection<Guid>>();
+                return Task.FromResult<IReadOnlySet<Guid>>(ids.Contains(mediaFile.Id) ? new HashSet<Guid> { mediaFile.Id } : []);
+            });
+
+        var act = async () => await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MediaChatAttachmentSentException>();
+        mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Active);
+        await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_UnsentChatDraft_Deletes()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = ChatDraft();
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+
+        await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Deleted);
+        await _storage.Received(1).DeleteAsync(mediaFile.StorageKey, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ChatUnavailable_DoesNotDeleteChatAttachment()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = ChatDraft();
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+        _chat.ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlySet<Guid>>>(_ => throw new ChatDirectoryUnavailableException("Chat is unavailable."));
+
+        var act = async () => await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<ChatDirectoryUnavailableException>();
+        mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Active);
+        await _storage.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_TourImage_DoesNotAskChat()
+    {
+        var fileId = Guid.NewGuid();
+        var mediaFile = MediaFile.Create(
+            "cover.jpg",
+            "image/jpeg",
+            1024,
+            "tour/cover.jpg",
+            OwnerGuid.ToString(),
+            MediaPurposes.TourImage);
+        _repository.GetByIdAsync(fileId, Arg.Any<CancellationToken>()).Returns(mediaFile);
+
+        await _handler.Handle(new DeleteMediaCommand(fileId), CancellationToken.None);
+
+        mediaFile.Status.Should().Be(TravelAgency.Media.Domain.Enums.MediaFileStatus.Deleted);
+        await _chat.DidNotReceive().ListReferencedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+    }
+
+    private static MediaFile ChatDraft() =>
+        MediaFile.Create(
+            "draft.pdf",
+            "application/pdf",
+            16,
+            "quarantine/owner/draft.pdf",
+            OwnerGuid.ToString(),
+            MediaPurposes.ChatAttachment,
+            chatClientId: OwnerGuid,
+            scanStatus: ScanStatuses.Pending);
 }

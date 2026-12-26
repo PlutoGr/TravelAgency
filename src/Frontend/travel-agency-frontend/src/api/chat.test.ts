@@ -87,7 +87,7 @@ describe('mapDtoToMessage', () => {
         sizeBytes: 0,
         contentType: 'application/octet-stream',
         kind: 'file',
-        scanStatus: 'pending',
+        scanStatus: 'unavailable',
       },
     ]);
 
@@ -96,7 +96,25 @@ describe('mapDtoToMessage', () => {
     expect(withScanStatuses(same, [{ id: 'file-1', scanStatus: 'clean' }])).toBe(same);
     const blocked = withScanStatuses(same, [{ id: 'file-1', scanStatus: 'blocked' }]);
     expect(blocked[0]?.attachments[0]).toMatchObject({ scanStatus: 'blocked', fileName: '' });
-    expect(blocked[0]?.attachments[1]?.scanStatus).toBe('pending');
+    expect(blocked[0]?.attachments[1]?.scanStatus).toBe('unavailable');
+  });
+
+  it('пустое, неизвестное и unavailable читаются как недоступный файл, без отката к проверке', () => {
+    expect(mapDtoToMessage({
+      id: 'gone',
+      text: '',
+      attachments: [{ mediaId: 'file-gone', fileName: 'Старое.jpg', sizeBytes: 8, contentType: 'image/jpeg', kind: 'image', scanStatus: 'unavailable' }],
+    }).attachments[0]?.scanStatus).toBe('unavailable');
+    expect(mapDtoToMessage({
+      id: 'empty',
+      text: '',
+      attachments: [{ mediaId: 'file-empty', fileName: 'Пусто.jpg', sizeBytes: 8, contentType: 'image/jpeg', kind: 'image', scanStatus: '' }],
+    }).attachments[0]?.scanStatus).toBe('unavailable');
+    expect(mapDtoToMessage({
+      id: 'odd',
+      text: '',
+      attachments: [{ mediaId: 'file-odd', fileName: 'Странный.jpg', sizeBytes: 8, contentType: 'image/jpeg', kind: 'image', scanStatus: 'нет такого' }],
+    }).attachments[0]?.scanStatus).toBe('unavailable');
   });
 });
 
@@ -246,7 +264,7 @@ describe('загрузка вложения чата', () => {
     await expect(deleteChatAttachment('file-1')).resolves.toBeUndefined();
   });
 
-  it('статусы запрашивает пачками не больше 100 и неизвестное читает как проверку', async () => {
+  it('статусы запрашивает пачками не больше 100 и неизвестное читает как недоступный файл', async () => {
     const get = vi.spyOn(apiClient, 'get').mockImplementation(async (_url, config) => {
       const ids = String((config?.params as { ids?: string } | undefined)?.ids ?? '').split(',').filter(Boolean);
       return {
@@ -267,8 +285,23 @@ describe('загрузка вложения чата', () => {
     expect(first).toHaveLength(100);
     expect(second).toEqual(['id-100']);
     expect(get.mock.calls[0]?.[0]).toBe('/media/files/status');
-    expect(result.find((item) => item.id === 'id-0')?.scanStatus).toBe('pending');
+    expect(result.find((item) => item.id === 'id-0')?.scanStatus).toBe('unavailable');
     expect(result.find((item) => item.id === 'id-1')?.scanStatus).toBe('clean');
     expect(result.filter((item) => item.id === 'id-1')).toHaveLength(1);
+  });
+
+  it('пропущенный в ответе статуса идентификатор считается недоступным', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { files: [{ id: 'kept', scanStatus: 'clean' }] },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {},
+    });
+    const result = await getMediaFileStatuses(['kept', 'gone']);
+    expect(result).toEqual([
+      { id: 'kept', scanStatus: 'clean' },
+      { id: 'gone', scanStatus: 'unavailable' },
+    ]);
   });
 });

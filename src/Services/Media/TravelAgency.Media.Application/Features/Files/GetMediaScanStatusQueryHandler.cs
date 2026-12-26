@@ -1,5 +1,6 @@
 using MediatR;
 using TravelAgency.Media.Application.Services;
+using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Enums;
 using TravelAgency.Media.Domain.Interfaces;
 
@@ -24,7 +25,6 @@ public sealed class GetMediaScanStatusQueryHandler(IMediaFileRepository reposito
 
         var files = await repository.GetByIdsAsync(request.Ids, ct);
         var byId = files
-            .Where(file => file.Status != MediaFileStatus.Deleted)
             .GroupBy(file => file.Id)
             .ToDictionary(group => group.Key, group => group.First());
 
@@ -38,7 +38,10 @@ public sealed class GetMediaScanStatusQueryHandler(IMediaFileRepository reposito
             if (!MediaReadPolicy.CanRead(file, request.UserId, request.Roles))
                 continue;
 
-            visible.Add(new MediaScanStatusItem(file.Id, file.ScanStatus));
+            var status = file.Status == MediaFileStatus.Deleted
+                ? ScanStatuses.Unavailable
+                : file.ScanStatus;
+            visible.Add(new MediaScanStatusItem(file.Id, status));
         }
 
         return new MediaScanStatusResponse(visible);

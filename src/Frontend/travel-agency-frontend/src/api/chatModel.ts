@@ -4,8 +4,8 @@ export type Delivery = 'sending' | 'sent' | 'read' | 'failed';
 
 export type AttachmentKind = 'image' | 'file';
 
-/** Пустой ответ Media и неизвестное значение читаются как «Проверяется». */
-export type ScanStatus = 'pending' | 'clean' | 'blocked';
+/** Пустой, неизвестный и unavailable читаются как «Файл недоступен». */
+export type ScanStatus = 'pending' | 'clean' | 'blocked' | 'unavailable';
 
 export type ThreadAttachment = {
   mediaId: string;
@@ -108,8 +108,8 @@ function idOf(value: unknown): string | null {
 
 export function mapScanStatus(value: unknown): ScanStatus {
   const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (status === 'clean' || status === 'blocked' || status === 'pending') return status;
-  return 'pending';
+  if (status === 'clean' || status === 'blocked' || status === 'pending' || status === 'unavailable') return status;
+  return 'unavailable';
 }
 
 export function mapAttachmentKind(value: unknown): AttachmentKind {

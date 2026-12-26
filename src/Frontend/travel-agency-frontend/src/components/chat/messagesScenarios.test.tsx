@@ -3469,6 +3469,97 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'gone', text: 'снимок' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-gone',
+              fileName: 'Старое.jpg',
+              sizeBytes: 80,
+              contentType: 'image/jpeg',
+              kind: 'image',
+              scanStatus: 'unavailable',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Файл недоступен')).toBeInTheDocument();
+      expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('после двух минут проверки показывает затянувшееся состояние и по повтору снова спрашивает статус', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'slow', text: 'файл' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-slow',
+              fileName: 'Долгий.pdf',
+              sizeBytes: 20,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    vi.mocked(getMediaFileStatuses).mockResolvedValue([{ id: 'media-slow', scanStatus: 'pending' }]);
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText(/Проверяется/)).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120000);
+      });
+      expect(screen.getByText('Проверка затянулась')).toBeInTheDocument();
+      expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+      const calls = vi.mocked(getMediaFileStatuses).mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(vi.mocked(getMediaFileStatuses).mock.calls.length).toBe(calls);
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(vi.mocked(getMediaFileStatuses).mock.calls.length).toBeGreaterThan(calls);
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('первое сообщение переносит неотправленный файл в новый диалог', async () => {
     vi.mocked(uploadChatAttachment).mockRejectedValue(
       new ChatUploadError('Сервис файлов недоступен. Попробуйте ещё раз.', true),

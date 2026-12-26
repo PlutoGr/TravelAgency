@@ -61,8 +61,18 @@ internal static class ConversationAttachments
             foreach (var chunk in ids.Chunk(MaxCount))
             {
                 var files = await media.GetFilesAsync(chunk, ct);
+                var found = new HashSet<Guid>();
                 foreach (var file in files)
+                {
+                    found.Add(file.Id);
                     scans[file.Id] = string.IsNullOrEmpty(file.ScanStatus) ? null : file.ScanStatus;
+                }
+
+                foreach (var id in chunk)
+                {
+                    if (!found.Contains(id))
+                        scans[id] = MediaScanStatuses.Unavailable;
+                }
             }
 
             return scans;

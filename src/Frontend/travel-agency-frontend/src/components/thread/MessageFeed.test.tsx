@@ -723,6 +723,81 @@ describe('лента сообщений', () => {
     rects.mockRestore();
   });
 
+  it('недоступный файл в строке и в альбоме без индикатора, его нельзя открыть и скачать', () => {
+    installScroll();
+    const gone: ThreadFileView = {
+      id: 'gone',
+      name: 'Старое.jpg',
+      sizeBytes: 2048,
+      contentType: 'image/jpeg',
+      kind: 'image',
+      scanStatus: 'unavailable',
+    };
+    render(
+      feed([
+        {
+          ...message('одно'),
+          text: '',
+          files: [gone],
+        },
+      ]),
+    );
+    expect(screen.getByText('Старое.jpg')).toBeInTheDocument();
+    expect(screen.getByText('Файл недоступен')).toBeInTheDocument();
+    expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+    expect(document.querySelector('.animate-spin')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Открыть фото Старое.jpg' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Скачать Старое.jpg' })).not.toBeInTheDocument();
+
+    render(
+      feed([
+        {
+          ...message('альбом'),
+          text: '',
+          files: [
+            { ...gone, id: 'keep', name: 'Живое.jpg', scanStatus: 'clean' },
+            { ...gone, id: 'lost', name: 'Пропало.jpg' },
+          ],
+        },
+      ]),
+    );
+    expect(screen.getByRole('group', { name: 'Альбом, фото: 2' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Пропало.jpg. Файл недоступен')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть фото Пропало.jpg' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть фото Живое.jpg' })).toBeInTheDocument();
+  });
+
+  it('затянувшаяся проверка показывает понятное состояние и кнопку повтора', () => {
+    installScroll();
+    const onRetryScan = vi.fn();
+    render(
+      feed(
+        [
+          {
+            ...message('одно'),
+            text: '',
+            files: [
+              {
+                id: 'slow',
+                name: 'Долгий.pdf',
+                sizeBytes: 10,
+                contentType: 'application/pdf',
+                kind: 'file',
+                scanStatus: 'stalled',
+              },
+            ],
+          },
+        ],
+        { onRetryScan },
+      ),
+    );
+    expect(screen.getByText('Проверка затянулась')).toBeInTheDocument();
+    expect(screen.queryByText(/Проверяется/)).not.toBeInTheDocument();
+    expect(document.querySelector('.animate-spin')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(onRetryScan).toHaveBeenCalledWith('slow');
+  });
+
   it('подсвечивает совпадение текстом и не вставляет разметку из сообщения', () => {
     installScroll();
     render(

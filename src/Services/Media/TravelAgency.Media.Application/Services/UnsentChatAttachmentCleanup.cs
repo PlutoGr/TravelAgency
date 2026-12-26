@@ -11,6 +11,7 @@ namespace TravelAgency.Media.Application.Services;
 /// <summary>
 /// Удаляет вложения чата, которые не попали ни в одно сообщение и пролежали дольше срока хранения.
 /// Другие назначения файлов не выбираются. Если Chat недоступен, проход ничего не удаляет.
+/// Уже удалённая строка, на которую ссылается сообщение, байты не теряет, даже если ChatAttached = false.
 /// </summary>
 public sealed class UnsentChatAttachmentCleanup(
     IMediaFileRepository repository,
@@ -106,9 +107,26 @@ public sealed class UnsentChatAttachmentCleanup(
     private async Task RetryUnpurgedAsync(int batch, CancellationToken ct)
     {
         var leftover = await repository.ListDeletedUnpurgedChatAttachmentsAsync(batch, ct);
+        if (leftover.Count == 0)
+            return;
+
+        IReadOnlySet<Guid> referenced;
+        try
+        {
+            referenced = await chat.ListReferencedAsync(leftover.Select(file => file.Id).ToArray(), ct);
+        }
+        catch (ChatDirectoryUnavailableException ex)
+        {
+            logger.LogWarning(ex, "Повторная очистка удалённых вложений отложена: Chat недоступен");
+            return;
+        }
+
         foreach (var file in leftover)
         {
             ct.ThrowIfCancellationRequested();
+            if (referenced.Contains(file.Id))
+                continue;
+
             var current = await repository.ReloadByIdAsync(file.Id, ct) ?? file;
             await PurgeBytesAsync(current, file, ct);
         }
