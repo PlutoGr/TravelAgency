@@ -5,6 +5,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TravelAgency.Supplier.Application;
+using TravelAgency.Supplier.Application.Admin;
+using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
@@ -46,9 +49,18 @@ public static class DependencyInjection
         services.AddDbContext<SupplierDbContext>(options =>
             options.UseNpgsql(connectionString));
 
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
+
+        services.Configure<SourceHostOptions>(configuration.GetSection(SourceHostOptions.SectionName));
+        services.AddSingleton<ISourceCredentialReader, SourceCredentialReader>();
+        services.AddSingleton<ISourceRegistry, SourceRegistry>();
+        services.AddSingleton<SupplierMetrics>();
+        services.AddSingleton<ISourceHost, SourceHost>();
+        services.AddScoped<ISourceAdminStore, SourceAdminStore>();
+        services.AddHostedService<SourceCatalogSynchronizer>();
+        services.AddHostedService<SourceSchedulerWorker>();
 
         return services;
     }
