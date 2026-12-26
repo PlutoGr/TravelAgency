@@ -65,7 +65,15 @@ public sealed class SourceAdminStore(SupplierDbContext db, TimeProvider clock, I
 
         if (request.BudgetTimezone is { } tz)
         {
-            _ = BudgetCalendar.Resolve(tz);
+            try
+            {
+                _ = BudgetCalendar.Resolve(tz);
+            }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                throw new AppValidationException("Неизвестный часовой пояс бюджета.");
+            }
+
             source.BudgetTimezone = tz;
         }
 
@@ -85,9 +93,20 @@ public sealed class SourceAdminStore(SupplierDbContext db, TimeProvider clock, I
 
                 schedule.Enabled = item.Enabled;
                 schedule.IntervalMinutes = item.IntervalMinutes;
-                schedule.DailyAt = string.IsNullOrWhiteSpace(item.DailyAt)
-                    ? null
-                    : TimeOnly.Parse(item.DailyAt, CultureInfo.InvariantCulture);
+                if (string.IsNullOrWhiteSpace(item.DailyAt))
+                {
+                    schedule.DailyAt = null;
+                }
+                else if (!TimeOnly.TryParse(item.DailyAt, CultureInfo.InvariantCulture, out var dailyAt))
+                {
+                    throw new AppValidationException("Некорректное время ежедневного запуска.");
+                }
+                else
+                {
+                    schedule.DailyAt = dailyAt;
+                }
+
+                schedule.NextRunAt = clock.GetUtcNow();
             }
         }
 
@@ -120,7 +139,7 @@ public sealed class SourceAdminStore(SupplierDbContext db, TimeProvider clock, I
 
     public async Task<AdminMetricsDto> GetMetricsAsync(CancellationToken cancellationToken)
     {
-        var sources = await db.Sources.AsNoTracking().ToListAsync(cancellationToken);
+        var sources = await db.Sources.AsNoTracking().OrderBy(s => s.Code).ToListAsync(cancellationToken);
         var metrics = new List<SourceMetricsDto>();
         var runsSucceeded = 0;
         var runsFailed = 0;
@@ -130,7 +149,8 @@ public sealed class SourceAdminStore(SupplierDbContext db, TimeProvider clock, I
         foreach (var source in sources)
         {
             var day = BudgetCalendar.LocalDay(clock, source.BudgetTimezone);
-            dayLabel = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (dayLabel.Length == 0)
+                dayLabel = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var start = TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), BudgetCalendar.Resolve(source.BudgetTimezone));
             var end = start.AddDays(1);
             var runs = await db.Runs.AsNoTracking()

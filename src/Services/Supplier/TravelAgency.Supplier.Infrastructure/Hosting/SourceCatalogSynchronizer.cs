@@ -19,16 +19,65 @@ public sealed class SourceCatalogSynchronizer(
     TimeProvider clock,
     ILogger<SourceCatalogSynchronizer> logger) : IHostedService
 {
+    private CancellationTokenSource? _retry;
+
     public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (await TrySyncSafeAsync(cancellationToken))
+            return;
+
+        _retry = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _ = RetryAsync(_retry.Token);
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _retry?.Cancel();
+        return Task.CompletedTask;
+    }
+
+    private async Task RetryAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), clock, cancellationToken);
+            if (await TrySyncSafeAsync(cancellationToken))
+                return;
+        }
+    }
+
+    private async Task<bool> TrySyncSafeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await TrySyncAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Синхронизация источников будет повторена");
+            return false;
+        }
+    }
+
+    private async Task<bool> TrySyncAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         if (!await db.Database.CanConnectAsync(cancellationToken))
-            return;
+            return false;
 
         var pending = await db.Database.GetPendingMigrationsAsync(cancellationToken);
         if (pending.Any())
-            return;
+            return false;
+
+        var stale = await db.Runs.Where(r => r.Status == RunStatuses.Running).ToListAsync(cancellationToken);
+        foreach (var run in stale)
+        {
+            run.Status = RunStatuses.Failed;
+            run.FinishedAt = clock.GetUtcNow();
+            run.ErrorKind = SourceErrorKinds.Unavailable;
+            run.ErrorMessage = "Запуск прерван перезапуском сервиса.";
+        }
 
         foreach (var section in configuration.GetSection("Sources").GetChildren())
         {
@@ -52,7 +101,7 @@ public sealed class SourceCatalogSynchronizer(
                     PerMinuteLimit = int.TryParse(section["PerMinuteLimit"], out var limit) ? limit : 60,
                     MaxConcurrentSearches = int.TryParse(section["MaxConcurrentSearches"], out var concurrent) ? concurrent : 8,
                     DailyBudget = int.TryParse(section["DailyBudget"], out var budget) ? budget : 3000,
-                    BudgetTimezone = section["BudgetTimezone"] ?? "Europe/Moscow"
+                    BudgetTimezone = SafeTimeZone(section["BudgetTimezone"])
                 };
                 db.Sources.Add(existing);
                 AddDefaultSchedules(existing);
@@ -64,9 +113,22 @@ public sealed class SourceCatalogSynchronizer(
 
         var host = scope.ServiceProvider.GetRequiredService<ISourceHost>();
         await host.ReloadAsync(cancellationToken);
+        return true;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    private static string SafeTimeZone(string? timeZoneId)
+    {
+        var candidate = string.IsNullOrWhiteSpace(timeZoneId) ? "Europe/Moscow" : timeZoneId;
+        try
+        {
+            _ = BudgetCalendar.Resolve(candidate);
+            return candidate;
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            return "Europe/Moscow";
+        }
+    }
 
     private void AddDefaultSchedules(Source source)
     {

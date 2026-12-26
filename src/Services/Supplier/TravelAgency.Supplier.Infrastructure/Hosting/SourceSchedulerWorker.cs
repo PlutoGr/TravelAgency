@@ -49,38 +49,29 @@ public sealed class SourceSchedulerWorker(
         foreach (var schedule in due)
         {
             var source = schedule.Source!;
-            var adapter = registry.FindAdapter(source.AdapterType);
-            if (schedule.JobKind == JobKinds.HotOffers
-                && adapter is not null
-                && !adapter.Capabilities.HasFlag(SourceCapabilities.HotOffers))
-            {
-                schedule.NextRunAt = NextRun(schedule, source.BudgetTimezone, now);
-                continue;
-            }
-
-            if (schedule.JobKind == JobKinds.PriceFrom
-                && adapter is not null
-                && !adapter.Capabilities.HasFlag(SourceCapabilities.PriceList)
-                && !adapter.Capabilities.HasFlag(SourceCapabilities.OnlineSearch))
-            {
-                schedule.NextRunAt = NextRun(schedule, source.BudgetTimezone, now);
-                continue;
-            }
-
             try
             {
-                await host.StartRunAsync(source.Id, schedule.JobKind, cancellationToken);
+                var adapter = registry.FindAdapter(source.AdapterType);
+                var skip = schedule.JobKind == JobKinds.HotOffers
+                    && adapter is not null
+                    && !adapter.Capabilities.HasFlag(SourceCapabilities.HotOffers);
+                skip |= schedule.JobKind == JobKinds.PriceFrom
+                    && adapter is not null
+                    && !adapter.Capabilities.HasFlag(SourceCapabilities.PriceList)
+                    && !adapter.Capabilities.HasFlag(SourceCapabilities.OnlineSearch);
+
+                schedule.NextRunAt = NextRun(schedule, source.BudgetTimezone, now);
+                await db.SaveChangesAsync(cancellationToken);
+
+                if (!skip)
+                    await host.StartRunAsync(source.Id, schedule.JobKind, cancellationToken);
             }
             catch (Exception ex)
             {
                 logger.LogInformation("Плановый запуск {Job} источника {Source} не начат: {Reason}",
                     schedule.JobKind, source.Code, ex.GetType().Name);
             }
-
-            schedule.NextRunAt = NextRun(schedule, source.BudgetTimezone, now);
         }
-
-        await db.SaveChangesAsync(cancellationToken);
     }
 
     private DateTimeOffset NextRun(Domain.Entities.SourceSchedule schedule, string timeZoneId, DateTimeOffset now)

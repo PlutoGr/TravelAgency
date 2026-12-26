@@ -87,6 +87,7 @@ public sealed class HostTestKit : IAsyncLifetime
         source.BudgetTimezone = "Europe/Moscow";
         await db.SaveChangesAsync();
         await Host.ReloadAsync(CancellationToken.None);
+        ((SourceHost)Host).ResetLimitsForTests();
     }
 
     public async Task<T> WithDbAsync<T>(Func<SupplierDbContext, Task<T>> action)

@@ -19,3 +19,5 @@ public sealed class SourceQueueFullException(string message, int retryAfterSecon
 public sealed class SourceBudgetExceededException(string message) : AppException(message, 429);
 
 public sealed class SourceCircuitOpenException(string message) : AppException(message, 503);
+
+public sealed class SourceDisabledException(string message) : AppException(message, 400);

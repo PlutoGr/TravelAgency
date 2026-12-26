@@ -1,10 +1,15 @@
 namespace TravelAgency.Supplier.Application.Adapters;
 
 /// <summary>Источник временно недоступен: хост повторяет вызов.</summary>
-public sealed class SourceUnavailableException : Exception
+public class SourceUnavailableException : Exception
 {
     public SourceUnavailableException(string message) : base(message) { }
     public SourceUnavailableException(string message, Exception inner) : base(message, inner) { }
+}
+
+public sealed class SourceTimeoutException : SourceUnavailableException
+{
+    public SourceTimeoutException(string message) : base(message) { }
 }
 
 /// <summary>Источник ограничил частоту: хост останавливает источник до сброса окна.</summary>
