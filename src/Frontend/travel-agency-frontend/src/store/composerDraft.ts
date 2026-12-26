@@ -339,11 +339,15 @@ export function takeOutgoing(key: string): {
   bucket.text = '';
   bucket.retry = null;
   bucket.files = bucket.files.filter((item) => !(item.phase === 'ready' && item.mediaId));
-  // Новые файлы, добавленные пока идёт отправка, начинают со сжатого фото и группировки.
+  // Пустой черновик снова начинает со сжатого фото и группировки.
+  // Файлы с ошибкой остаются в черновике вместе с выбранным режимом.
   // При сбое restoreOutgoingAttachments вернёт режим и группировку неудавшейся пачки.
-  bucket.sendAs = 'photo';
-  bucket.grouped = true;
-  if (bucket.files.length > 0) syncGrouped(bucket);
+  if (bucket.files.length === 0) {
+    bucket.sendAs = 'photo';
+    bucket.grouped = true;
+  } else {
+    syncGrouped(bucket);
+  }
   notify(name);
   return {
     text,
