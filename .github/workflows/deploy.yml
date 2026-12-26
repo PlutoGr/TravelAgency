@@ -383,10 +383,29 @@ jobs:
           echo "Домен: $domain, режим: $mode (сертификат Let's Encrypt: $cert_path)"
           # Откат rollback_sha идёт workflow с текущего main, а код на сервере — с указанного коммита.
           # На коммите без Supplier контейнера нет: проверка нужна только если сервис есть в выложенном compose.
-          supplier_required=0
-          if ssh "deploy@$DEV_HOST" "grep -q 'TravelAgency.Supplier.API/Dockerfile' /opt/travelagency/docker/docker-compose.yml"; then
-            supplier_required=1
+          # Сбой ssh или grep не равен отсутствию Supplier: иначе /health/ready пропускается.
+          supplier_probe=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
+          compose=/opt/travelagency/docker/docker-compose.yml
+          if [ ! -f "$compose" ]; then
+            echo "docker-compose.yml на сервере не найден" >&2
+            exit 1
           fi
+          grep -q 'TravelAgency.Supplier.API/Dockerfile' "$compose"
+          status=$?
+          if [ "$status" -eq 0 ]; then
+            echo yes
+          elif [ "$status" -eq 1 ]; then
+            echo no
+          else
+            exit "$status"
+          fi
+          EOS
+          )
+          case "$supplier_probe" in
+            yes) supplier_required=1 ;;
+            no) supplier_required=0 ;;
+            *) echo "Не удалось определить наличие Supplier в compose"; exit 1 ;;
+          esac
           for i in $(seq 1 30); do
             redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$DEV_HOST/" || true)
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
@@ -438,10 +457,20 @@ jobs:
             booking-service/booking.BookingService/ValidateBookingAccess
             media-service/media.MediaService/GetMediaFiles
           )
-          if grep -q 'TravelAgency.Supplier.API/Dockerfile' /opt/travelagency/docker/docker-compose.yml; then
+          compose=/opt/travelagency/docker/docker-compose.yml
+          if [ ! -f "$compose" ]; then
+            echo "docker-compose.yml на сервере не найден"
+            exit 1
+          fi
+          grep -q 'TravelAgency.Supplier.API/Dockerfile' "$compose"
+          supplier_grep=$?
+          if [ "$supplier_grep" -eq 0 ]; then
             targets+=(supplier-service/supplier.SupplierService/GetOfferSnapshot)
-          else
+          elif [ "$supplier_grep" -eq 1 ]; then
             echo "Supplier в выложенном compose нет, смоук Supplier пропущен"
+          else
+            echo "Не удалось проверить наличие Supplier в compose"
+            exit 1
           fi
           for target in "${targets[@]}"; do
             host=${target%%/*}; path=/${target#*/}
