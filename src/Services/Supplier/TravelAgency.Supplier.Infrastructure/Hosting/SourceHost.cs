@@ -902,10 +902,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             {
                 lock (_sync)
                 {
-                    if (_waiters.Remove(waiter))
-                        throw;
-                    _inUse--;
-                    Pulse();
+                    // Pulse may drop a cancelled waiter without granting a slot.
+                    // Decrement only when this waiter actually received the slot.
+                    if (!_waiters.Remove(waiter) && waiter.Task.IsCompletedSuccessfully)
+                    {
+                        if (_inUse > 0)
+                            _inUse--;
+                        Pulse();
+                    }
                 }
 
                 throw;
