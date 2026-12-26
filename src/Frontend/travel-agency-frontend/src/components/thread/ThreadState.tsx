@@ -22,7 +22,7 @@ export function ThreadEmpty({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center">
+    <div className="flex min-h-[30vh] flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center">
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-sand text-warm-gray">
         <MessageCircle size={22} aria-hidden />
       </span>
@@ -35,7 +35,7 @@ export function ThreadEmpty({
 
 export function ThreadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-6 text-center">
+    <div role="alert" className="flex min-h-[30vh] flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-6 text-center">
       <p className="font-heading text-base font-semibold text-dark">{message}</p>
       {onRetry && (
         <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
