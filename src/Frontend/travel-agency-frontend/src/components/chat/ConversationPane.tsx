@@ -193,7 +193,20 @@ export default function ConversationPane({
     (message.attachments ?? []).filter((item) => item.scanStatus === 'unknown').map((item) => item.mediaId),
   );
   const pendingKey = pendingIds.slice().sort().join(',');
+  const unknownKey = unknownIds.slice().sort().join(',');
+  const pendingKeyRef = useRef(pendingKey);
+  const unknownKeyRef = useRef(unknownKey);
+  pendingKeyRef.current = pendingKey;
+  unknownKeyRef.current = unknownKey;
+  const alive = useRef(true);
   const hasPending = pendingIds.some((id) => !stalledIds[id]) || unknownIds.length > 0;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const now = Date.now();
@@ -212,7 +225,7 @@ export default function ConversationPane({
     let inflight = false;
     const markStalled = () => {
       const now = Date.now();
-      const pending = new Set(pendingKey === '' ? [] : pendingKey.split(','));
+      const pending = new Set(pendingKeyRef.current === '' ? [] : pendingKeyRef.current.split(','));
       setStalledIds((prev) => {
         let changed = false;
         const next = { ...prev };
@@ -229,8 +242,9 @@ export default function ConversationPane({
     const tick = () => {
       if (stopped || inflight || document.hidden) return;
       markStalled();
+      const unknown = new Set(unknownKeyRef.current === '' ? [] : unknownKeyRef.current.split(','));
       const ids = (feedRef.current?.visiblePendingIds() ?? []).filter((id) => {
-        if (unknownIds.includes(id)) return true;
+        if (unknown.has(id)) return true;
         const started = pendingSince.current.get(id);
         return started == null || Date.now() - started < SCAN_STALL_MS;
       });
@@ -238,7 +252,7 @@ export default function ConversationPane({
       inflight = true;
       void getMediaFileStatuses(ids)
         .then((updates) => {
-          if (!stopped) patchScan(updates);
+          if (alive.current) patchScan(updates);
         })
         .catch(() => {})
         .finally(() => {
@@ -257,7 +271,7 @@ export default function ConversationPane({
       window.clearInterval(stall);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [hasPending, patchScan, pendingKey, unknownIds.join(',')]);
+  }, [hasPending, patchScan]);
 
   const retryScan = (id: string) => {
     if (pendingIds.includes(id) || stalledIds[id]) {

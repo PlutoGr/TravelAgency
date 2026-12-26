@@ -3566,6 +3566,76 @@ describe('файлы в переписке', () => {
     }
   });
 
+  it('ответ статуса применяется, даже если набор проверяемых файлов успел измениться', async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: HTMLElement) {
+      if (this.dataset.pendingMedia) return domRect(10, 40);
+      if (this.dataset.testid === 'chat-message-list') return domRect(0, 400);
+      return domRect(0, 0);
+    });
+    vi.mocked(getConversationMessages).mockResolvedValue({
+      messages: [
+        {
+          ...saved({ clientMessageId: 'keep', text: 'файл' }, 1),
+          attachments: [
+            {
+              mediaId: 'media-keep',
+              fileName: 'Первый.pdf',
+              sizeBytes: 20,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        },
+      ],
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
+    let release: ((value: { id: string; scanStatus: 'clean' }[]) => void) | undefined;
+    vi.mocked(getMediaFileStatuses).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(getMediaFileStatuses).toHaveBeenCalled();
+      await act(async () => {
+        emit('onMessage', 'conv-1', {
+          ...saved({ clientMessageId: 'later', text: '' }, 2),
+          senderId: 'manager-1',
+          senderRole: 'manager',
+          attachments: [
+            {
+              mediaId: 'media-later',
+              fileName: 'Второй.pdf',
+              sizeBytes: 10,
+              contentType: 'application/pdf',
+              kind: 'file',
+              scanStatus: 'pending',
+            },
+          ],
+        });
+      });
+      await act(async () => {
+        release?.([{ id: 'media-keep', scanStatus: 'clean' }]);
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('link', { name: 'Скачать Первый.pdf' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      rects.mockRestore();
+    }
+  });
+
   it('недоступное вложение не опрашивается и не крутит индикатор', async () => {
     vi.mocked(getConversationMessages).mockResolvedValue({
       messages: [
