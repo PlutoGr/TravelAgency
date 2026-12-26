@@ -318,15 +318,21 @@ jobs:
           # Живой override на сервере не в git. Блок supplier-service дописывается туда,
           # иначе и этот деплой, и следующий обычный docker compose up возьмут базовый
           # сервис: локальная сборка, Development и опубликованный порт 5060.
+          override_bak=docker-compose.override.yml.pre-supplier
           if [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
+            cp docker-compose.override.yml "$override_bak"
             printf '%s\n' '' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
             echo "В docker-compose.override.yml добавлен supplier-service"
           fi
           if ! docker compose pull; then
             echo "Образы с тегом $IMAGE_TAG не скачались, код возвращён на $prev, контейнеры не менялись" >&2
+            if [ -f "$override_bak" ]; then
+              mv "$override_bak" docker-compose.override.yml
+            fi
             git -C /opt/travelagency reset --keep "$prev"
             exit 1
           fi
+          # Копия остаётся: при откате на коммит без Supplier override вернётся к ней.
           docker compose up -d
           docker images 'ghcr.io/plutogr/travelagency-*' --format '{{.Repository}}:{{.Tag}}' \
             | grep -v -E ":(latest|$IMAGE_TAG)\$" | xargs -r docker rmi >/dev/null 2>&1 || true
@@ -446,6 +452,10 @@ jobs:
           if grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
             && [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+supplier-service:' docker-compose.override.yml; then
             printf '%s\n' '' '  supplier-service:' '    image: ghcr.io/plutogr/travelagency-supplier:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
+          fi
+          if ! grep -q 'TravelAgency.Supplier.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml.pre-supplier ]; then
+            mv docker-compose.override.yml.pre-supplier docker-compose.override.yml
           fi
           docker compose pull
           docker compose up -d
