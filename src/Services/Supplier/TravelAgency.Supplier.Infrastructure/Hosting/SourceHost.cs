@@ -27,6 +27,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, SourceRuntime> _runtimes = new();
     private readonly object _runtimeLock = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _budgetLocks = new();
+    private readonly ConcurrentDictionary<Guid, byte> _liveRuns = new();
     private static readonly AsyncLocal<RequestCounter?> RunRequestCounter = new();
 
     public SourceHost(
@@ -87,9 +88,18 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             throw new SourceQueueFullException("Очередь источника переполнена.", _options.QueueRetryAfterSeconds);
         }
 
+        _ = ReleaseAdmitWhenDoneAsync(runtime, work.Completion.Task);
+        return await work.Completion.Task.WaitAsync(cancellationToken);
+    }
+
+    private static async Task ReleaseAdmitWhenDoneAsync(SourceRuntime runtime, Task completion)
+    {
         try
         {
-            return await work.Completion.Task.WaitAsync(cancellationToken);
+            await completion.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
         }
         finally
         {
@@ -110,8 +120,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
             if (running != Guid.Empty)
-                return running;
+            {
+                if (_liveRuns.ContainsKey(running))
+                    return running;
+                await MarkInterruptedAsync(db, running, cancellationToken);
+                continue;
+            }
 
+            _liveRuns[runId] = 0;
             db.Runs.Add(new SourceRun
             {
                 Id = runId,
@@ -126,7 +142,13 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {
+                _liveRuns.TryRemove(runId, out _);
                 continue;
+            }
+            catch
+            {
+                _liveRuns.TryRemove(runId, out _);
+                throw;
             }
 
             var counter = new RequestCounter();
@@ -138,7 +160,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var running = await FindRunningAsync(db, source.Id, jobKind, cancellationToken);
-            if (running != Guid.Empty)
+            if (running != Guid.Empty && _liveRuns.ContainsKey(running))
                 return running;
         }
 
@@ -151,6 +173,18 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             .Where(r => r.SourceId == sourceId && r.JobKind == jobKind && r.Status == RunStatuses.Running)
             .Select(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);
+
+    private async Task MarkInterruptedAsync(SupplierDbContext db, Guid runId, CancellationToken cancellationToken)
+    {
+        var run = await db.Runs.FirstOrDefaultAsync(r => r.Id == runId && r.Status == RunStatuses.Running, cancellationToken);
+        if (run is null)
+            return;
+        run.Status = RunStatuses.Failed;
+        run.FinishedAt = _clock.GetUtcNow();
+        run.ErrorKind = SourceErrorKinds.Unavailable;
+        run.ErrorMessage = "Запуск прерван: активной задачи в процессе нет.";
+        await db.SaveChangesAsync(cancellationToken);
+    }
 
     private static bool IsUniqueViolation(Exception error)
     {
@@ -275,16 +309,40 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         }
         finally
         {
-            await using var finish = _scopes.CreateAsyncScope();
-            var finishDb = finish.ServiceProvider.GetRequiredService<SupplierDbContext>();
-            var run = await finishDb.Runs.FirstAsync(r => r.Id == runId);
-            run.FinishedAt = _clock.GetUtcNow();
-            run.Status = status;
-            run.ItemsIn = itemsIn;
-            run.RequestsUsed = Math.Max(requests, counter.Value);
-            run.ErrorKind = errorKind;
-            run.ErrorMessage = Truncate(errorMessage, 1000);
-            await finishDb.SaveChangesAsync();
+            try
+            {
+                await FinishRunAsync(runId, status, itemsIn, Math.Max(requests, counter.Value), errorKind, errorMessage);
+            }
+            finally
+            {
+                _liveRuns.TryRemove(runId, out _);
+            }
+        }
+    }
+
+    private async Task FinishRunAsync(
+        Guid runId, string status, int itemsIn, int requests, string? errorKind, string? errorMessage)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                await using var finish = _scopes.CreateAsyncScope();
+                var finishDb = finish.ServiceProvider.GetRequiredService<SupplierDbContext>();
+                var run = await finishDb.Runs.FirstAsync(r => r.Id == runId);
+                run.FinishedAt = _clock.GetUtcNow();
+                run.Status = status;
+                run.ItemsIn = itemsIn;
+                run.RequestsUsed = requests;
+                run.ErrorKind = errorKind;
+                run.ErrorMessage = Truncate(errorMessage, 1000);
+                await finishDb.SaveChangesAsync();
+                return;
+            }
+            catch (Exception ex) when (attempt < 3)
+            {
+                _logger.LogWarning(ex, "Не удалось закрыть запуск {RunId}, повтор {Attempt}", runId, attempt);
+            }
         }
     }
 
@@ -333,10 +391,22 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             runtime.ResetLimits();
     }
 
+    internal int AdmittedForTests(Guid sourceId)
+        => _runtimes.TryGetValue(sourceId, out var runtime) ? runtime.Admitted : 0;
+
+    internal int PendingForTests(Guid sourceId)
+        => _runtimes.TryGetValue(sourceId, out var runtime) ? runtime.Pending : 0;
+
     private async Task ProcessAsync(Guid sourceId, IHostWorkItem item)
     {
         try
         {
+            if (item.CancellationToken.IsCancellationRequested)
+            {
+                item.SetException(new OperationCanceledException(item.CancellationToken));
+                return;
+            }
+
             var result = await InvokeWithPolicyAsync(sourceId, item);
             item.SetResult(result);
         }
@@ -749,6 +819,10 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         }
 
         public void ReleaseAdmit() => Interlocked.Decrement(ref _admitted);
+
+        public int Admitted => Volatile.Read(ref _admitted);
+
+        public int Pending => Queue.Reader.Count + _inflight.Count;
 
         public void SetConcurrency(int concurrency) => Concurrency.SetLimit(concurrency);
 

@@ -1,8 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using TravelAgency.Supplier.Application.Adapters;
+using TravelAgency.Supplier.Application.Admin;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Domain.Sources;
+using TravelAgency.Supplier.Infrastructure.Hosting;
+using TravelAgency.Supplier.Infrastructure.Persistence;
 
 namespace TravelAgency.Supplier.UnitTests.Host;
 
@@ -203,6 +210,161 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
         }
 
         throw new TimeoutException("Запуск не завершился.");
+    }
+
+    [Fact]
+    public async Task CancelledWaiter_KeepsQueueAdmissionUntilWorkLeavesQueue()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 200, dailyBudget: 200, maxConcurrentSearches: 1);
+        var holds = Enumerable.Range(0, 101).Select(_ => _kit.Adapter.EnqueueHold()).ToArray();
+        using var cancelled = new CancellationTokenSource();
+        var tasks = new Task[100];
+        tasks[0] = Call(BudgetShareKind.Visitors);
+        for (var i = 1; i < 100; i++)
+        {
+            var token = i == 50 ? cancelled.Token : CancellationToken.None;
+            tasks[i] = _kit.Host.ExecuteAsync(_kit.SourceId, BudgetShareKind.Visitors, "CheckHealth",
+                SourceCapabilities.None, (a, ct) => a.CheckHealthAsync(ct), token);
+        }
+
+        Task? extra = null;
+        try
+        {
+            await HostWait.UntilAsync(() =>
+                _kit.Adapter.Calls >= 1 && ((SourceHost)_kit.Host).PendingForTests(_kit.SourceId) >= 100);
+            cancelled.Cancel();
+            var cancelledCall = async () => await tasks[50];
+            await cancelledCall.Should().ThrowAsync<OperationCanceledException>();
+
+            extra = Call(BudgetShareKind.Visitors);
+            await Task.Delay(40);
+            ((SourceHost)_kit.Host).PendingForTests(_kit.SourceId).Should().BeLessThanOrEqualTo(100);
+        }
+        finally
+        {
+            foreach (var hold in holds)
+                hold.TrySetResult();
+            var pending = tasks.Where(t => !t.IsCanceled && !t.IsFaulted).ToList();
+            if (extra is not null)
+                pending.Add(extra);
+            try
+            {
+                await Task.WhenAll(pending);
+            }
+            catch (SourceQueueFullException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public async Task StaleRunningRow_DoesNotBlockNextStart()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
+        var staleId = Guid.NewGuid();
+        await _kit.WithDbAsync(async db =>
+        {
+            db.Runs.Add(new SourceRun
+            {
+                Id = staleId,
+                SourceId = _kit.SourceId,
+                JobKind = JobKinds.Health,
+                StartedAt = _kit.Clock.GetUtcNow().AddMinutes(-5),
+                Status = RunStatuses.Running
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var runId = await _kit.Host.StartRunAsync(_kit.SourceId, JobKinds.Health, CancellationToken.None);
+        runId.Should().NotBe(staleId);
+
+        for (var i = 0; i < 50; i++)
+        {
+            var stale = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == staleId));
+            var current = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == runId));
+            if (stale.Status != RunStatuses.Running && current.Status != RunStatuses.Running)
+            {
+                stale.Status.Should().Be(RunStatuses.Failed);
+                return;
+            }
+
+            await Task.Delay(40);
+        }
+
+        throw new TimeoutException("Зависший запуск не был закрыт.");
+    }
+
+    [Fact]
+    public async Task CatalogRetry_DoesNotFailRunsStartedAfterProcessStart()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
+        var previousId = Guid.NewGuid();
+        var liveId = Guid.NewGuid();
+        await _kit.WithDbAsync(async db =>
+        {
+            db.Runs.Add(new SourceRun
+            {
+                Id = previousId,
+                SourceId = _kit.SourceId,
+                JobKind = JobKinds.Health,
+                StartedAt = _kit.Clock.GetUtcNow().AddMinutes(-10),
+                Status = RunStatuses.Running
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var synchronizer = new SourceCatalogSynchronizer(
+            _kit.Services.GetRequiredService<IServiceScopeFactory>(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build(),
+            _kit.Clock,
+            NullLogger<SourceCatalogSynchronizer>.Instance);
+
+        await _kit.WithDbAsync(async db =>
+        {
+            db.Runs.Add(new SourceRun
+            {
+                Id = liveId,
+                SourceId = _kit.SourceId,
+                JobKind = JobKinds.Hotels,
+                StartedAt = _kit.Clock.GetUtcNow(),
+                Status = RunStatuses.Running
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        await synchronizer.StartAsync(CancellationToken.None);
+
+        var previous = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == previousId));
+        var live = await _kit.WithDbAsync(async db => await db.Runs.SingleAsync(r => r.Id == liveId));
+        previous.Status.Should().Be(RunStatuses.Failed);
+        live.Status.Should().Be(RunStatuses.Running);
+    }
+
+    [Fact]
+    public async Task ScheduleUpdate_DoesNotForceImmediateRun()
+    {
+        await _kit.ResetAsync(perMinuteLimit: 100, dailyBudget: 100);
+        await using var scope = _kit.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var store = new SourceAdminStore(
+            db,
+            _kit.Clock,
+            _kit.Services.GetRequiredService<ISourceCredentialReader>());
+
+        await store.UpdateSourceAsync(_kit.SourceId, new UpdateSourceRequest(
+            null, null, null, null, null, null, null,
+            [new UpdateSourceScheduleRequest(JobKinds.Dictionaries, null, "03:00", true)]), CancellationToken.None);
+
+        var schedule = await db.SourceSchedules.SingleAsync(s => s.SourceId == _kit.SourceId && s.JobKind == JobKinds.Dictionaries);
+        schedule.NextRunAt.Should().NotBeNull();
+        schedule.NextRunAt!.Value.Should().BeAfter(_kit.Clock.GetUtcNow());
+        var moscow = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
+        var local = TimeZoneInfo.ConvertTime(schedule.NextRunAt.Value, moscow);
+        local.Hour.Should().Be(3);
+        local.Minute.Should().Be(0);
     }
 
     [Fact]

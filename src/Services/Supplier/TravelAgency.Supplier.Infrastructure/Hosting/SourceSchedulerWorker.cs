@@ -60,7 +60,8 @@ public sealed class SourceSchedulerWorker(
                     && !adapter.Capabilities.HasFlag(SourceCapabilities.PriceList)
                     && !adapter.Capabilities.HasFlag(SourceCapabilities.OnlineSearch);
 
-                schedule.NextRunAt = NextRun(schedule, source.BudgetTimezone, now);
+                schedule.NextRunAt = SourceScheduleClock.NextRun(
+                    schedule.IntervalMinutes, schedule.DailyAt, source.BudgetTimezone, now);
                 await db.SaveChangesAsync(cancellationToken);
 
                 if (!skip)
@@ -72,22 +73,6 @@ public sealed class SourceSchedulerWorker(
                     schedule.JobKind, source.Code, ex.GetType().Name);
             }
         }
-    }
-
-    private DateTimeOffset NextRun(Domain.Entities.SourceSchedule schedule, string timeZoneId, DateTimeOffset now)
-    {
-        if (schedule.DailyAt is { } dailyAt)
-        {
-            var zone = BudgetCalendar.Resolve(timeZoneId);
-            var local = TimeZoneInfo.ConvertTime(now, zone);
-            var nextLocal = local.Date.Add(dailyAt.ToTimeSpan());
-            if (nextLocal <= local.DateTime)
-                nextLocal = nextLocal.AddDays(1);
-            return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(nextLocal, DateTimeKind.Unspecified), zone);
-        }
-
-        var minutes = schedule.IntervalMinutes is > 0 ? schedule.IntervalMinutes.Value : 60;
-        return now.AddMinutes(minutes);
     }
 
     private async Task CleanupRunsAsync(CancellationToken cancellationToken)

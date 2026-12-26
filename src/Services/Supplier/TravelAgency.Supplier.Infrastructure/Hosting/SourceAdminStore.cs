@@ -106,7 +106,8 @@ public sealed class SourceAdminStore(SupplierDbContext db, TimeProvider clock, I
                     schedule.DailyAt = dailyAt;
                 }
 
-                schedule.NextRunAt = clock.GetUtcNow();
+                schedule.NextRunAt = SourceScheduleClock.NextRun(
+                    schedule.IntervalMinutes, schedule.DailyAt, source.BudgetTimezone, clock.GetUtcNow());
             }
         }
 

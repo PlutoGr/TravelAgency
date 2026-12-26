@@ -19,6 +19,7 @@ public sealed class SourceCatalogSynchronizer(
     TimeProvider clock,
     ILogger<SourceCatalogSynchronizer> logger) : IHostedService
 {
+    private readonly DateTimeOffset _startedAt = clock.GetUtcNow();
     private CancellationTokenSource? _retry;
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -70,7 +71,9 @@ public sealed class SourceCatalogSynchronizer(
         if (pending.Any())
             return false;
 
-        var stale = await db.Runs.Where(r => r.Status == RunStatuses.Running).ToListAsync(cancellationToken);
+        var stale = await db.Runs
+            .Where(r => r.Status == RunStatuses.Running && r.StartedAt < _startedAt)
+            .ToListAsync(cancellationToken);
         foreach (var run in stale)
         {
             run.Status = RunStatuses.Failed;
