@@ -22,6 +22,7 @@ function useMessagesViewportLock(active: boolean) {
       const height = viewport?.height ?? window.innerHeight;
       const offsetTop = viewport?.offsetTop ?? 0;
       root.style.setProperty('--app-height', `${Math.round(height)}px`);
+      // Шапка сайта тоже fixed: смещение общее, иначе между шапкой и оболочкой появляется пустая полоса.
       root.style.setProperty('--app-offset-top', `${Math.round(offsetTop)}px`);
     };
     applyViewport();

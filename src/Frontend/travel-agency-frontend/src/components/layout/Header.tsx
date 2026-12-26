@@ -80,7 +80,7 @@ export default function Header() {
   return (
     <header
       className={clsx(
-        'fixed top-0 left-0 right-0 z-40 transition-all duration-300',
+        'fixed top-[var(--app-offset-top,0px)] left-0 right-0 z-40 transition-[background-color,box-shadow,backdrop-filter] duration-300',
         scrolled
           ? 'bg-white/80 backdrop-blur-lg shadow-header'
           : 'bg-transparent',
@@ -275,7 +275,7 @@ export default function Header() {
             animate={{ opacity: 1, height: '100dvh' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="fixed inset-0 top-16 z-30 overflow-y-auto bg-white md:hidden"
+            className="fixed inset-0 top-[calc(4rem+var(--app-offset-top,0px))] z-30 overflow-y-auto bg-white md:hidden"
           >
             <nav className="flex flex-col gap-2 p-6">
               {supportPhone ? (
