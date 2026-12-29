@@ -10,12 +10,20 @@ public sealed class SupplierMetrics : IDisposable
     private readonly Counter<long> _requests;
     private readonly Histogram<double> _latency;
     private readonly Counter<long> _budgetUsed;
+    private readonly Counter<long> _searchSharedHits;
+    private readonly UpDownCounter<long> _searchSessions;
+    private readonly Counter<long> _actualize;
+    private readonly Counter<long> _offersMerged;
 
     public SupplierMetrics()
     {
         _requests = _meter.CreateCounter<long>("supplier_source_requests_total");
         _latency = _meter.CreateHistogram<double>("supplier_source_latency_ms");
         _budgetUsed = _meter.CreateCounter<long>("supplier_budget_used");
+        _searchSharedHits = _meter.CreateCounter<long>("supplier_search_shared_hits_total");
+        _searchSessions = _meter.CreateUpDownCounter<long>("supplier_search_sessions_active");
+        _actualize = _meter.CreateCounter<long>("supplier_actualize_total");
+        _offersMerged = _meter.CreateCounter<long>("supplier_offers_merged_total");
     }
 
     public void RecordRequest(string source, string method, string outcome, double latencyMs)
@@ -30,6 +38,15 @@ public sealed class SupplierMetrics : IDisposable
     public void RecordBudget(string source, string share)
         => _budgetUsed.Add(1, new KeyValuePair<string, object?>("source", source),
             new KeyValuePair<string, object?>("share", share));
+
+    public void RecordSearchSharedHit() => _searchSharedHits.Add(1);
+
+    public void RecordSearchSessions(long delta) => _searchSessions.Add(delta);
+
+    public void RecordActualize(string outcome)
+        => _actualize.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    public void RecordOfferMerged() => _offersMerged.Add(1);
 
     public void Dispose() => _meter.Dispose();
 }

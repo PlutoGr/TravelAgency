@@ -28,6 +28,10 @@ public static class RateLimitingExtensions
         var authLimit = configuration.GetValue<int>("RateLimiting:Auth:Limit", 5);
         var authWindow = TimeSpan.FromSeconds(configuration.GetValue<int>("RateLimiting:Auth:PeriodSeconds", 1));
         var failOpen = configuration.GetValue<bool>("RateLimiting:FailOpen", true);
+        var searchLimit = configuration.GetValue<int>("RateLimiting:SupplySearch:Limit", 60);
+        var searchWindow = TimeSpan.FromSeconds(configuration.GetValue<int>("RateLimiting:SupplySearch:PeriodSeconds", 60));
+        var actualizeLimit = configuration.GetValue<int>("RateLimiting:SupplyActualize:Limit", 10);
+        var actualizeWindow = TimeSpan.FromSeconds(configuration.GetValue<int>("RateLimiting:SupplyActualize:PeriodSeconds", 60));
 
         services.AddSingleton(_ => new GatewayRateLimitingEndpointLimiters(
             configuration.GetValue<int>("RateLimiting:General:Limit", 100),
@@ -78,12 +82,21 @@ public static class RateLimitingExtensions
                 var path = context.Request.Path.Value ?? "";
                 var authSettings = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthRouteSettings>>().Value;
                 var isAuth = authSettings.IsAuthRateLimited(path);
+                var isSearch = HttpMethods.IsPost(context.Request.Method) && IsSupplySearch(path);
+                var isActualize = IsSupplyActualize(path);
 
                 var partitionKey = context.Connection.RemoteIpAddress?.ToString()
                     ?? context.Request.Headers.Host.ToString()
                     ?? "unknown";
-                var compositeKey = $"{partitionKey}:{(isAuth ? "auth" : "global")}";
-                var (limit, window) = isAuth ? (authLimit, authWindow) : (globalLimit, globalWindow);
+                var bucket = isAuth ? "auth" : isActualize ? "supply-actualize" : isSearch ? "supply-search" : "global";
+                var compositeKey = $"{partitionKey}:{bucket}";
+                var (limit, window) = isAuth
+                    ? (authLimit, authWindow)
+                    : isActualize
+                        ? (actualizeLimit, actualizeWindow)
+                        : isSearch
+                            ? (searchLimit, searchWindow)
+                            : (globalLimit, globalWindow);
 
                 if (useRedis)
                 {
@@ -106,6 +119,13 @@ public static class RateLimitingExtensions
 
         return services;
     }
+
+    internal static bool IsSupplySearch(string path)
+        => path.StartsWith("/api/v1/supply/searches", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsSupplyActualize(string path)
+        => path.Contains("/api/v1/supply/offers/", StringComparison.OrdinalIgnoreCase)
+           && path.EndsWith("/actualize", StringComparison.OrdinalIgnoreCase);
 
     public static IApplicationBuilder UseGatewayRateLimiting(this IApplicationBuilder app)
     {

@@ -34,6 +34,8 @@ public class GatewayWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("JwtSettings:Audience", TestAudience);
         builder.UseSetting("RateLimiting:Auth:Limit", "1000");
         builder.UseSetting("RateLimiting:Global:Limit", "2000");
+        builder.UseSetting("RateLimiting:SupplySearch:Limit", "2000");
+        builder.UseSetting("RateLimiting:SupplyActualize:Limit", "2000");
 
         builder.ConfigureAppConfiguration((_, config) =>
         {
@@ -44,6 +46,8 @@ public class GatewayWebApplicationFactory : WebApplicationFactory<Program>
                 ["RateLimiting:Auth:Limit"] = "1000",
                 ["RateLimiting:Auth:PeriodSeconds"] = "1",
                 ["RateLimiting:Global:Limit"] = "2000",
+                ["RateLimiting:SupplySearch:Limit"] = "2000",
+                ["RateLimiting:SupplyActualize:Limit"] = "2000",
                 ["ReverseProxy:Clusters:identity-cluster:Destinations:destination1:Address"] = _mockBackendUrl,
                 ["ReverseProxy:Clusters:catalog-cluster:Destinations:destination1:Address"] = _mockBackendUrl,
                 ["ReverseProxy:Clusters:booking-cluster:Destinations:destination1:Address"] = _mockBackendUrl,

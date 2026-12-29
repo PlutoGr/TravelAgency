@@ -17,6 +17,8 @@ public sealed class SupplierDbContext : DbContext
     public DbSet<Hotel> Hotels => Set<Hotel>();
     public DbSet<SourceDictionaryMap> SourceDictionaryMaps => Set<SourceDictionaryMap>();
     public DbSet<HotelMapping> HotelMappings => Set<HotelMapping>();
+    public DbSet<SearchSession> SearchSessions => Set<SearchSession>();
+    public DbSet<SearchOffer> SearchOffers => Set<SearchOffer>();
 
     public SupplierDbContext(DbContextOptions<SupplierDbContext> options) : base(options)
     {

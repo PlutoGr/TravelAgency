@@ -12,9 +12,11 @@ using TravelAgency.Supplier.Application.Admin;
 using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Application.Matching;
+using TravelAgency.Supplier.Application.Search;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
 using TravelAgency.Supplier.Infrastructure.References;
+using TravelAgency.Supplier.Infrastructure.Search;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Supplier.Infrastructure;
@@ -62,6 +64,7 @@ public static class DependencyInjection
 
         services.Configure<SourceHostOptions>(configuration.GetSection(SourceHostOptions.SectionName));
         services.Configure<HotelMatchOptions>(configuration.GetSection(HotelMatchOptions.SectionName));
+        services.Configure<SearchOptions>(configuration.GetSection(SearchOptions.SectionName));
         services.AddSingleton<ISourceCredentialReader, SourceCredentialReader>();
         services.AddSingleton<ISourceRegistry, SourceRegistry>();
         services.AddSingleton<SupplierMetrics>();
@@ -70,8 +73,15 @@ public static class DependencyInjection
         services.AddScoped<IReferenceIngestor, ReferenceIngestor>();
         services.AddScoped<IDictionaryStore, DictionaryStore>();
         services.AddScoped<IMappingAdminStore, MappingAdminStore>();
+        services.AddSingleton<HotSessionCache>();
+        services.AddSingleton<SearchWorkQueue>();
+        services.AddSingleton<ActualizeRateLimiter>();
+        services.AddSingleton<SearchService>();
+        services.AddSingleton<ISearchService>(sp => sp.GetRequiredService<SearchService>());
         services.AddHostedService<SourceCatalogSynchronizer>();
         services.AddHostedService<SourceSchedulerWorker>();
+        services.AddHostedService<SearchWorker>();
+        services.AddHostedService<SearchCleanupWorker>();
 
         return services;
     }
