@@ -19,19 +19,29 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
     public async Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
     {
         var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
-        var previousTimeout = db.Database.GetCommandTimeout();
-        db.Database.SetCommandTimeout(0);
-        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        var connectionString = db.Database.GetConnectionString()
+            ?? throw new InvalidOperationException("Строка подключения Supplier не задана.");
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await ExecuteAdvisoryAsync(connection, "SELECT pg_advisory_lock(@key)", key, cancellationToken);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
             await work(cancellationToken);
-            await tx.CommitAsync(cancellationToken);
         }
         finally
         {
-            db.Database.SetCommandTimeout(previousTimeout);
+            await ExecuteAdvisoryAsync(connection, "SELECT pg_advisory_unlock(@key)", key, CancellationToken.None);
         }
+    }
+
+    private static async Task ExecuteAdvisoryAsync(
+        NpgsqlConnection connection, string sql, long key, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 0;
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("key", key);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<int> IngestDictionariesAsync(
@@ -359,7 +369,7 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
             await db.SaveChangesAsync(cancellationToken);
             return createdId;
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex) || IsDeadlock(ex))
         {
             db.ChangeTracker.Clear();
             return await reload();
@@ -367,10 +377,16 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
     }
 
     private static bool IsUniqueViolation(Exception error)
+        => HasSqlState(error, PostgresErrorCodes.UniqueViolation);
+
+    private static bool IsDeadlock(Exception error)
+        => HasSqlState(error, PostgresErrorCodes.DeadlockDetected);
+
+    private static bool HasSqlState(Exception error, string sqlState)
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
-            if (current is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.UniqueViolation)
+            if (current is PostgresException postgres && postgres.SqlState == sqlState)
                 return true;
         }
 
