@@ -983,6 +983,42 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
+    public async Task Supply_SearchAndActualizeAndStaff_UseExpectedRoutes()
+    {
+        var offerId = "6b1c2a0e-7b4d-4e1a-9c2f-6a8b0d1e2f30";
+        var searchId = "7c2d3b1f-8c5e-4f2b-8d3a-7b9c1e2f3a41";
+
+        var guest = CreateClient(withAuth: false);
+        var search = await guest.PostAsJsonAsync("/api/v1/supply/searches", new { countryId = searchId });
+        var searchEcho = await ReadEchoAsync(search);
+        Assert.Equal("supply-public-route", searchEcho.RouteId);
+        Assert.Equal("/supply/searches", searchEcho.Path);
+
+        var poll = await guest.GetAsync($"/api/v1/supply/searches/{searchId}");
+        var pollEcho = await ReadEchoAsync(poll);
+        Assert.Equal("supply-public-route", pollEcho.RouteId);
+        Assert.Equal($"/supply/searches/{searchId}", pollEcho.Path);
+
+        var anonymousActualize = await guest.PostAsync($"/api/v1/supply/offers/{offerId}/actualize", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousActualize.StatusCode);
+
+        var client = CreateClient(withAuth: true);
+        var actualize = await client.PostAsync($"/api/v1/supply/offers/{offerId}/actualize", null);
+        var actualizeEcho = await ReadEchoAsync(actualize);
+        Assert.Equal("supply-client-route", actualizeEcho.RouteId);
+        Assert.Equal($"/supply/offers/{offerId}/actualize", actualizeEcho.Path);
+
+        var clientStaff = await client.GetAsync($"/api/v1/supply/staff/offers/{offerId}");
+        Assert.Equal(HttpStatusCode.Forbidden, clientStaff.StatusCode);
+
+        var manager = CreateClientForRole(AppRoles.Manager);
+        var staff = await manager.GetAsync($"/api/v1/supply/staff/offers/{offerId}");
+        var staffEcho = await ReadEchoAsync(staff);
+        Assert.Equal("supply-staff-route", staffEcho.RouteId);
+        Assert.Equal($"/supply/staff/offers/{offerId}", staffEcho.Path);
+    }
+
+    [Fact]
     public async Task HealthReady_Returns200_WithMockBackend()
     {
         // Arrange
