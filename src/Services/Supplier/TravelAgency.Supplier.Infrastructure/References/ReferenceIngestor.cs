@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -15,32 +16,67 @@ namespace TravelAgency.Supplier.Infrastructure.References;
 public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchOptions> options) : IReferenceIngestor
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SourceGates = new();
+    private const int DeadlockAttempts = 3;
 
     public async Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
     {
-        var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
-        var connectionString = db.Database.GetConnectionString()
-            ?? throw new InvalidOperationException("Строка подключения Supplier не задана.");
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await ExecuteAdvisoryAsync(connection, "SELECT pg_advisory_lock(@key)", key, cancellationToken);
+        var gate = SourceGates.GetOrAdd(sourceId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        var opened = false;
+        var locked = false;
         try
         {
-            await work(cancellationToken);
+            await db.Database.OpenConnectionAsync(cancellationToken);
+            opened = true;
+            var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
+            await ExecuteAdvisoryAsync("SELECT pg_advisory_lock(@key)", key, cancellationToken);
+            locked = true;
+            try
+            {
+                await work(cancellationToken);
+            }
+            finally
+            {
+                if (locked)
+                {
+                    try
+                    {
+                        await ExecuteAdvisoryAsync("SELECT pg_advisory_unlock(@key)", key, CancellationToken.None);
+                    }
+                    catch (Exception)
+                    {
+                        // Сбой unlock не должен скрыть ошибку загрузки и не должен пометить успешную загрузку как failed: закрытие соединения снимает сессионную блокировку.
+                    }
+                }
+            }
         }
         finally
         {
-            await ExecuteAdvisoryAsync(connection, "SELECT pg_advisory_unlock(@key)", key, CancellationToken.None);
+            try
+            {
+                if (opened)
+                    await db.Database.CloseConnectionAsync();
+            }
+            catch (Exception)
+            {
+                // Закрытие соединения всё равно снимает блокировку на стороне сервера при обрыве.
+            }
+
+            gate.Release();
         }
     }
 
-    private static async Task ExecuteAdvisoryAsync(
-        NpgsqlConnection connection, string sql, long key, CancellationToken cancellationToken)
+    private async Task ExecuteAdvisoryAsync(string sql, long key, CancellationToken cancellationToken)
     {
+        var connection = db.Database.GetDbConnection();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 0;
         command.CommandText = sql;
-        command.Parameters.AddWithValue("key", key);
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "key";
+        parameter.Value = key;
+        command.Parameters.Add(parameter);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -96,6 +132,24 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
     }
 
     private async Task<int> IngestDictionaryItemAsync(
+        Guid sourceId, DictionaryKind kind, DictionaryItem item, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= DeadlockAttempts; attempt++)
+        {
+            try
+            {
+                return await IngestDictionaryItemOnceAsync(sourceId, kind, item, cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IsDeadlock(ex) && attempt < DeadlockAttempts)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        throw new InvalidOperationException("Не удалось записать сопоставление справочника после повторных попыток.");
+    }
+
+    private async Task<int> IngestDictionaryItemOnceAsync(
         Guid sourceId, DictionaryKind kind, DictionaryItem item, CancellationToken cancellationToken)
     {
         var mapKind = kind switch
@@ -191,20 +245,16 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         return (other.Id, MappingStates.Pending);
     }
 
-    private async Task<Guid> GetOrCreateCountryAsync(string name, CancellationToken cancellationToken)
-    {
-        var existing = await db.Countries.FirstOrDefaultAsync(
-            c => c.Name.ToLower() == name.ToLower(), cancellationToken);
-        if (existing is not null)
-            return existing.Id;
-
-        var created = new Country { Id = Guid.NewGuid(), Name = name };
-        db.Countries.Add(created);
-        return await SaveCreatedOrReloadAsync(
-            created.Id,
-            () => db.Countries.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => c.Id).FirstAsync(cancellationToken),
+    private Task<Guid> GetOrCreateCountryAsync(string name, CancellationToken cancellationToken)
+        => GetOrCreateAsync(
+            ct => db.Countries.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct),
+            () =>
+            {
+                var created = new Country { Id = Guid.NewGuid(), Name = name };
+                db.Countries.Add(created);
+                return created.Id;
+            },
             cancellationToken);
-    }
 
     private async Task<Guid> GetOrCreateResortAsync(Guid sourceId, DictionaryItem item, CancellationToken cancellationToken)
     {
@@ -217,50 +267,58 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         if (countryMap?.TargetId is not { } countryId)
             throw new SourceContractException("Страна курорта ещё не сопоставлена.");
 
-        var existing = await db.Resorts.FirstOrDefaultAsync(
-            r => r.CountryId == countryId && r.Name.ToLower() == item.Name.ToLower(), cancellationToken);
-        if (existing is not null)
-            return existing.Id;
-
-        var created = new Resort { Id = Guid.NewGuid(), CountryId = countryId, Name = item.Name };
-        db.Resorts.Add(created);
-        return await SaveCreatedOrReloadAsync(
-            created.Id,
-            () => db.Resorts.Where(r => r.CountryId == countryId && r.Name.ToLower() == item.Name.ToLower()).Select(r => r.Id).FirstAsync(cancellationToken),
+        return await GetOrCreateAsync(
+            ct => db.Resorts.Where(r => r.CountryId == countryId && r.Name.ToLower() == item.Name.ToLower())
+                .Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct),
+            () =>
+            {
+                var created = new Resort { Id = Guid.NewGuid(), CountryId = countryId, Name = item.Name };
+                db.Resorts.Add(created);
+                return created.Id;
+            },
             cancellationToken);
     }
 
-    private async Task<Guid> GetOrCreateCityAsync(string name, CancellationToken cancellationToken)
-    {
-        var existing = await db.DepartureCities.FirstOrDefaultAsync(
-            c => c.Name.ToLower() == name.ToLower(), cancellationToken);
-        if (existing is not null)
-            return existing.Id;
-
-        var created = new DepartureCity { Id = Guid.NewGuid(), Name = name };
-        db.DepartureCities.Add(created);
-        return await SaveCreatedOrReloadAsync(
-            created.Id,
-            () => db.DepartureCities.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => c.Id).FirstAsync(cancellationToken),
+    private Task<Guid> GetOrCreateCityAsync(string name, CancellationToken cancellationToken)
+        => GetOrCreateAsync(
+            ct => db.DepartureCities.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct),
+            () =>
+            {
+                var created = new DepartureCity { Id = Guid.NewGuid(), Name = name };
+                db.DepartureCities.Add(created);
+                return created.Id;
+            },
             cancellationToken);
-    }
 
-    private async Task<Guid> GetOrCreateOperatorAsync(string name, CancellationToken cancellationToken)
-    {
-        var existing = await db.Operators.FirstOrDefaultAsync(
-            o => o.Name.ToLower() == name.ToLower(), cancellationToken);
-        if (existing is not null)
-            return existing.Id;
-
-        var created = new Operator { Id = Guid.NewGuid(), Name = name };
-        db.Operators.Add(created);
-        return await SaveCreatedOrReloadAsync(
-            created.Id,
-            () => db.Operators.Where(o => o.Name.ToLower() == name.ToLower()).Select(o => o.Id).FirstAsync(cancellationToken),
+    private Task<Guid> GetOrCreateOperatorAsync(string name, CancellationToken cancellationToken)
+        => GetOrCreateAsync(
+            ct => db.Operators.Where(o => o.Name.ToLower() == name.ToLower()).Select(o => (Guid?)o.Id).FirstOrDefaultAsync(ct),
+            () =>
+            {
+                var created = new Operator { Id = Guid.NewGuid(), Name = name };
+                db.Operators.Add(created);
+                return created.Id;
+            },
             cancellationToken);
-    }
 
     private async Task<int> IngestHotelAsync(Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= DeadlockAttempts; attempt++)
+        {
+            try
+            {
+                return await IngestHotelOnceAsync(sourceId, source, cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IsDeadlock(ex) && attempt < DeadlockAttempts)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        throw new InvalidOperationException("Не удалось записать отель после повторных попыток.");
+    }
+
+    private async Task<int> IngestHotelOnceAsync(Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
     {
         var existing = await db.HotelMappings
             .FirstOrDefaultAsync(m => m.SourceId == sourceId && m.SourceHotelCode == source.Code, cancellationToken);
@@ -362,18 +420,35 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<Guid> SaveCreatedOrReloadAsync(Guid createdId, Func<Task<Guid>> reload, CancellationToken cancellationToken)
+    private async Task<Guid> GetOrCreateAsync(
+        Func<CancellationToken, Task<Guid?>> find,
+        Func<Guid> create,
+        CancellationToken cancellationToken)
     {
-        try
+        for (var attempt = 1; attempt <= DeadlockAttempts; attempt++)
         {
-            await db.SaveChangesAsync(cancellationToken);
-            return createdId;
+            if (await find(cancellationToken) is { } existing)
+                return existing;
+
+            var createdId = create();
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return createdId;
+            }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            {
+                db.ChangeTracker.Clear();
+                if (await find(cancellationToken) is { } raced)
+                    return raced;
+            }
+            catch (DbUpdateException ex) when (IsDeadlock(ex) && attempt < DeadlockAttempts)
+            {
+                db.ChangeTracker.Clear();
+            }
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex) || IsDeadlock(ex))
-        {
-            db.ChangeTracker.Clear();
-            return await reload();
-        }
+
+        throw new InvalidOperationException("Не удалось записать справочник после повторных попыток.");
     }
 
     private static bool IsUniqueViolation(Exception error)
