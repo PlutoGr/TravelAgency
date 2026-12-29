@@ -230,13 +230,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                     break;
                 case JobKinds.Dictionaries:
                     EnsureCapability(adapter, SourceCapabilities.Dictionaries);
-                    itemsUpserted += await IngestDictionariesAsync(sourceId, () => requests++, n => itemsIn += n);
+                    itemsUpserted += await IngestReferenceAsync(sourceId, adapter, dictionaries: true, hotels: false,
+                        () => requests++, n => itemsIn += n);
                     break;
                 case JobKinds.Hotels:
                     EnsureCapability(adapter, SourceCapabilities.Hotels);
-                    if (adapter.Capabilities.HasFlag(SourceCapabilities.Dictionaries))
-                        itemsUpserted += await IngestDictionariesAsync(sourceId, () => requests++, n => itemsIn += n);
-                    itemsUpserted += await IngestHotelsAsync(sourceId, () => requests++, n => itemsIn += n);
+                    itemsUpserted += await IngestReferenceAsync(sourceId, adapter,
+                        dictionaries: adapter.Capabilities.HasFlag(SourceCapabilities.Dictionaries), hotels: true,
+                        () => requests++, n => itemsIn += n);
                     break;
                 case JobKinds.PriceFrom:
                     if (adapter.Capabilities.HasFlag(SourceCapabilities.PriceList))
@@ -302,32 +303,44 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         }
     }
 
-    private async Task<int> IngestDictionariesAsync(Guid sourceId, Action countRequest, Action<int> countItems)
+    private async Task<int> IngestReferenceAsync(
+        Guid sourceId,
+        ISourceAdapter adapter,
+        bool dictionaries,
+        bool hotels,
+        Action countRequest,
+        Action<int> countItems)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var ingest = scope.ServiceProvider.GetRequiredService<IReferenceIngestor>();
-        return await ingest.IngestDictionariesAsync(sourceId, async (kind, cursor, ct) =>
+        var upserted = 0;
+        await ingest.ExecuteExclusiveAsync(sourceId, async ct =>
         {
-            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetDictionary",
-                SourceCapabilities.Dictionaries, (a, token) => a.GetDictionaryAsync(kind, cursor, token), ct);
-            countRequest();
-            countItems(page.Items.Count);
-            return page;
-        }, CancellationToken.None);
-    }
+            if (dictionaries)
+            {
+                upserted += await ingest.IngestDictionariesAsync(sourceId, async (kind, cursor, token) =>
+                {
+                    var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetDictionary",
+                        SourceCapabilities.Dictionaries, (a, inner) => a.GetDictionaryAsync(kind, cursor, inner), token);
+                    countRequest();
+                    countItems(page.Items.Count);
+                    return page;
+                }, ct);
+            }
 
-    private async Task<int> IngestHotelsAsync(Guid sourceId, Action countRequest, Action<int> countItems)
-    {
-        await using var scope = _scopes.CreateAsyncScope();
-        var ingest = scope.ServiceProvider.GetRequiredService<IReferenceIngestor>();
-        return await ingest.IngestHotelsAsync(sourceId, async (cursor, ct) =>
-        {
-            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetHotels",
-                SourceCapabilities.Hotels, (a, token) => a.GetHotelsAsync(null, cursor, token), ct);
-            countRequest();
-            countItems(page.Items.Count);
-            return page;
+            if (hotels)
+            {
+                upserted += await ingest.IngestHotelsAsync(sourceId, async (cursor, token) =>
+                {
+                    var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetHotels",
+                        SourceCapabilities.Hotels, (a, inner) => a.GetHotelsAsync(null, cursor, inner), token);
+                    countRequest();
+                    countItems(page.Items.Count);
+                    return page;
+                }, ct);
+            }
         }, CancellationToken.None);
+        return upserted;
     }
 
     private async Task FinishRunAsync(

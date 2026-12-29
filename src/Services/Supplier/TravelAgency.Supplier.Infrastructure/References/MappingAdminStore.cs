@@ -59,22 +59,34 @@ public sealed class MappingAdminStore(SupplierDbContext db, TimeProvider clock) 
 
     public async Task<MappingAdminDto> ConfirmAsync(Guid id, Guid? targetId, Guid reviewerId, CancellationToken cancellationToken)
     {
-        var hotel = await db.HotelMappings.FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        var hotel = await LockHotelMappingAsync(id, cancellationToken);
         if (hotel is not null)
-            return await ConfirmHotelAsync(hotel, targetId, reviewerId, cancellationToken);
+        {
+            var result = await ConfirmHotelAsync(hotel, targetId, reviewerId, cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return result;
+        }
 
-        var meal = await db.SourceDictionaryMaps.FirstOrDefaultAsync(m => m.Id == id && m.Kind == DictionaryMapKinds.Meal, cancellationToken)
+        var meal = await LockMealMappingAsync(id, cancellationToken)
             ?? throw new NotFoundException("Сопоставление не найдено.");
-        return await ConfirmMealAsync(meal, targetId, cancellationToken);
+        var mealResult = await ConfirmMealAsync(meal, targetId, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return mealResult;
     }
 
     public async Task<MappingAdminDto> RejectAsync(Guid id, Guid reviewerId, CancellationToken cancellationToken)
     {
-        var hotel = await db.HotelMappings.FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        var hotel = await LockHotelMappingAsync(id, cancellationToken);
         if (hotel is not null)
-            return await RejectHotelAsync(hotel, reviewerId, cancellationToken);
+        {
+            var result = await RejectHotelAsync(hotel, reviewerId, cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return result;
+        }
 
-        var meal = await db.SourceDictionaryMaps.FirstOrDefaultAsync(m => m.Id == id && m.Kind == DictionaryMapKinds.Meal, cancellationToken)
+        var meal = await LockMealMappingAsync(id, cancellationToken)
             ?? throw new NotFoundException("Сопоставление не найдено.");
         if (meal.State != MappingStates.Pending)
             throw new ConflictException("Сопоставление уже рассмотрено.");
@@ -83,8 +95,19 @@ public sealed class MappingAdminStore(SupplierDbContext db, TimeProvider clock) 
         meal.TargetId = other.Id;
         meal.State = MappingStates.Rejected;
         await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
         return (await ListAsync(null, "meal", cancellationToken)).Single(m => m.Id == id);
     }
+
+    private Task<HotelMapping?> LockHotelMappingAsync(Guid id, CancellationToken cancellationToken)
+        => db.HotelMappings
+            .FromSqlInterpolated($"SELECT * FROM hotel_mappings WHERE id = {id} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private Task<SourceDictionaryMap?> LockMealMappingAsync(Guid id, CancellationToken cancellationToken)
+        => db.SourceDictionaryMaps
+            .FromSqlInterpolated($"SELECT * FROM source_dictionary_map WHERE id = {id} AND kind = {DictionaryMapKinds.Meal} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
 
     private async Task<MappingAdminDto> ConfirmHotelAsync(
         HotelMapping mapping, Guid? targetId, Guid reviewerId, CancellationToken cancellationToken)
@@ -160,7 +183,7 @@ public sealed class MappingAdminStore(SupplierDbContext db, TimeProvider clock) 
 
     private async Task DeleteOrphanHotelAsync(Guid hotelId, CancellationToken cancellationToken)
     {
-        var used = await db.HotelMappings.AnyAsync(m => m.HotelId == hotelId || m.CandidateHotelId == hotelId, cancellationToken);
+        var used = await db.HotelMappings.AnyAsync(m => m.HotelId == hotelId, cancellationToken);
         if (used)
             return;
         var hotel = await db.Hotels.FirstOrDefaultAsync(h => h.Id == hotelId, cancellationToken);

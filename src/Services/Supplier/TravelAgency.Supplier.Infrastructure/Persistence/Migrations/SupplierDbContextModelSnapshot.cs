@@ -36,7 +36,8 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name");
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("countries", (string)null);
                 });
@@ -55,7 +56,8 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name");
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("departure_cities", (string)null);
                 });
@@ -255,7 +257,8 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name");
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("operators", (string)null);
                 });
@@ -278,7 +281,8 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CountryId", "Name");
+                    b.HasIndex("CountryId", "Name")
+                        .IsUnique();
 
                     b.ToTable("resorts", (string)null);
                 });

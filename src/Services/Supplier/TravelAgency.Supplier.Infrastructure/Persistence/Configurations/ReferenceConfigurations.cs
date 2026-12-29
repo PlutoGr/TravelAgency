@@ -12,7 +12,7 @@ public sealed class CountryConfiguration : IEntityTypeConfiguration<Country>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
-        builder.HasIndex(x => x.Name);
+        builder.HasIndex(x => x.Name).IsUnique();
     }
 }
 
@@ -25,7 +25,7 @@ public sealed class ResortConfiguration : IEntityTypeConfiguration<Resort>
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.CountryId).HasColumnName("country_id");
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
-        builder.HasIndex(x => new { x.CountryId, x.Name });
+        builder.HasIndex(x => new { x.CountryId, x.Name }).IsUnique();
         builder.HasOne<Country>().WithMany().HasForeignKey(x => x.CountryId);
     }
 }
@@ -38,7 +38,7 @@ public sealed class DepartureCityConfiguration : IEntityTypeConfiguration<Depart
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
-        builder.HasIndex(x => x.Name);
+        builder.HasIndex(x => x.Name).IsUnique();
     }
 }
 
@@ -50,7 +50,7 @@ public sealed class OperatorConfiguration : IEntityTypeConfiguration<Operator>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
-        builder.HasIndex(x => x.Name);
+        builder.HasIndex(x => x.Name).IsUnique();
     }
 }
 

@@ -211,6 +211,83 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
     }
 
     [Fact]
+    public async Task ParallelDictionariesAndHotels_FillWithoutDuplicatesOrFailedRuns()
+    {
+        await _factory.ResetCatalogAsync();
+        using var admin = Client(AppRoles.Admin);
+        var dictionaries = await admin.PostAsJsonAsync($"/supply/admin/sources/{_factory.SourceId}/runs", new StartRunRequest(JobKinds.Dictionaries));
+        var hotels = await admin.PostAsJsonAsync($"/supply/admin/sources/{_factory.SourceId}/runs", new StartRunRequest(JobKinds.Hotels));
+        dictionaries.StatusCode.Should().Be(HttpStatusCode.OK);
+        hotels.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dictRun = await dictionaries.Content.ReadFromJsonAsync<StartRunResponse>();
+        var hotelRun = await hotels.Content.ReadFromJsonAsync<StartRunResponse>();
+
+        await WaitSucceededAsync(admin, dictRun!.RunId);
+        await WaitSucceededAsync(admin, hotelRun!.RunId);
+
+        var counts = await CountsAsync();
+        counts.Countries.Should().Be(2);
+        counts.Hotels.Should().Be(2);
+        counts.HotelMaps.Should().Be(2);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        (await db.Countries.Select(c => c.Name).Distinct().CountAsync()).Should().Be(counts.Countries);
+    }
+
+    [Fact]
+    public async Task PendingPlaceholder_IsNotUsedAsLaterMatchCandidate()
+    {
+        await _factory.ResetCatalogAsync();
+        await LoadDictionariesAndHotelsAsync();
+
+        Guid candidateId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var country = await db.Countries.SingleAsync(c => c.Name == "Турция");
+            var resort = await db.Resorts.SingleAsync(r => r.Name == "Анталья");
+            candidateId = Guid.NewGuid();
+            db.Hotels.Add(new Domain.Entities.Hotel
+            {
+                Id = candidateId,
+                Name = "Side Garden Resort",
+                NormalizedName = "side garden",
+                CountryId = country.Id,
+                ResortId = resort.Id,
+                Stars = 4
+            });
+            await db.SaveChangesAsync();
+        }
+
+        _factory.Adapter.Hotels = [new("HX2", "Side Garden", "TR", "TR1", 4, null, null)];
+        await RunJobAsync(JobKinds.Hotels);
+
+        Guid placeholderId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var pending = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "HX2");
+            pending.State.Should().Be(MappingStates.Pending);
+            placeholderId = pending.HotelId!.Value;
+        }
+
+        _factory.Adapter.Hotels =
+        [
+            new("HX2", "Side Garden", "TR", "TR1", 4, null, null),
+            new("HX5", "Side Garden", "TR", "TR1", 4, null, null)
+        ];
+        await RunJobAsync(JobKinds.Hotels);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var later = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "HX5");
+            later.HotelId.Should().NotBe(placeholderId);
+            later.CandidateHotelId.Should().NotBe(placeholderId);
+        }
+    }
+
+    [Fact]
     public async Task UnknownMeal_GoesToQueue_AndShowsAsOther()
     {
         await _factory.ResetCatalogAsync();
@@ -256,6 +333,22 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
         {
             var journal = await admin.GetFromJsonAsync<SourceRunListDto>($"/supply/admin/runs?sourceId={_factory.SourceId}&pageSize=50");
             finished = journal?.Items.FirstOrDefault(r => r.Id == run!.RunId && r.Status != "running");
+            if (finished is not null)
+                break;
+            await Task.Delay(50);
+        }
+
+        finished.Should().NotBeNull();
+        finished!.Status.Should().Be("succeeded", finished.ErrorMessage);
+    }
+
+    private async Task WaitSucceededAsync(HttpClient admin, Guid runId)
+    {
+        SourceRunDto? finished = null;
+        for (var i = 0; i < 120; i++)
+        {
+            var journal = await admin.GetFromJsonAsync<SourceRunListDto>($"/supply/admin/runs?sourceId={_factory.SourceId}&pageSize=50");
+            finished = journal?.Items.FirstOrDefault(r => r.Id == runId && r.Status != "running");
             if (finished is not null)
                 break;
             await Task.Delay(50);

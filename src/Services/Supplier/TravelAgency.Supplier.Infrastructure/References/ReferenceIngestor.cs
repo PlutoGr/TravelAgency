@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Matching;
@@ -14,6 +15,29 @@ namespace TravelAgency.Supplier.Infrastructure.References;
 public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchOptions> options) : IReferenceIngestor
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    public async Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({key})", cancellationToken);
+            await work(cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_unlock({key})", CancellationToken.None);
+            }
+            catch (Exception)
+            {
+            }
+
+            await db.Database.CloseConnectionAsync();
+        }
+    }
 
     public async Task<int> IngestDictionariesAsync(
         Guid sourceId,
@@ -133,8 +157,16 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
             TargetId = targetId,
             State = state
         });
-        await db.SaveChangesAsync(cancellationToken);
-        return 1;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return 1;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
     }
 
     private async Task<(Guid TargetId, string State)> MapMealAsync(DictionaryItem item, CancellationToken cancellationToken)
@@ -163,8 +195,10 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
 
         var created = new Country { Id = Guid.NewGuid(), Name = name };
         db.Countries.Add(created);
-        await db.SaveChangesAsync(cancellationToken);
-        return created.Id;
+        return await SaveCreatedOrReloadAsync(
+            created.Id,
+            () => db.Countries.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => c.Id).FirstAsync(cancellationToken),
+            cancellationToken);
     }
 
     private async Task<Guid> GetOrCreateResortAsync(Guid sourceId, DictionaryItem item, CancellationToken cancellationToken)
@@ -185,8 +219,10 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
 
         var created = new Resort { Id = Guid.NewGuid(), CountryId = countryId, Name = item.Name };
         db.Resorts.Add(created);
-        await db.SaveChangesAsync(cancellationToken);
-        return created.Id;
+        return await SaveCreatedOrReloadAsync(
+            created.Id,
+            () => db.Resorts.Where(r => r.CountryId == countryId && r.Name.ToLower() == item.Name.ToLower()).Select(r => r.Id).FirstAsync(cancellationToken),
+            cancellationToken);
     }
 
     private async Task<Guid> GetOrCreateCityAsync(string name, CancellationToken cancellationToken)
@@ -198,8 +234,10 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
 
         var created = new DepartureCity { Id = Guid.NewGuid(), Name = name };
         db.DepartureCities.Add(created);
-        await db.SaveChangesAsync(cancellationToken);
-        return created.Id;
+        return await SaveCreatedOrReloadAsync(
+            created.Id,
+            () => db.DepartureCities.Where(c => c.Name.ToLower() == name.ToLower()).Select(c => c.Id).FirstAsync(cancellationToken),
+            cancellationToken);
     }
 
     private async Task<Guid> GetOrCreateOperatorAsync(string name, CancellationToken cancellationToken)
@@ -211,8 +249,10 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
 
         var created = new Operator { Id = Guid.NewGuid(), Name = name };
         db.Operators.Add(created);
-        await db.SaveChangesAsync(cancellationToken);
-        return created.Id;
+        return await SaveCreatedOrReloadAsync(
+            created.Id,
+            () => db.Operators.Where(o => o.Name.ToLower() == name.ToLower()).Select(o => o.Id).FirstAsync(cancellationToken),
+            cancellationToken);
     }
 
     private async Task<int> IngestHotelAsync(Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
@@ -224,7 +264,7 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
             if (existing.State == MappingStates.Pending)
                 return 0;
 
-            if (existing.HotelId is { } hotelId && existing.State is MappingStates.Auto or MappingStates.Confirmed)
+            if (existing.HotelId is { } hotelId && existing.State is MappingStates.Auto or MappingStates.Confirmed or MappingStates.Rejected)
                 await RefreshHotelAsync(hotelId, sourceId, source, cancellationToken);
             return 0;
         }
@@ -234,7 +274,13 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         if (countryId is null || resortId is null)
             throw new SourceContractException("Отель ссылается на несопоставленную страну или курорт.");
 
-        var hotels = await db.Hotels.Where(h => h.CountryId == countryId).ToListAsync(cancellationToken);
+        var pendingPlaceholders = await db.HotelMappings
+            .Where(m => m.State == MappingStates.Pending && m.HotelId != null)
+            .Select(m => m.HotelId!.Value)
+            .ToListAsync(cancellationToken);
+        var hotels = await db.Hotels
+            .Where(h => h.CountryId == countryId && !pendingPlaceholders.Contains(h.Id))
+            .ToListAsync(cancellationToken);
         var input = ToInput(source, countryId.Value, resortId.Value);
         var scored = hotels
             .Select(h => (h.Id, HotelMatchScorer.Score(input, ToInput(h))))
@@ -246,8 +292,16 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         if (decision.Kind == HotelMatchKind.Auto && decision.CandidateHotelId is { } matched)
         {
             db.HotelMappings.Add(NewMapping(sourceId, source.Code, matched, matched, decision.Score, MappingStates.Auto, raw));
-            await db.SaveChangesAsync(cancellationToken);
-            return 1;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return 1;
+            }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            {
+                db.ChangeTracker.Clear();
+                return 0;
+            }
         }
 
         var created = CreateHotel(source, countryId.Value, resortId.Value);
@@ -264,12 +318,24 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
                 sourceId, source.Code, created.Id, null, decision.Score, MappingStates.Auto, raw));
         }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return 1;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return 1;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
     }
 
     private async Task RefreshHotelAsync(Guid hotelId, Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
     {
+        var owners = await db.HotelMappings.CountAsync(m => m.HotelId == hotelId, cancellationToken);
+        if (owners != 1)
+            return;
+
         var hotel = await db.Hotels.FirstOrDefaultAsync(h => h.Id == hotelId, cancellationToken);
         if (hotel is null)
             return;
@@ -282,10 +348,38 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
             hotel.CountryId = c;
         if (resortId is { } r)
             hotel.ResortId = r;
-        hotel.Stars = source.Stars;
-        hotel.Latitude = source.Latitude;
-        hotel.Longitude = source.Longitude;
+        if (source.Stars is not null)
+            hotel.Stars = source.Stars;
+        if (source.Latitude is not null)
+            hotel.Latitude = source.Latitude;
+        if (source.Longitude is not null)
+            hotel.Longitude = source.Longitude;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Guid> SaveCreatedOrReloadAsync(Guid createdId, Func<Task<Guid>> reload, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return createdId;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            db.ChangeTracker.Clear();
+            return await reload();
+        }
+    }
+
+    private static bool IsUniqueViolation(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.UniqueViolation)
+                return true;
+        }
+
+        return false;
     }
 
     private async Task<Guid?> ResolveMappedIdAsync(Guid sourceId, string kind, string code, CancellationToken cancellationToken)

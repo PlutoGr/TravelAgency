@@ -15,6 +15,8 @@ public sealed record RejectMappingCommand(Guid Id) : IRequest<MappingAdminDto>;
 
 public interface IReferenceIngestor
 {
+    Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken);
+
     Task<int> IngestDictionariesAsync(Guid sourceId, Func<DictionaryKind, string?, CancellationToken, Task<DictionaryPage>> fetch, CancellationToken cancellationToken);
 
     Task<int> IngestHotelsAsync(Guid sourceId, Func<string?, CancellationToken, Task<HotelPage>> fetch, CancellationToken cancellationToken);
