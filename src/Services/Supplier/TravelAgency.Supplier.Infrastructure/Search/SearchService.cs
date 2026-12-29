@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -139,21 +140,30 @@ public sealed class SearchService : ISearchService
             .Where(o => o.SessionId == searchId)
             .ToListAsync(cancellationToken);
 
+        // Порядок получения не меняется, когда приходят новые, в том числе более дешёвые предложения.
         var folded = FoldClient(offers);
         var pageSize = Math.Max(1, _options.PageSize);
-        var start = 0;
-        if (!string.IsNullOrWhiteSpace(after) && Guid.TryParse(after, out var afterId))
+        IEnumerable<SearchOffer> remaining = folded;
+        if (!string.IsNullOrWhiteSpace(after))
         {
-            var index = folded.FindIndex(o => o.OfferId == afterId);
-            start = index < 0 ? folded.Count : index + 1;
+            var parts = after.Split('_');
+            if (parts.Length != 2
+                || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+                || !Guid.TryParse(parts[1], out var afterId))
+                throw new AppValidationException("Некорректный курсор поиска.");
+
+            remaining = folded.Where(o =>
+                o.ReceivedAt.UtcTicks > ticks
+                || (o.ReceivedAt.UtcTicks == ticks && o.OfferId.CompareTo(afterId) > 0));
         }
 
-        var slice = folded.Skip(start).Take(pageSize).ToList();
+        var slice = remaining.Take(pageSize).ToList();
         var cursor = slice.Count == 0
             ? after
-            : slice[^1].OfferId.ToString();
+            : string.Create(CultureInfo.InvariantCulture, $"{slice[^1].ReceivedAt.UtcTicks}_{slice[^1].OfferId:N}");
         var completed = session.Status is "completed" or "failed";
-        return new SearchPageDto(session.Progress, completed, slice, cursor);
+        var page = slice.Select(o => JsonSerializer.Deserialize<OfferPublicDto>(o.PublicJson, Json)!).ToList();
+        return new SearchPageDto(session.Progress, completed, page, cursor);
     }
 
     public async Task<OfferStaffDto> GetStaffOfferAsync(Guid offerId, CancellationToken cancellationToken)
@@ -231,6 +241,12 @@ public sealed class SearchService : ISearchService
         if (result.Offer is not null)
         {
             offer.PriceRub = result.Offer.PriceRub ?? result.Offer.Price;
+            var publicOffer = JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)
+                ?? throw new NotFoundException("Предложение не найдено.");
+            offer.PublicJson = JsonSerializer.Serialize(
+                publicOffer with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
+            offer.StaffJson = JsonSerializer.Serialize(
+                staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -342,10 +358,15 @@ public sealed class SearchService : ISearchService
 
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        var hotelMaps = await db.HotelMappings.AsNoTracking()
-            .Where(m => m.SourceId == source.Id && m.HotelId != null)
-            .ToListAsync(cancellationToken);
-        var hotels = await db.Hotels.AsNoTracking().ToDictionaryAsync(h => h.Id, cancellationToken);
+        var hotelCodes = offers.Select(o => o.HotelCode).Distinct().ToArray();
+        var hotelMaps = (await db.HotelMappings.AsNoTracking()
+            .Where(m => m.SourceId == source.Id && m.HotelId != null && hotelCodes.Contains(m.SourceHotelCode))
+            .ToListAsync(cancellationToken))
+            .ToLookup(m => m.SourceHotelCode);
+        var mappedHotelIds = hotelMaps.SelectMany(g => g).Select(m => m.HotelId!.Value).Distinct().ToArray();
+        var hotels = await db.Hotels.AsNoTracking()
+            .Where(h => mappedHotelIds.Contains(h.Id))
+            .ToDictionaryAsync(h => h.Id, cancellationToken);
         var operatorMaps = await db.SourceDictionaryMaps.AsNoTracking()
             .Where(m => m.SourceId == source.Id && m.Kind == DictionaryMapKinds.Operator && m.TargetId != null)
             .ToListAsync(cancellationToken);
@@ -355,7 +376,7 @@ public sealed class SearchService : ISearchService
 
         foreach (var incoming in offers)
         {
-            var hotelMap = hotelMaps.FirstOrDefault(m => m.SourceHotelCode == incoming.HotelCode);
+            var hotelMap = hotelMaps[incoming.HotelCode].FirstOrDefault();
             if (hotelMap?.HotelId is not { } hotelId || !hotels.TryGetValue(hotelId, out var hotel))
                 continue;
             if (query.HotelIds.Count > 0 && !query.HotelIds.Contains(hotelId))
@@ -439,13 +460,12 @@ public sealed class SearchService : ISearchService
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static List<OfferPublicDto> FoldClient(List<SearchOffer> offers)
+    private static List<SearchOffer> FoldClient(List<SearchOffer> offers)
         => offers
             .GroupBy(o => o.FoldKey)
             .Select(g => g.OrderBy(o => o.PriceRub).ThenBy(o => o.OfferId).First())
-            .OrderBy(o => o.PriceRub)
+            .OrderBy(o => o.ReceivedAt)
             .ThenBy(o => o.OfferId)
-            .Select(o => JsonSerializer.Deserialize<OfferPublicDto>(o.PublicJson, Json)!)
             .ToList();
 
     private async Task<SearchSession?> FindLiveAsync(string queryKey, CancellationToken cancellationToken)

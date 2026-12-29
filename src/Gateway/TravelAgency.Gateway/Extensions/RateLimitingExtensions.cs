@@ -82,7 +82,7 @@ public static class RateLimitingExtensions
                 var path = context.Request.Path.Value ?? "";
                 var authSettings = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthRouteSettings>>().Value;
                 var isAuth = authSettings.IsAuthRateLimited(path);
-                var isSearch = IsSupplySearch(path);
+                var isSearch = HttpMethods.IsPost(context.Request.Method) && IsSupplySearch(path);
                 var isActualize = IsSupplyActualize(path);
 
                 var partitionKey = context.Connection.RemoteIpAddress?.ToString()

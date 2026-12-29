@@ -250,6 +250,67 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
         children.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Cursor_ReturnsLaterCheaperOffers_WhenPreviousCursorOfferWasReplaced()
+    {
+        await PrepareCatalogAsync();
+        using var client = Anonymous();
+        var started = await client.PostAsJsonAsync("/supply/searches", await QueryAsync());
+        var searchId = (await started.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId;
+        var all = await WaitCompletedAsync(client, searchId);
+        all.Offers.Should().NotBeEmpty();
+
+        var replacedId = Guid.NewGuid();
+        var cheaperId = Guid.NewGuid();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var cursorOffer = await db.SearchOffers.SingleAsync(o => o.OfferId == all.CursorId());
+            var original = JsonSerializer.Deserialize<OfferPublicDto>(cursorOffer.PublicJson, Json)!;
+
+            cursorOffer.PriceRub = original.PriceRub;
+            AddReplacement(db, cursorOffer, original, replacedId, cursorOffer.FoldKey,
+                original.PriceRub - 1, cursorOffer.ReceivedAt.AddSeconds(1));
+            AddReplacement(db, cursorOffer, original, cheaperId, "another-fold-key",
+                1, cursorOffer.ReceivedAt.AddSeconds(2));
+            db.SearchOffers.Remove(cursorOffer);
+            await db.SaveChangesAsync();
+        }
+
+        var next = await client.GetFromJsonAsync<SearchPageDto>(
+            $"/supply/searches/{searchId}?after={Uri.EscapeDataString(all.Cursor!)}", Json);
+        next.Should().NotBeNull();
+        next!.Offers.Select(o => o.OfferId).Should().Equal(replacedId, cheaperId);
+
+        using var invalid = await client.GetAsync($"/supply/searches/{searchId}?after=invalid");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private static void AddReplacement(
+        SupplierDbContext db,
+        TravelAgency.Supplier.Domain.Entities.SearchOffer source,
+        OfferPublicDto original,
+        Guid id,
+        string foldKey,
+        decimal price,
+        DateTimeOffset receivedAt)
+    {
+        db.SearchOffers.Add(new TravelAgency.Supplier.Domain.Entities.SearchOffer
+        {
+            OfferId = id,
+            SessionId = source.SessionId,
+            MergeKey = id.ToString("N"),
+            FoldKey = foldKey,
+            HotelId = source.HotelId,
+            SourceId = source.SourceId,
+            OperatorId = source.OperatorId,
+            PriceRub = price,
+            PublicJson = JsonSerializer.Serialize(original with { OfferId = id, PriceRub = price }, Json),
+            StaffJson = source.StaffJson,
+            ReceivedAt = receivedAt
+        });
+    }
+
     private async Task PrepareCatalogAsync()
     {
         await _factory.ResetAsync();
@@ -385,7 +446,10 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
 
     private sealed record SearchStartedDto(Guid SearchId);
 
-    private sealed record SearchPageDto(int Progress, bool Completed, List<OfferPublicDto> Offers, string? Cursor);
+    private sealed record SearchPageDto(int Progress, bool Completed, List<OfferPublicDto> Offers, string? Cursor)
+    {
+        public Guid CursorId() => Guid.Parse(Cursor!.Split('_')[1]);
+    }
 
     private sealed record OfferPublicDto(
         Guid OfferId,
