@@ -150,7 +150,7 @@ public sealed class PriceFromCollector(
                     break;
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(2), clock, cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             }
 
             if (!completed)
