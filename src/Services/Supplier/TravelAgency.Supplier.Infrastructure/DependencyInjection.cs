@@ -13,8 +13,10 @@ using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Application.Matching;
 using TravelAgency.Supplier.Application.Search;
+using TravelAgency.Supplier.Application.PriceFrom;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
+using TravelAgency.Supplier.Infrastructure.PriceFrom;
 using TravelAgency.Supplier.Infrastructure.References;
 using TravelAgency.Supplier.Infrastructure.Search;
 using TravelAgency.Shared.Infrastructure.Extensions;
@@ -78,10 +80,15 @@ public static class DependencyInjection
         services.AddSingleton<ActualizeRateLimiter>();
         services.AddSingleton<SearchService>();
         services.AddSingleton<ISearchService>(sp => sp.GetRequiredService<SearchService>());
+        services.AddSingleton<IPriceFromWriter, PriceFromWriter>();
+        services.AddSingleton<IPriceFromCollector, PriceFromCollector>();
+        services.AddSingleton<IHotelCatalog, HotelCatalog>();
+        services.AddSingleton<PriceFromCleanup>();
         services.AddHostedService<SourceCatalogSynchronizer>();
         services.AddHostedService<SourceSchedulerWorker>();
         services.AddHostedService<SearchWorker>();
         services.AddHostedService<SearchCleanupWorker>();
+        services.AddHostedService<PriceFromCleanupWorker>();
 
         return services;
     }
