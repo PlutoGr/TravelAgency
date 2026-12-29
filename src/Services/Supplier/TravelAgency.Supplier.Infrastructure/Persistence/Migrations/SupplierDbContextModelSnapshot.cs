@@ -287,6 +287,127 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.ToTable("resorts", (string)null);
                 });
 
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.SearchOffer", b =>
+                {
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("offer_id");
+
+                    b.Property<string>("ActualizedJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("actualized_json");
+
+                    b.Property<DateTimeOffset?>("ActualizedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualized_until");
+
+                    b.Property<string>("FoldKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fold_key");
+
+                    b.Property<Guid>("HotelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hotel_id");
+
+                    b.Property<string>("MergeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("merge_key");
+
+                    b.Property<Guid>("OperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operator_id");
+
+                    b.Property<decimal>("PriceRub")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("price_rub");
+
+                    b.Property<string>("PublicJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("public_json");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("StaffJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("staff_json");
+
+                    b.HasKey("OfferId");
+
+                    b.HasIndex("SessionId", "FoldKey");
+
+                    b.HasIndex("SessionId", "MergeKey");
+
+                    b.HasIndex("SessionId", "PriceRub");
+
+                    b.ToTable("search_offers", (string)null);
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.SearchSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("Progress")
+                        .HasColumnType("integer")
+                        .HasColumnName("progress");
+
+                    b.Property<string>("Query")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("query");
+
+                    b.Property<string>("QueryKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("query_key");
+
+                    b.Property<string>("SourceStates")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source_states");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("QueryKey");
+
+                    b.ToTable("search_sessions", (string)null);
+                });
+
             modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.Source", b =>
                 {
                     b.Property<Guid>("Id")
@@ -571,6 +692,15 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.HasOne("TravelAgency.Supplier.Domain.Entities.Country", null)
                         .WithMany()
                         .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.SearchOffer", b =>
+                {
+                    b.HasOne("TravelAgency.Supplier.Domain.Entities.SearchSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

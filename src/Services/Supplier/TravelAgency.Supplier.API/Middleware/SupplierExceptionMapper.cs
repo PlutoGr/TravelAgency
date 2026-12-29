@@ -19,6 +19,7 @@ internal sealed class SupplierExceptionMapper : IExceptionMapper
             SourceContractException contract => Problem(context, 502, "Bad Gateway", contract.Message),
             AppValidationException validation => Problem(context, 400, "Bad Request", validation.Message),
             AppException app => Problem(context, app.StatusCode, Title(app.StatusCode), app.Message),
+            UnauthorizedAccessException unauthorized => Problem(context, 401, "Unauthorized", unauthorized.Message),
             NotSupportedException unsupported => Problem(context, 400, "Bad Request", unsupported.Message),
             _ => null
         };
@@ -45,6 +46,7 @@ internal sealed class SupplierExceptionMapper : IExceptionMapper
     private static string Title(int status) => status switch
     {
         400 => "Bad Request",
+        401 => "Unauthorized",
         404 => "Not Found",
         409 => "Conflict",
         429 => "Too Many Requests",
