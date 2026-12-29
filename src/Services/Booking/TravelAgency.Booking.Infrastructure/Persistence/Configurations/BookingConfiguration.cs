@@ -15,8 +15,17 @@ public class BookingConfiguration : IEntityTypeConfiguration<Domain.Entities.Boo
         builder.Property(b => b.Id).ValueGeneratedNever();
 
         builder.Property(b => b.ClientId).IsRequired();
-        builder.Property(b => b.TourId).IsRequired();
+        builder.Property(b => b.TourId);
+        builder.Property(b => b.SubjectKind)
+            .HasColumnName("subject_kind")
+            .HasMaxLength(16)
+            .IsRequired()
+            .HasDefaultValue(Domain.Entities.SubjectKinds.Tour);
         builder.Property(b => b.TourTitleSnapshot).HasMaxLength(Domain.Entities.Booking.MaxTourTitleSnapshotLength);
+        builder.HasOne(b => b.OfferSnapshot)
+            .WithOne()
+            .HasForeignKey<Domain.Entities.BookingOfferSnapshot>(s => s.BookingId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.Property(b => b.TourDurationDaysSnapshot);
         builder.Property(b => b.Comment).HasMaxLength(1000);
         builder.Property(b => b.Status).IsRequired().HasConversion<int>();

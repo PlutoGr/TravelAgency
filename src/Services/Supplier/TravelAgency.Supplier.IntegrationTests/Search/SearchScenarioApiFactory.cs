@@ -156,6 +156,13 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
     public int PollSearchCalls;
     public int ActualizeCalls;
     public bool HangUntilTimeout { get; set; }
+    public bool ActualizeFails { get; set; }
+    public bool ActualizeNotAvailable { get; set; }
+    public decimal? ActualizePriceOverride { get; set; }
+    public string ActualizeMealCode { get; set; } = "AI";
+    public Availability ActualizeHotelAvailability { get; set; } = Availability.Available;
+    public Availability ActualizeFlightThere { get; set; } = Availability.Available;
+    public Availability ActualizeFlightBack { get; set; } = Availability.Available;
 
     public List<DictionaryItem> Countries { get; set; } = [];
     public List<DictionaryItem> Resorts { get; set; } = [];
@@ -174,6 +181,13 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
         PollSearchCalls = 0;
         ActualizeCalls = 0;
         HangUntilTimeout = false;
+        ActualizeFails = false;
+        ActualizeNotAvailable = false;
+        ActualizePriceOverride = null;
+        ActualizeMealCode = "AI";
+        ActualizeHotelAvailability = Availability.Available;
+        ActualizeFlightThere = Availability.Available;
+        ActualizeFlightBack = Availability.Available;
         _polls.Clear();
         Countries = [Item("TR", "Турция")];
         Resorts = [new DictionaryItem("TR1", "Анталья", "TR", Empty())];
@@ -247,12 +261,36 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
     public Task<ActualizeResult> ActualizeAsync(SourceOfferRef offer, CancellationToken ct)
     {
         Interlocked.Increment(ref ActualizeCalls);
-        var original = Offer("OP1", 80_000, offer.Value);
+        if (ActualizeFails)
+            throw new SourceContractException("Источник недоступен.");
+
+        var price = ActualizePriceOverride ?? 80_000;
+        var original = Offer("OP1", price, offer.Value, meal: ActualizeMealCode) with
+        {
+            Hotel = ActualizeHotelAvailability,
+            FlightThere = ActualizeFlightThere,
+            FlightBack = ActualizeFlightBack
+        };
+        if (ActualizeNotAvailable)
+        {
+            return Task.FromResult(new ActualizeResult(
+                ActualizeStatus.NotAvailable,
+                original with { Hotel = Availability.None },
+                [],
+                [],
+                original.Price,
+                "RUB"));
+        }
+
+        var status = ActualizePriceOverride is null ? ActualizeStatus.Confirmed : ActualizeStatus.PriceChanged;
+        IReadOnlyList<Surcharge> surcharges = ActualizePriceOverride is null
+            ? []
+            : [new Surcharge("Топливный сбор", 1_500, "RUB")];
         return Task.FromResult(new ActualizeResult(
-            ActualizeStatus.Confirmed,
+            status,
             original,
             [new FlightSegment("there", "SU", "SU123", "SVO", "AYT", new DateTime(2026, 3, 24, 8, 0, 0), new DateTime(2026, 3, 24, 12, 0, 0))],
-            [],
+            surcharges,
             original.Price,
             "RUB"));
     }
@@ -260,10 +298,10 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
     public Task<SourceHealth> CheckHealthAsync(CancellationToken ct)
         => Task.FromResult(new SourceHealth(true, null));
 
-    private SourceOffer Offer(string operatorCode, decimal price, string offerRef, int nights = 7)
+    private SourceOffer Offer(string operatorCode, decimal price, string offerRef, int nights = 7, string meal = "AI")
         => new(
             offerRef, operatorCode, "H001", "MOW", _today.AddDays(14), nights, 2, [],
-            "Стандарт", "STD", "2ADL", "AI", true, price, "RUB", price,
+            "Стандарт", "STD", "2ADL", meal, true, price, "RUB", price,
             Availability.Available, Availability.Available, Availability.Available, true,
             "https://operator.example/tour/" + offerRef);
 

@@ -79,4 +79,5 @@ public sealed record ActualizeDto(
     decimal? PriceRub,
     IReadOnlyList<FlightDto> Flights,
     IReadOnlyList<SurchargeDto> Surcharges,
-    string Availability);
+    string Availability,
+    string? FlightAvailability = null);

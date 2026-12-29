@@ -25,7 +25,7 @@ public class CreateBookingCommandValidatorTests
         var result = await _validator.ValidateAsync(command);
 
         result.IsValid.Should().BeFalse();
-        result.Errors.Should().Contain(e => e.PropertyName.Contains("TourId"));
+        result.Errors.Should().NotBeEmpty();
     }
 
     [Fact]

@@ -133,11 +133,11 @@ public class BookingRightsScenarioTests
             bookings, ManagerId, AppRoles.Manager, [ManagerRights.TakeQueue], queue);
         await queueDenied.Should().ThrowAsync<ForbiddenException>();
 
-        own.AddProposal(ManagerId, Snapshot(own.TourId), "своё");
+        own.AddProposal(ManagerId, Snapshot(own.TourId!.Value), "своё");
         own.TransitionTo(BookingStatus.ProposalSent, ManagerId);
         (await Confirm(bookings, ManagerId, AppRoles.Manager, [], own)).Status.Should().Be(BookingStatus.Confirmed);
 
-        foreign.AddProposal(OtherManagerId, Snapshot(foreign.TourId), "чужое");
+        foreign.AddProposal(OtherManagerId, Snapshot(foreign.TourId!.Value), "чужое");
         foreign.TransitionTo(BookingStatus.ProposalSent, OtherManagerId);
         var confirmDenied = async () => await Confirm(bookings, ManagerId, AppRoles.Manager, [], foreign);
         await confirmDenied.Should().ThrowAsync<ForbiddenException>();
@@ -309,9 +309,9 @@ public class BookingRightsScenarioTests
         BookingEntity booking)
     {
         var catalog = new Mock<ICatalogGrpcClient>();
-        catalog.Setup(client => client.GetTourSnapshotForExistingBookingAsync(booking.TourId, It.IsAny<CancellationToken>()))
+        catalog.Setup(client => client.GetTourSnapshotForExistingBookingAsync(booking.TourId!.Value, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TravelAgency.Booking.Application.DTOs.BookingTourSnapshotDto(
-                booking.TourId, "Тур", "Описание", 100m, "USD", 7, Moment));
+                booking.TourId!.Value, "Тур", "Описание", 100m, "USD", 7, Moment));
         return new CreateProposalCommandHandler(
                 User(userId, role, rights),
                 bookings.Object,
@@ -371,6 +371,7 @@ public class BookingRightsScenarioTests
                 current,
                 bookings.Object,
                 catalog.Object,
+                new Mock<ISupplierGrpcClient>().Object,
                 Outbox().Object,
                 UnitOfWork().Object,
                 identity.Object)
