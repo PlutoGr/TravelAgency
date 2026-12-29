@@ -10,6 +10,13 @@ public sealed class SupplierDbContext : DbContext
     public DbSet<SourceSchedule> SourceSchedules => Set<SourceSchedule>();
     public DbSet<SourceBudgetDay> SourceBudgetDays => Set<SourceBudgetDay>();
     public DbSet<SourceRun> Runs => Set<SourceRun>();
+    public DbSet<Country> Countries => Set<Country>();
+    public DbSet<Resort> Resorts => Set<Resort>();
+    public DbSet<DepartureCity> DepartureCities => Set<DepartureCity>();
+    public DbSet<Operator> Operators => Set<Operator>();
+    public DbSet<Hotel> Hotels => Set<Hotel>();
+    public DbSet<SourceDictionaryMap> SourceDictionaryMaps => Set<SourceDictionaryMap>();
+    public DbSet<HotelMapping> HotelMappings => Set<HotelMapping>();
 
     public SupplierDbContext(DbContextOptions<SupplierDbContext> options) : base(options)
     {

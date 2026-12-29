@@ -9,9 +9,12 @@ using TravelAgency.Supplier.Adapters.DemoAggregator;
 using TravelAgency.Supplier.Application;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Admin;
+using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Application.Matching;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
+using TravelAgency.Supplier.Infrastructure.References;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Supplier.Infrastructure;
@@ -58,11 +61,15 @@ public static class DependencyInjection
         services.AddCurrentUserService();
 
         services.Configure<SourceHostOptions>(configuration.GetSection(SourceHostOptions.SectionName));
+        services.Configure<HotelMatchOptions>(configuration.GetSection(HotelMatchOptions.SectionName));
         services.AddSingleton<ISourceCredentialReader, SourceCredentialReader>();
         services.AddSingleton<ISourceRegistry, SourceRegistry>();
         services.AddSingleton<SupplierMetrics>();
         services.AddSingleton<ISourceHost, SourceHost>();
         services.AddScoped<ISourceAdminStore, SourceAdminStore>();
+        services.AddScoped<IReferenceIngestor, ReferenceIngestor>();
+        services.AddScoped<IDictionaryStore, DictionaryStore>();
+        services.AddScoped<IMappingAdminStore, MappingAdminStore>();
         services.AddHostedService<SourceCatalogSynchronizer>();
         services.AddHostedService<SourceSchedulerWorker>();
 

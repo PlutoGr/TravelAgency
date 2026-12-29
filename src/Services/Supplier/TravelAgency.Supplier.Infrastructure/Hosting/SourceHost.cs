@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using TravelAgency.Supplier.Application.Adapters;
+using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Domain.Entities;
@@ -200,6 +201,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     {
         RunRequestCounter.Value = counter;
         var itemsIn = 0;
+        var itemsUpserted = 0;
         var requests = 0;
         string? errorKind = null;
         string? errorMessage = null;
@@ -228,32 +230,13 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                     break;
                 case JobKinds.Dictionaries:
                     EnsureCapability(adapter, SourceCapabilities.Dictionaries);
-                    foreach (var kind in Enum.GetValues<DictionaryKind>())
-                    {
-                        string? cursor = null;
-                        do
-                        {
-                            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetDictionary",
-                                SourceCapabilities.Dictionaries, (a, ct) => a.GetDictionaryAsync(kind, cursor, ct), CancellationToken.None);
-                            requests++;
-                            itemsIn += page.Items.Count;
-                            cursor = page.NextCursor;
-                        } while (!string.IsNullOrEmpty(cursor));
-                    }
+                    itemsUpserted += await IngestDictionariesAsync(sourceId, () => requests++, n => itemsIn += n);
                     break;
                 case JobKinds.Hotels:
                     EnsureCapability(adapter, SourceCapabilities.Hotels);
-                    {
-                        string? cursor = null;
-                        do
-                        {
-                            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetHotels",
-                                SourceCapabilities.Hotels, (a, ct) => a.GetHotelsAsync(null, cursor, ct), CancellationToken.None);
-                            requests++;
-                            itemsIn += page.Items.Count;
-                            cursor = page.NextCursor;
-                        } while (!string.IsNullOrEmpty(cursor));
-                    }
+                    if (adapter.Capabilities.HasFlag(SourceCapabilities.Dictionaries))
+                        itemsUpserted += await IngestDictionariesAsync(sourceId, () => requests++, n => itemsIn += n);
+                    itemsUpserted += await IngestHotelsAsync(sourceId, () => requests++, n => itemsIn += n);
                     break;
                 case JobKinds.PriceFrom:
                     if (adapter.Capabilities.HasFlag(SourceCapabilities.PriceList))
@@ -310,7 +293,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             try
             {
-                await FinishRunAsync(runId, status, itemsIn, Math.Max(requests, counter.Value), errorKind, errorMessage);
+                await FinishRunAsync(runId, status, itemsIn, itemsUpserted, Math.Max(requests, counter.Value), errorKind, errorMessage);
             }
             finally
             {
@@ -319,8 +302,36 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         }
     }
 
+    private async Task<int> IngestDictionariesAsync(Guid sourceId, Action countRequest, Action<int> countItems)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var ingest = scope.ServiceProvider.GetRequiredService<IReferenceIngestor>();
+        return await ingest.IngestDictionariesAsync(sourceId, async (kind, cursor, ct) =>
+        {
+            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetDictionary",
+                SourceCapabilities.Dictionaries, (a, token) => a.GetDictionaryAsync(kind, cursor, token), ct);
+            countRequest();
+            countItems(page.Items.Count);
+            return page;
+        }, CancellationToken.None);
+    }
+
+    private async Task<int> IngestHotelsAsync(Guid sourceId, Action countRequest, Action<int> countItems)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var ingest = scope.ServiceProvider.GetRequiredService<IReferenceIngestor>();
+        return await ingest.IngestHotelsAsync(sourceId, async (cursor, ct) =>
+        {
+            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetHotels",
+                SourceCapabilities.Hotels, (a, token) => a.GetHotelsAsync(null, cursor, token), ct);
+            countRequest();
+            countItems(page.Items.Count);
+            return page;
+        }, CancellationToken.None);
+    }
+
     private async Task FinishRunAsync(
-        Guid runId, string status, int itemsIn, int requests, string? errorKind, string? errorMessage)
+        Guid runId, string status, int itemsIn, int itemsUpserted, int requests, string? errorKind, string? errorMessage)
     {
         for (var attempt = 1; attempt <= 3; attempt++)
         {
@@ -332,6 +343,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                 run.FinishedAt = _clock.GetUtcNow();
                 run.Status = status;
                 run.ItemsIn = itemsIn;
+                run.ItemsUpserted = itemsUpserted;
                 run.RequestsUsed = requests;
                 run.ErrorKind = errorKind;
                 run.ErrorMessage = Truncate(errorMessage, 1000);

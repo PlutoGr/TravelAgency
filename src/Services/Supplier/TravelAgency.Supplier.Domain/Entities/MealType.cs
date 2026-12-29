@@ -1,7 +1,7 @@
 namespace TravelAgency.Supplier.Domain.Entities;
 
 /// <summary>
-/// Строка единого справочника питания. Коды шкалы: RO, BB, HB, FB, AI, UAI.
+/// Строка единого справочника питания. Коды шкалы: RO, BB, HB, FB, AI, UAI. Неизвестное питание показывается как OTHER «другое».
 /// </summary>
 public sealed class MealType
 {
