@@ -488,6 +488,33 @@ public sealed class PriceFromScenarioTests : IClassFixture<PriceFromScenarioApiF
         (await SnapshotCountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task HotelList_TooLargePage_ReturnsBadRequest()
+    {
+        await PrepareCatalogAsync();
+        var ids = await CatalogAsync();
+        using var client = Anonymous();
+        var response = await client.GetAsync(
+            $"/supply/hotels?countryId={ids.CountryId}&departureCityId={ids.CityId}&page=2147483647&pageSize=50");
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task UnknownMeal_IsStoredAsOther_AndSearchStillCompletes()
+    {
+        await PrepareCatalogAsync();
+        _factory.Adapter.SearchOffers =
+        [
+            _factory.Adapter.Offer("H001", "OP1", 80_000, "unknown-meal", meal: "UNKNOWN-LONG-MEAL-FROM-SOURCE"),
+            _factory.Adapter.Offer("H002", "OP1", 60_000, "known-meal", meal: "BB")
+        ];
+        await SearchTwoAdultsAsync();
+        var snapshots = await SnapshotsAsync();
+        snapshots.Should().HaveCount(2);
+        snapshots.Single(s => s.OfferRef == "unknown-meal").MealCode.Should().Be(MealCodes.Other);
+        snapshots.Single(s => s.OfferRef == "known-meal").MealCode.Should().Be("BB");
+    }
+
     private async Task PrepareCatalogAsync()
     {
         await _factory.ResetAsync();

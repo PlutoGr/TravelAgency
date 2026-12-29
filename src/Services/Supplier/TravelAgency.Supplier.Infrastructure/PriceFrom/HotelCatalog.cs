@@ -3,22 +3,18 @@ using Microsoft.Extensions.DependencyInjection;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.PriceFrom;
 using TravelAgency.Supplier.Domain.PriceFrom;
-using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
 
 namespace TravelAgency.Supplier.Infrastructure.PriceFrom;
 
 public sealed class HotelCatalog(
     IServiceScopeFactory scopes,
-    TimeProvider clock,
-    SupplierMetrics metrics) : IHotelCatalog
+    TimeProvider clock) : IHotelCatalog
 {
     public async Task<HotelListDto> ListAsync(HotelListQuery query, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        await RefreshExpiredRatioAsync(db, cancellationToken);
-
         var hotels = db.Hotels.AsNoTracking().Where(h => h.CountryId == query.CountryId);
         if (query.ResortId is { } resortId)
             hotels = hotels.Where(h => h.ResortId == resortId);
@@ -81,8 +77,6 @@ public sealed class HotelCatalog(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        await RefreshExpiredRatioAsync(db, cancellationToken);
-
         var hotel = await db.Hotels.AsNoTracking().FirstOrDefaultAsync(h => h.Id == hotelId, cancellationToken)
             ?? throw new NotFoundException("Отель не найден.");
         var country = await db.Countries.AsNoTracking().Where(c => c.Id == hotel.CountryId).Select(c => c.Name)
@@ -110,16 +104,6 @@ public sealed class HotelCatalog(
             s.ReceivedAt)).ToList();
 
         return new HotelCardDto(hotel.Id, hotel.Name, country, resort, hotel.Stars, weeks);
-    }
-
-    private async Task RefreshExpiredRatioAsync(SupplierDbContext db, CancellationToken cancellationToken)
-    {
-        var now = clock.GetUtcNow();
-        var total = await db.PriceFromSnapshots.CountAsync(cancellationToken);
-        var expired = total == 0
-            ? 0
-            : await db.PriceFromSnapshots.CountAsync(s => s.ExpiresAt <= now, cancellationToken);
-        metrics.SetPriceFromExpiredRatio(total == 0 ? 0 : (double)expired / total);
     }
 
     private static async Task<Dictionary<string, string>> MealNamesAsync(SupplierDbContext db, CancellationToken ct)

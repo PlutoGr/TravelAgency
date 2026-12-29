@@ -47,7 +47,7 @@ public sealed class PriceFromCollector(
             throw new NotSupportedException("Источник не умеет собирать слепки.");
         }
 
-        var today = PriceFromRules.TodayUtc(clock);
+        var today = BudgetCalendar.LocalDay(clock, source.BudgetTimezone);
         var directions = await LoadDirectionsAsync(sourceId, today, cancellationToken);
         var itemsIn = 0;
         var upserted = 0;
@@ -150,11 +150,11 @@ public sealed class PriceFromCollector(
                     break;
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(2), clock, cancellationToken);
             }
 
             if (!completed)
-                throw new SourceUnavailableException("Поиск не завершился за отведённое время.");
+                logger.LogWarning("Фоновый поиск источника {Source} не завершился вовремя; сохранены полученные предложения", source.Code);
         }
 
         return new PriceFromCollectResult(itemsIn, upserted, requests);

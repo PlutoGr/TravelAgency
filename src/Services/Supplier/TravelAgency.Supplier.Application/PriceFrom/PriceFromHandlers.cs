@@ -21,6 +21,8 @@ public sealed class ListHotelsHandler(IHotelCatalog catalog) : IRequestHandler<L
 
         var page = query.Page < 1 ? 1 : query.Page;
         var pageSize = query.PageSize < 1 ? 20 : Math.Min(query.PageSize, 50);
+        if ((long)(page - 1) * pageSize > int.MaxValue)
+            throw new AppValidationException("Слишком большой номер страницы.");
         return catalog.ListAsync(query with { Page = page, PageSize = pageSize }, cancellationToken);
     }
 }

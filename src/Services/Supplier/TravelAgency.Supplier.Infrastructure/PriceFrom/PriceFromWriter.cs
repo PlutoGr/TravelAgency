@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TravelAgency.Supplier.Application.PriceFrom;
@@ -90,20 +91,39 @@ public sealed class PriceFromWriter(IServiceScopeFactory scopes, TimeProvider cl
     {
         var written = 0;
         var now = clock.GetUtcNow();
-        foreach (var row in rows)
+        var ordered = rows
+            .Where(r => r.OperatorId != Guid.Empty)
+            .OrderBy(r => r.HotelId)
+            .ThenBy(r => r.DepartureCityId)
+            .ThenBy(r => r.WeekStart)
+            .ThenBy(r => r.NightsBucket);
+        foreach (var chunk in ordered.Chunk(500))
         {
-            if (row.OperatorId == Guid.Empty)
-                continue;
-
-            var expires = row.ReceivedAt.Add(PriceFromRules.Lifetime);
-            var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            var payload = JsonSerializer.Serialize(chunk.Select(row => new
+            {
+                hotel_id = row.HotelId,
+                departure_city_id = row.DepartureCityId,
+                week_start = row.WeekStart,
+                nights_bucket = row.NightsBucket,
+                price_rub = row.PriceRub,
+                meal_code = row.MealCode,
+                operator_id = row.OperatorId,
+                source_id = row.SourceId,
+                offer_ref = row.OfferRef,
+                received_at = row.ReceivedAt,
+                expires_at = row.ReceivedAt.Add(PriceFromRules.Lifetime)
+            }));
+            written += await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO price_from (
                     hotel_id, departure_city_id, week_start, nights_bucket,
                     price_rub, meal_code, operator_id, source_id, offer_ref, received_at, expires_at)
-                VALUES (
-                    {row.HotelId}, {row.DepartureCityId}, {row.WeekStart}, {row.NightsBucket},
-                    {row.PriceRub}, {row.MealCode}, {row.OperatorId}, {row.SourceId}, {row.OfferRef},
-                    {row.ReceivedAt}, {expires})
+                SELECT hotel_id, departure_city_id, week_start, nights_bucket,
+                       price_rub, meal_code, operator_id, source_id, offer_ref, received_at, expires_at
+                FROM jsonb_to_recordset(CAST({payload} AS jsonb)) AS x(
+                    hotel_id uuid, departure_city_id uuid, week_start date, nights_bucket integer,
+                    price_rub numeric, meal_code text, operator_id uuid, source_id uuid,
+                    offer_ref text, received_at timestamptz, expires_at timestamptz)
+                ORDER BY hotel_id, departure_city_id, week_start, nights_bucket
                 ON CONFLICT (hotel_id, departure_city_id, week_start, nights_bucket)
                 DO UPDATE SET
                     price_rub = EXCLUDED.price_rub,
@@ -116,8 +136,6 @@ public sealed class PriceFromWriter(IServiceScopeFactory scopes, TimeProvider cl
                 WHERE price_from.expires_at <= {now}
                    OR EXCLUDED.price_rub < price_from.price_rub
                 """, cancellationToken);
-            if (affected > 0)
-                written++;
         }
 
         return written;
@@ -131,6 +149,8 @@ public sealed class PriceFromWriter(IServiceScopeFactory scopes, TimeProvider cl
         var map = mealMaps.FirstOrDefault(m => m.SourceId == offer.SourceId && m.SourceCode == offer.MealCode);
         if (map?.TargetId is { } target && meals.TryGetValue(target, out var code))
             return code;
-        return string.IsNullOrWhiteSpace(offer.MealCode) ? MealCodes.Other : offer.MealCode;
+        return meals.Values.FirstOrDefault(m => string.Equals(m, offer.MealCode, StringComparison.OrdinalIgnoreCase))
+            ?? MealCodes.Other;
     }
+
 }
