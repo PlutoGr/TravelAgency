@@ -19,23 +19,18 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
     public async Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
     {
         var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
-        await db.Database.OpenConnectionAsync(cancellationToken);
+        var previousTimeout = db.Database.GetCommandTimeout();
+        db.Database.SetCommandTimeout(0);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({key})", cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
             await work(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
         }
         finally
         {
-            try
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_unlock({key})", CancellationToken.None);
-            }
-            catch (Exception)
-            {
-            }
-
-            await db.Database.CloseConnectionAsync();
+            db.Database.SetCommandTimeout(previousTimeout);
         }
     }
 

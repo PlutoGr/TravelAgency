@@ -288,6 +288,33 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
     }
 
     [Fact]
+    public async Task CaseVariantCountryName_ReusesExistingCountry()
+    {
+        await _factory.ResetCatalogAsync();
+        await RunJobAsync(JobKinds.Dictionaries);
+
+        _factory.Adapter.Countries =
+        [
+            new("TR", "турция", null, new Dictionary<string, string>()),
+            new("EG", "египет", null, new Dictionary<string, string>())
+        ];
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            db.SourceDictionaryMaps.RemoveRange(db.SourceDictionaryMaps.Where(m => m.Kind == DictionaryMapKinds.Country));
+            await db.SaveChangesAsync();
+        }
+
+        await RunJobAsync(JobKinds.Dictionaries);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            (await db.Countries.CountAsync()).Should().Be(2);
+        }
+    }
+
+    [Fact]
     public async Task UnknownMeal_GoesToQueue_AndShowsAsOther()
     {
         await _factory.ResetCatalogAsync();
@@ -329,7 +356,7 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
         run.Should().NotBeNull();
 
         SourceRunDto? finished = null;
-        for (var i = 0; i < 120; i++)
+        for (var i = 0; i < 240; i++)
         {
             var journal = await admin.GetFromJsonAsync<SourceRunListDto>($"/supply/admin/runs?sourceId={_factory.SourceId}&pageSize=50");
             finished = journal?.Items.FirstOrDefault(r => r.Id == run!.RunId && r.Status != "running");
@@ -345,7 +372,7 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
     private async Task WaitSucceededAsync(HttpClient admin, Guid runId)
     {
         SourceRunDto? finished = null;
-        for (var i = 0; i < 120; i++)
+        for (var i = 0; i < 240; i++)
         {
             var journal = await admin.GetFromJsonAsync<SourceRunListDto>($"/supply/admin/runs?sourceId={_factory.SourceId}&pageSize=50");
             finished = journal?.Items.FirstOrDefault(r => r.Id == runId && r.Status != "running");

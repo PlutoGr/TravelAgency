@@ -39,8 +39,8 @@ public sealed class DictionaryHotelApiFactory : WebApplicationFactory<Program>, 
         var source = await db.Sources.SingleAsync(s => s.Code == "scenario");
         source.AdapterType = Adapter.AdapterType;
         source.Enabled = true;
-        source.PerMinuteLimit = 120;
-        source.DailyBudget = 3000;
+        source.PerMinuteLimit = 10_000;
+        source.DailyBudget = 30_000;
         await db.SaveChangesAsync();
         SourceId = source.Id;
         Adapter.ResetDefaults();
@@ -60,7 +60,15 @@ public sealed class DictionaryHotelApiFactory : WebApplicationFactory<Program>, 
         db.Operators.RemoveRange(db.Operators);
         db.Runs.RemoveRange(db.Runs);
         db.SourceBudgetDays.RemoveRange(db.SourceBudgetDays);
+        var source = await db.Sources.SingleAsync(s => s.Id == SourceId);
+        source.PerMinuteLimit = 10_000;
+        source.DailyBudget = 30_000;
         await db.SaveChangesAsync();
+        await Services.GetRequiredService<TravelAgency.Supplier.Application.Hosting.ISourceHost>()
+            .ReloadAsync(CancellationToken.None);
+
+        for (var i = 0; i < 50 && await db.Runs.AnyAsync(r => r.Status == "running"); i++)
+            await Task.Delay(50);
     }
 
     public new async Task DisposeAsync()
