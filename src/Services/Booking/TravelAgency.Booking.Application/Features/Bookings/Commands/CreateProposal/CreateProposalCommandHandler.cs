@@ -29,17 +29,25 @@ public sealed class CreateProposalCommandHandler(
 
         BookingAccessPolicy.EnsureCanManage(currentUser, booking);
 
-        var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
-            booking.TourId, cancellationToken);
+        TourSnapshot snapshot;
+        if (booking.SubjectKind == Domain.Entities.SubjectKinds.Offer || booking.TourId is null)
+        {
+            snapshot = SnapshotFromOffer(booking);
+        }
+        else
+        {
+            var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
+                booking.TourId.Value, cancellationToken);
 
-        var snapshot = new TourSnapshot(
-            snapshotDto.TourId,
-            snapshotDto.Title,
-            snapshotDto.Description,
-            snapshotDto.Price,
-            snapshotDto.Currency,
-            snapshotDto.DurationDays,
-            snapshotDto.SnapshotTakenAt);
+            snapshot = new TourSnapshot(
+                snapshotDto.TourId,
+                snapshotDto.Title,
+                snapshotDto.Description,
+                snapshotDto.Price,
+                snapshotDto.Currency,
+                snapshotDto.DurationDays,
+                snapshotDto.SnapshotTakenAt);
+        }
 
         booking.AddProposal(currentUser.UserId, snapshot, command.Request.Notes);
 
@@ -50,5 +58,24 @@ public sealed class CreateProposalCommandHandler(
 
         var proposal = booking.Proposals.Last();
         return proposal.ToDto();
+    }
+
+    private static TourSnapshot SnapshotFromOffer(Domain.Entities.Booking booking)
+    {
+        var offer = BookingMapper.PublicOfferOf(booking);
+        var title = offer?.Hotel.Name ?? booking.TourTitleSnapshot ?? "Предложение";
+        var price = 0m;
+        if (offer is not null)
+            decimal.TryParse(offer.PriceRub, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out price);
+
+        return new TourSnapshot(
+            booking.Id,
+            title,
+            offer is null ? string.Empty : $"{offer.DepartureCity}, {offer.RoomName}, {offer.MealName}",
+            price,
+            "RUB",
+            offer?.Nights ?? booking.TourDurationDaysSnapshot ?? 0,
+            DateTime.UtcNow);
     }
 }

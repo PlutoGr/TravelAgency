@@ -20,6 +20,7 @@ public class BookingRepository : IBookingRepository
             .Include(b => b.Proposals)
             .Include(b => b.StatusHistory)
             .Include(b => b.AssignmentHistory)
+            .Include(b => b.OfferSnapshot)
             .FirstOrDefaultAsync(b => b.Id == id, ct);
     }
 
@@ -27,6 +28,7 @@ public class BookingRepository : IBookingRepository
     {
         return await _context.Bookings
             .Include(b => b.Proposals)
+            .Include(b => b.OfferSnapshot)
             .Where(b => b.ClientId == clientId)
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync(ct);
@@ -37,6 +39,7 @@ public class BookingRepository : IBookingRepository
         return await _context.Bookings
             .Include(b => b.Proposals)
             .Include(b => b.AssignmentHistory)
+            .Include(b => b.OfferSnapshot)
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync(ct);
     }

@@ -18,6 +18,7 @@ public class CreateBookingCommandHandlerTests
     private readonly Mock<ICurrentUserService> _currentUserMock = new();
     private readonly Mock<IBookingRepository> _bookingRepoMock = new();
     private readonly Mock<ICatalogGrpcClient> _catalogGrpcMock = new();
+    private readonly Mock<ISupplierGrpcClient> _supplierGrpcMock = new();
     private readonly Mock<IOutboxMessageRepository> _outboxRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly Mock<IIdentityGrpcClient> _identityGrpcMock = new();
@@ -39,6 +40,7 @@ public class CreateBookingCommandHandlerTests
             _currentUserMock.Object,
             _bookingRepoMock.Object,
             _catalogGrpcMock.Object,
+            _supplierGrpcMock.Object,
             _outboxRepoMock.Object,
             _unitOfWorkMock.Object,
             _identityGrpcMock.Object);

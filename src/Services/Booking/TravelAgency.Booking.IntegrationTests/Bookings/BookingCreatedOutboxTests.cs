@@ -110,6 +110,7 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
             new FixedUser(clientId),
             new BookingRepository(db),
             catalog.Object,
+            new Mock<ISupplierGrpcClient>().Object,
             new OutboxMessageRepository(db),
             db,
             new Mock<IIdentityGrpcClient>().Object);

@@ -10,6 +10,7 @@ using TravelAgency.Booking.Application.Outbox;
 using TravelAgency.Contracts.Grpc.Catalog;
 using TravelAgency.Contracts.Grpc.Chat;
 using TravelAgency.Contracts.Grpc.Identity;
+using TravelAgency.Contracts.Grpc.Supplier;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Booking.Infrastructure.GrpcClients;
 using TravelAgency.Booking.Infrastructure.Outbox;
@@ -68,14 +69,17 @@ public static class DependencyInjection
         var catalogGrpcAddress = configuration["GrpcClients:CatalogServiceUrl"] ?? "http://catalog-service:8081";
         var identityGrpcAddress = configuration["GrpcClients:IdentityServiceUrl"] ?? "http://identity-service:8081";
         var chatGrpcAddress = configuration["GrpcClients:ChatServiceUrl"] ?? "http://chat-service:8081";
+        var supplierGrpcAddress = configuration["GrpcClients:SupplierServiceUrl"] ?? "http://supplier-service:8081";
 
         services.AddGrpcClient<CatalogService.CatalogServiceClient>(o => o.Address = new Uri(catalogGrpcAddress));
         services.AddGrpcClient<IdentityGrpc.IdentityGrpcClient>(o => o.Address = new Uri(identityGrpcAddress));
         services.AddGrpcClient<ChatInternalService.ChatInternalServiceClient>(o => o.Address = new Uri(chatGrpcAddress));
+        services.AddGrpcClient<SupplierService.SupplierServiceClient>(o => o.Address = new Uri(supplierGrpcAddress));
 
         services.AddScoped<ICatalogGrpcClient, CatalogGrpcClient>();
         services.AddScoped<IIdentityGrpcClient, IdentityGrpcClient>();
         services.AddScoped<IChatSystemMessageClient, ChatSystemMessageClient>();
+        services.AddScoped<ISupplierGrpcClient, SupplierGrpcClient>();
 
         return services;
     }

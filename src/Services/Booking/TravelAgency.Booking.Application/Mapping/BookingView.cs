@@ -29,7 +29,7 @@ internal static class BookingView
         var managerName = await ResolveManagerNameAsync(
             booking.AssignedManagerId, identityGrpcClient, cancellationToken);
 
-        return booking.ToDto(clientName, clientEmail, null, managerName, staff);
+        return booking.ToDto(clientName, clientEmail, null, managerName, staff, includeStaff: staff);
     }
 
     public static async Task<IReadOnlyList<BookingDto>> ForStaffListAsync(
@@ -48,7 +48,7 @@ internal static class BookingView
                 ? FormatNameOrNull(await GetSummaryAsync(cache, identityGrpcClient, managerId, cancellationToken))
                 : null;
 
-            result.Add(booking.ToDto(clientName, client?.Email, null, managerName, includeAssignmentHistory: true));
+            result.Add(booking.ToDto(clientName, client?.Email, null, managerName, includeAssignmentHistory: true, includeStaff: true));
         }
 
         return result.AsReadOnly();

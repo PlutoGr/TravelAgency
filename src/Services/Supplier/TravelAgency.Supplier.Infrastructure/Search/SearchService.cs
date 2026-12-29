@@ -290,6 +290,213 @@ public sealed class SearchService : ISearchService
         return dto;
     }
 
+    public async Task<OfferSnapshotLookup> GetOfferSnapshotAsync(
+        Guid offerId,
+        bool actualize,
+        int adults,
+        IReadOnlyList<int> childAges,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var offer = await db.SearchOffers.FirstOrDefaultAsync(o => o.OfferId == offerId, cancellationToken);
+        if (offer is null)
+            return new OfferSnapshotLookup(OfferSnapshotLookupStatus.NotFound, null);
+
+        var session = await db.SearchSessions.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == offer.SessionId, cancellationToken);
+        if (session is null)
+            return new OfferSnapshotLookup(OfferSnapshotLookupStatus.NotFound, null);
+        if (session.ExpiresAt <= _clock.GetUtcNow())
+            return new OfferSnapshotLookup(OfferSnapshotLookupStatus.Expired, null);
+
+        ActualizeDto? actualized = null;
+        var confirmed = false;
+        var notAvailable = false;
+        DateTimeOffset? actualizedAt = null;
+        if (actualize)
+        {
+            try
+            {
+                actualized = await ActualizeForSnapshotAsync(db, offer, cancellationToken);
+                actualizedAt = _clock.GetUtcNow();
+                if (string.Equals(actualized.Status, nameof(ActualizeStatus.NotAvailable), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(actualized.Availability, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    notAvailable = true;
+                    confirmed = false;
+                }
+                else if (string.Equals(actualized.Status, nameof(ActualizeStatus.Failed), StringComparison.OrdinalIgnoreCase))
+                {
+                    confirmed = false;
+                    actualized = null;
+                    actualizedAt = null;
+                }
+                else
+                {
+                    confirmed = true;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _metrics.RecordActualize("failed");
+                confirmed = false;
+                actualized = null;
+                actualizedAt = null;
+            }
+        }
+
+        var snapshot = await BuildSnapshotAsync(
+            db, offer, session, adults, childAges, actualized, confirmed, actualizedAt, cancellationToken);
+        return new OfferSnapshotLookup(
+            notAvailable ? OfferSnapshotLookupStatus.NotAvailable : OfferSnapshotLookupStatus.Ok,
+            snapshot);
+    }
+
+    public async Task<IReadOnlyList<HotelSummaryLookup>> GetHotelSummariesAsync(
+        IReadOnlyList<Guid> hotelIds,
+        CancellationToken cancellationToken)
+    {
+        if (hotelIds.Count == 0)
+            return [];
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var ids = hotelIds.Distinct().ToArray();
+        var rows = await (
+            from hotel in db.Hotels.AsNoTracking()
+            join country in db.Countries.AsNoTracking() on hotel.CountryId equals country.Id
+            join resort in db.Resorts.AsNoTracking() on hotel.ResortId equals resort.Id
+            where ids.Contains(hotel.Id)
+            select new HotelSummaryLookup(hotel.Id, hotel.Name, country.Name, resort.Name, hotel.Stars ?? 0)
+        ).ToListAsync(cancellationToken);
+        return rows;
+    }
+
+    private async Task<ActualizeDto> ActualizeForSnapshotAsync(
+        SupplierDbContext db,
+        SearchOffer offer,
+        CancellationToken cancellationToken)
+    {
+        var now = _clock.GetUtcNow();
+        if (offer.ActualizedUntil is { } until && until > now && !string.IsNullOrWhiteSpace(offer.ActualizedJson))
+        {
+            _metrics.RecordActualize("cached");
+            return JsonSerializer.Deserialize<ActualizeDto>(offer.ActualizedJson, Json)!;
+        }
+
+        var staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
+            ?? throw new NotFoundException("Предложение не найдено.");
+
+        var result = await _host.ExecuteAsync(
+            offer.SourceId,
+            BudgetShareKind.Actualization,
+            "Actualize",
+            SourceCapabilities.Actualize,
+            (adapter, ct) => adapter.ActualizeAsync(new SourceOfferRef(staff.SourceOfferRef), ct),
+            cancellationToken);
+
+        var dto = new ActualizeDto(
+            result.Status.ToString(),
+            result.TotalPrice ?? result.Offer?.PriceRub ?? result.Offer?.Price ?? offer.PriceRub,
+            result.Flights.Select(f => new FlightDto(
+                f.Direction, f.Carrier, f.FlightNumber, f.FromAirport, f.ToAirport, f.DepartsAtLocal, f.ArrivesAtLocal)).ToList(),
+            result.Surcharges.Select(s => new SurchargeDto(s.Name, s.Amount, s.Currency)).ToList(),
+            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown));
+
+        offer.ActualizedJson = JsonSerializer.Serialize(dto, Json);
+        offer.ActualizedUntil = now.AddMinutes(_options.ActualizeCacheMinutes);
+        if (result.Offer is not null)
+        {
+            offer.PriceRub = result.Offer.PriceRub ?? result.Offer.Price;
+            var publicOffer = JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)
+                ?? throw new NotFoundException("Предложение не найдено.");
+            offer.PublicJson = JsonSerializer.Serialize(
+                publicOffer with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
+            offer.StaffJson = JsonSerializer.Serialize(
+                staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        _metrics.RecordActualize(result.Status.ToString());
+        return dto;
+    }
+
+    private async Task<OfferSnapshotData> BuildSnapshotAsync(
+        SupplierDbContext db,
+        SearchOffer offer,
+        SearchSession session,
+        int adults,
+        IReadOnlyList<int> childAges,
+        ActualizeDto? actualized,
+        bool confirmed,
+        DateTimeOffset? actualizedAt,
+        CancellationToken cancellationToken)
+    {
+        var query = NormalizedQuery.Parse(session.Query);
+        var publicOffer = JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)
+            ?? throw new NotFoundException("Предложение не найдено.");
+        var staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
+            ?? throw new NotFoundException("Предложение не найдено.");
+        var hotel = await db.Hotels.AsNoTracking().FirstAsync(h => h.Id == offer.HotelId, cancellationToken);
+        var country = await db.Countries.AsNoTracking().FirstAsync(c => c.Id == hotel.CountryId, cancellationToken);
+        var resort = await db.Resorts.AsNoTracking().FirstAsync(r => r.Id == hotel.ResortId, cancellationToken);
+        var city = await db.DepartureCities.AsNoTracking().FirstAsync(c => c.Id == query.DepartureCityId, cancellationToken);
+        var meals = await db.MealTypes.AsNoTracking().ToListAsync(cancellationToken);
+
+        var meal = ResolveMeal(meals, publicOffer.Meal);
+        var price = actualized?.PriceRub ?? offer.PriceRub;
+        var availability = actualized?.Availability ?? publicOffer.Availability;
+        var flights = actualized?.Flights ?? [];
+        var surcharges = (actualized?.Surcharges ?? [])
+            .Select(s => new SurchargeDto(s.Name, s.Amount, "RUB"))
+            .ToList();
+        var partyAdults = adults > 0 ? adults : query.Adults;
+        var partyChildren = adults > 0 ? childAges : query.ChildAges;
+        var departure = publicOffer.DepartureDate;
+        var nights = publicOffer.Nights;
+
+        return new OfferSnapshotData(
+            1,
+            offer.OfferId,
+            new HotelSummaryLookup(hotel.Id, hotel.Name, country.Name, resort.Name, hotel.Stars ?? 0),
+            city.Name,
+            departure,
+            departure.AddDays(nights),
+            nights,
+            partyAdults,
+            partyChildren,
+            publicOffer.RoomName,
+            meal.Code,
+            meal.Name,
+            publicOffer.FlightIncluded,
+            flights,
+            Money(price),
+            null,
+            null,
+            surcharges,
+            availability,
+            availability,
+            publicOffer.InstantConfirm,
+            confirmed,
+            offer.ReceivedAt,
+            actualizedAt,
+            staff.Source,
+            staff.Operator,
+            staff.SourceOfferRef,
+            staff.SourceTourUrl);
+    }
+
+    private static MealType ResolveMeal(List<MealType> meals, string meal)
+    {
+        var match = meals.FirstOrDefault(m =>
+            string.Equals(m.Code, meal, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(m.Name, meal, StringComparison.OrdinalIgnoreCase));
+        return match ?? meals.First(m => m.Code == MealCodes.Other);
+    }
+
+    private static string Money(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
     private async Task ExecuteSearchAsync(SearchSession session, NormalizedQuery query, CancellationToken cancellationToken)
     {
         await using var scope = _scopes.CreateAsyncScope();

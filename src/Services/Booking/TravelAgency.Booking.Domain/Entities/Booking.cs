@@ -16,9 +16,11 @@ public class Booking
 
     public Guid Id { get; private set; }
     public Guid ClientId { get; private set; }
-    public Guid TourId { get; private set; }
+    public Guid? TourId { get; private set; }
+    public string SubjectKind { get; private set; } = SubjectKinds.Tour;
     public string? TourTitleSnapshot { get; private set; }
     public int? TourDurationDaysSnapshot { get; private set; }
+    public BookingOfferSnapshot? OfferSnapshot { get; private set; }
     public string? Comment { get; private set; }
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -50,6 +52,7 @@ public class Booking
             Id = Guid.NewGuid(),
             ClientId = clientId,
             TourId = tourId,
+            SubjectKind = SubjectKinds.Tour,
             Comment = comment,
             Status = BookingStatus.New,
             CreatedAt = createdAt
@@ -67,6 +70,51 @@ public class Booking
         }
 
         return booking;
+    }
+
+    public static Booking CreateForOffer(Guid clientId, string? comment, Guid? assignedManagerId = null)
+    {
+        if (clientId == Guid.Empty)
+            throw new BookingDomainException("ClientId must not be empty.");
+
+        if (assignedManagerId == Guid.Empty)
+            throw new BookingDomainException("assignedManagerId must not be empty.");
+
+        var createdAt = DateTime.UtcNow;
+        var booking = new Booking
+        {
+            Id = Guid.NewGuid(),
+            ClientId = clientId,
+            TourId = null,
+            SubjectKind = SubjectKinds.Offer,
+            Comment = comment,
+            Status = BookingStatus.New,
+            CreatedAt = createdAt
+        };
+
+        booking._statusHistory.Add(
+            BookingStatusHistory.Create(booking.Id, BookingStatus.New, clientId));
+
+        if (assignedManagerId is Guid managerId)
+        {
+            booking.AssignedManagerId = managerId;
+            booking.AssignedAt = createdAt;
+            booking._assignmentHistory.Add(
+                BookingAssignmentHistory.Create(booking.Id, null, managerId, clientId, null));
+        }
+
+        return booking;
+    }
+
+    public void AttachOfferSnapshot(BookingOfferSnapshot snapshot)
+    {
+        if (SubjectKind != SubjectKinds.Offer)
+            throw new BookingDomainException("Offer snapshot belongs only to an offer booking.");
+        OfferSnapshot = snapshot;
+        TourTitleSnapshot = snapshot.Title.Length > MaxTourTitleSnapshotLength
+            ? snapshot.Title[..MaxTourTitleSnapshotLength]
+            : snapshot.Title;
+        TourDurationDaysSnapshot = snapshot.Nights;
     }
 
     /// <summary>

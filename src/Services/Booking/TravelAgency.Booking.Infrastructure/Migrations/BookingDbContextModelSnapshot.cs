@@ -46,10 +46,18 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SubjectKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("tour")
+                        .HasColumnName("subject_kind");
+
                     b.Property<int?>("TourDurationDaysSnapshot")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("TourId")
+                    b.Property<Guid?>("TourId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("TourTitleSnapshot")
@@ -101,6 +109,43 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                     b.HasIndex("BookingId", "ChangedAt");
 
                     b.ToTable("BookingAssignmentHistories", (string)null);
+                });
+
+            modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingOfferSnapshot", b =>
+                {
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTime?>("ActualizedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualized_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("PriceConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("price_confirmed");
+
+                    b.Property<string>("PublicJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("public_json");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<string>("StaffJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("staff_json");
+
+                    b.HasKey("BookingId");
+
+                    b.ToTable("booking_offer_snapshots", (string)null);
                 });
 
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingStatusHistory", b =>
@@ -275,6 +320,15 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingOfferSnapshot", b =>
+                {
+                    b.HasOne("TravelAgency.Booking.Domain.Entities.Booking", null)
+                        .WithOne("OfferSnapshot")
+                        .HasForeignKey("TravelAgency.Booking.Domain.Entities.BookingOfferSnapshot", "BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingStatusHistory", b =>
                 {
                     b.HasOne("TravelAgency.Booking.Domain.Entities.Booking", null)
@@ -347,6 +401,8 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.Booking", b =>
                 {
                     b.Navigation("AssignmentHistory");
+
+                    b.Navigation("OfferSnapshot");
 
                     b.Navigation("Proposals");
 

@@ -5,7 +5,7 @@ namespace TravelAgency.Booking.Application.DTOs;
 
 public sealed record ClientCardBookingDto(
     Guid Id,
-    Guid TourId,
+    Guid? TourId,
     BookingStatus Status,
     DateTime CreatedAt);
 

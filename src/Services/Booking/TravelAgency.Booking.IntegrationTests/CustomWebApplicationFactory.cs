@@ -23,6 +23,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public Mock<ICatalogGrpcClient> CatalogGrpcClientMock { get; } = new();
     public Mock<IIdentityGrpcClient> IdentityGrpcClientMock { get; } = new();
+    public Mock<ISupplierGrpcClient> SupplierGrpcClientMock { get; } = new();
 
     public CustomWebApplicationFactory()
     {
@@ -93,6 +94,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton<ICatalogGrpcClient>(_ => CatalogGrpcClientMock.Object);
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
+            services.RemoveAll<ISupplierGrpcClient>();
+            services.AddSingleton<ISupplierGrpcClient>(_ => SupplierGrpcClientMock.Object);
 
             // Override JWT validation parameters after all service configuration runs.
             // AddBookingAuthentication reads config values eagerly, so PostConfigure is

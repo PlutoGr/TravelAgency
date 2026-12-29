@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Entities;
 
 namespace TravelAgency.Booking.Application.Features.Bookings;
@@ -19,14 +20,20 @@ public static class BookingCreatedPayload
         var createdAt = booking.CreatedAt.Kind == DateTimeKind.Utc
             ? booking.CreatedAt
             : DateTime.SpecifyKind(booking.CreatedAt, DateTimeKind.Utc);
+        var subject = BookingMapper.SubjectOf(booking);
 
         return JsonSerializer.Serialize(new Body(
             booking.Id,
             booking.ClientId,
-            booking.TourId,
-            booking.TourTitleSnapshot ?? string.Empty,
-            booking.TourDurationDaysSnapshot ?? 0,
-            createdAt), Json);
+            booking.TourId ?? Guid.Empty,
+            subject.Title,
+            subject.Nights ?? booking.TourDurationDaysSnapshot ?? 0,
+            createdAt,
+            subject.Kind,
+            subject.Title,
+            subject.StartDate,
+            subject.EndDate,
+            subject.Nights), Json);
     }
 
     public static Body Read(string payload)
@@ -59,11 +66,16 @@ public static class BookingCreatedPayload
         JsonSerializer.Serialize(new
         {
             tourId = body.TourId,
-            tourTitle = body.TourTitle,
-            durationDays = body.DurationDays,
+            tourTitle = string.IsNullOrWhiteSpace(body.SubjectTitle) ? body.TourTitle : body.SubjectTitle,
+            durationDays = body.Nights ?? body.DurationDays,
             createdAt = body.CreatedAt.Kind == DateTimeKind.Utc
                 ? body.CreatedAt
-                : DateTime.SpecifyKind(body.CreatedAt, DateTimeKind.Utc)
+                : DateTime.SpecifyKind(body.CreatedAt, DateTimeKind.Utc),
+            subjectKind = body.SubjectKind,
+            subjectTitle = body.SubjectTitle,
+            startDate = body.StartDate,
+            endDate = body.EndDate,
+            nights = body.Nights
         }, Json);
 
     public sealed record Body(
@@ -72,7 +84,12 @@ public static class BookingCreatedPayload
         Guid TourId,
         string TourTitle,
         int DurationDays,
-        DateTime CreatedAt);
+        DateTime CreatedAt,
+        string? SubjectKind = null,
+        string? SubjectTitle = null,
+        DateOnly? StartDate = null,
+        DateOnly? EndDate = null,
+        int? Nights = null);
 }
 
 public sealed class InvalidOutboxPayloadException : Exception
