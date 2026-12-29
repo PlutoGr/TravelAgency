@@ -5,10 +5,13 @@ using Microsoft.Extensions.Time.Testing;
 // FakeTimeProvider is used by HostWait.PumpUntilAsync.
 using Testcontainers.PostgreSql;
 using TravelAgency.Supplier.Application.Adapters;
+using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Application.Matching;
 using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
+using TravelAgency.Supplier.Infrastructure.References;
 
 namespace TravelAgency.Supplier.UnitTests.Host;
 
@@ -42,6 +45,10 @@ public sealed class HostTestKit : IAsyncLifetime
             }).Build()));
         services.AddSingleton<SupplierMetrics>();
         services.Configure<SourceHostOptions>(_ => { });
+        services.Configure<HotelMatchOptions>(_ => { });
+        services.AddScoped<IReferenceIngestor, ReferenceIngestor>();
+        services.AddScoped<IDictionaryStore, DictionaryStore>();
+        services.AddScoped<IMappingAdminStore, MappingAdminStore>();
         services.AddSingleton<ISourceHost, SourceHost>();
         Services = services.BuildServiceProvider();
 

@@ -21,6 +21,7 @@ public sealed class MealTypeConfiguration : IEntityTypeConfiguration<MealType>
             new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111103"), Code = "HB", Name = "Полупансион" },
             new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111104"), Code = "FB", Name = "Полный пансион" },
             new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111105"), Code = "AI", Name = "Всё включено" },
-            new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111106"), Code = "UAI", Name = "Ультра всё включено" });
+            new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111106"), Code = "UAI", Name = "Ультра всё включено" },
+            new MealType { Id = Guid.Parse("a1111111-1111-4111-8111-111111111107"), Code = "OTHER", Name = "другое" });
     }
 }

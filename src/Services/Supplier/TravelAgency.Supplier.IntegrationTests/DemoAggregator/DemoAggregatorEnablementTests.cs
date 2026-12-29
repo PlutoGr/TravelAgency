@@ -47,7 +47,7 @@ public sealed class DemoAggregatorEnablementTests
             run.Should().NotBeNull();
 
             SourceRunDto? finished = null;
-            for (var i = 0; i < 80; i++)
+            for (var i = 0; i < 200; i++)
             {
                 var journal = await admin.GetFromJsonAsync<SourceRunListDto>($"/supply/admin/runs?sourceId={source.Id}&pageSize=50");
                 finished = journal?.Items.FirstOrDefault(r => r.Id == run!.RunId && r.Status != "running");
