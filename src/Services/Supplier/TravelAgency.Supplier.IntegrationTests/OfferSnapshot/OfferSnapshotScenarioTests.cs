@@ -6,6 +6,7 @@ using Grpc.Net.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TravelAgency.Contracts.Grpc.Supplier;
+using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Admin;
 using TravelAgency.Supplier.Domain.Sources;
 using TravelAgency.Supplier.Infrastructure.Persistence;
@@ -50,10 +51,53 @@ public sealed class OfferSnapshotScenarioTests : IClassFixture<OfferSnapshotScen
         snapshot.Surcharges.Should().ContainSingle(s => s.Name == "Топливный сбор" && s.AmountRub == "1500");
         snapshot.PriceConfirmed.Should().BeTrue();
         snapshot.ActualizedAt.Should().NotBeNullOrWhiteSpace();
+        snapshot.HotelAvailability.Should().Be("available");
+        snapshot.FlightAvailability.Should().Be("available");
         snapshot.Staff.SourceCode.Should().NotBeNullOrWhiteSpace();
         snapshot.Staff.OperatorName.Should().NotBeNullOrWhiteSpace();
         snapshot.Staff.SourceOfferRef.Should().NotBeNullOrWhiteSpace();
         snapshot.PriceRub.Should().NotContain(".");
+    }
+
+    [Fact]
+    public async Task GetOfferSnapshot_WhenActualizeFlightDiffersFromHotel_KeepsFlightAvailability()
+    {
+        var offerId = await SearchOfferAsync();
+        _factory.Adapter.ActualizeHotelAvailability = Availability.Available;
+        _factory.Adapter.ActualizeFlightThere = Availability.OnRequest;
+        _factory.Adapter.ActualizeFlightBack = Availability.Available;
+
+        var response = await SnapshotAsync(offerId, actualize: true, adults: 2, []);
+
+        response.Status.Should().Be(GetOfferSnapshotResponse.Types.Status.Ok);
+        response.Snapshot.HotelAvailability.Should().Be("available");
+        response.Snapshot.FlightAvailability.Should().Be("on_request");
+        response.Snapshot.PriceConfirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetOfferSnapshot_WhenActualizeSaveFails_KeepsSearchPriceUnconfirmed()
+    {
+        var offerId = await SearchOfferAsync();
+        var searchPrice = await SearchPriceAsync(offerId);
+        _factory.Adapter.ActualizePriceOverride = 91_000;
+        _factory.FailNextSave = true;
+
+        var response = await SnapshotAsync(offerId, actualize: true, adults: 2, []);
+
+        response.Status.Should().Be(GetOfferSnapshotResponse.Types.Status.Ok);
+        response.Snapshot.PriceConfirmed.Should().BeFalse();
+        response.Snapshot.ActualizedAt.Should().BeEmpty();
+        decimal.Parse(response.Snapshot.PriceRub, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(decimal.Parse(searchPrice, System.Globalization.CultureInfo.InvariantCulture));
+        decimal.Parse(response.Snapshot.PriceRub, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().NotBe(91_000);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var stored = await db.SearchOffers.AsNoTracking().SingleAsync(o => o.OfferId == offerId);
+        stored.PriceRub.ToString(System.Globalization.CultureInfo.InvariantCulture).Should().Be(searchPrice);
+        stored.ActualizedJson.Should().BeNullOrEmpty();
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -32,6 +33,7 @@ public sealed class OfferSnapshotScenarioFactory : IAsyncLifetime
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 3, 10, 10, 0, 0, TimeSpan.Zero));
     public SearchScenarioAdapter Adapter { get; } = new();
+    public bool FailNextSave { get; set; }
     public Guid SourceId { get; private set; }
     public string RestAddress { get; private set; } = string.Empty;
     public string GrpcAddress { get; private set; } = string.Empty;
@@ -76,7 +78,9 @@ public sealed class OfferSnapshotScenarioFactory : IAsyncLifetime
         builder.Services.AddSingleton<ISourceAdapter>(Adapter);
         builder.Services.RemoveAll<DbContextOptions<SupplierDbContext>>();
         builder.Services.RemoveAll<SupplierDbContext>();
-        builder.Services.AddDbContext<SupplierDbContext>(options => options.UseNpgsql(_postgres.GetConnectionString()));
+        builder.Services.AddDbContext<SupplierDbContext>(options => options
+            .UseNpgsql(_postgres.GetConnectionString())
+            .AddInterceptors(new FailNextSaveInterceptor(this)));
         foreach (var hosted in builder.Services.Where(d => d.ImplementationType == typeof(SourceSchedulerWorker)).ToList())
             builder.Services.Remove(hosted);
         builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -130,6 +134,7 @@ public sealed class OfferSnapshotScenarioFactory : IAsyncLifetime
     public async Task ResetAsync()
     {
         Adapter.ResetDefaults(Today);
+        FailNextSave = false;
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM search_offers; DELETE FROM search_sessions;");
@@ -164,5 +169,31 @@ public sealed class OfferSnapshotScenarioFactory : IAsyncLifetime
 
         _listeners.Dispose();
         await _postgres.DisposeAsync();
+    }
+
+    private sealed class FailNextSaveInterceptor(OfferSnapshotScenarioFactory factory) : SaveChangesInterceptor
+    {
+        public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+        {
+            ThrowIfArmed();
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfArmed();
+            return ValueTask.FromResult(result);
+        }
+
+        private void ThrowIfArmed()
+        {
+            if (!factory.FailNextSave)
+                return;
+            factory.FailNextSave = false;
+            throw new IOException("Сохранение не удалось.");
+        }
     }
 }

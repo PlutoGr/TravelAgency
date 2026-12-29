@@ -160,6 +160,9 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
     public bool ActualizeNotAvailable { get; set; }
     public decimal? ActualizePriceOverride { get; set; }
     public string ActualizeMealCode { get; set; } = "AI";
+    public Availability ActualizeHotelAvailability { get; set; } = Availability.Available;
+    public Availability ActualizeFlightThere { get; set; } = Availability.Available;
+    public Availability ActualizeFlightBack { get; set; } = Availability.Available;
 
     public List<DictionaryItem> Countries { get; set; } = [];
     public List<DictionaryItem> Resorts { get; set; } = [];
@@ -182,6 +185,9 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
         ActualizeNotAvailable = false;
         ActualizePriceOverride = null;
         ActualizeMealCode = "AI";
+        ActualizeHotelAvailability = Availability.Available;
+        ActualizeFlightThere = Availability.Available;
+        ActualizeFlightBack = Availability.Available;
         _polls.Clear();
         Countries = [Item("TR", "Турция")];
         Resorts = [new DictionaryItem("TR1", "Анталья", "TR", Empty())];
@@ -259,7 +265,12 @@ public sealed class SearchScenarioAdapter : ISourceAdapter
             throw new SourceContractException("Источник недоступен.");
 
         var price = ActualizePriceOverride ?? 80_000;
-        var original = Offer("OP1", price, offer.Value, meal: ActualizeMealCode);
+        var original = Offer("OP1", price, offer.Value, meal: ActualizeMealCode) with
+        {
+            Hotel = ActualizeHotelAvailability,
+            FlightThere = ActualizeFlightThere,
+            FlightBack = ActualizeFlightBack
+        };
         if (ActualizeNotAvailable)
         {
             return Task.FromResult(new ActualizeResult(

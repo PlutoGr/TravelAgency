@@ -270,7 +270,8 @@ public sealed class SearchService : ISearchService
             result.Flights.Select(f => new FlightDto(
                 f.Direction, f.Carrier, f.FlightNumber, f.FromAirport, f.ToAirport, f.DepartsAtLocal, f.ArrivesAtLocal)).ToList(),
             result.Surcharges.Select(s => new SurchargeDto(s.Name, s.Amount, s.Currency)).ToList(),
-            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown));
+            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown),
+            FlightAvailabilityText(result.Offer));
 
         offer.ActualizedJson = JsonSerializer.Serialize(dto, Json);
         offer.ActualizedUntil = now.AddMinutes(_options.ActualizeCacheMinutes);
@@ -351,6 +352,7 @@ public sealed class SearchService : ISearchService
                 confirmed = false;
                 actualized = null;
                 actualizedAt = null;
+                await db.Entry(offer).ReloadAsync(cancellationToken);
             }
         }
 
@@ -417,8 +419,14 @@ public sealed class SearchService : ISearchService
             result.Flights.Select(f => new FlightDto(
                 f.Direction, f.Carrier, f.FlightNumber, f.FromAirport, f.ToAirport, f.DepartsAtLocal, f.ArrivesAtLocal)).ToList(),
             result.Surcharges.Select(s => new SurchargeDto(s.Name, s.Amount, s.Currency)).ToList(),
-            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown));
+            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown),
+            FlightAvailabilityText(result.Offer));
 
+        var previousPrice = offer.PriceRub;
+        var previousPublic = offer.PublicJson;
+        var previousStaff = offer.StaffJson;
+        var previousActualizedJson = offer.ActualizedJson;
+        var previousUntil = offer.ActualizedUntil;
         offer.ActualizedJson = JsonSerializer.Serialize(dto, Json);
         offer.ActualizedUntil = now.AddMinutes(_options.ActualizeCacheMinutes);
         if (result.Offer is not null)
@@ -432,7 +440,21 @@ public sealed class SearchService : ISearchService
                 staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            offer.PriceRub = previousPrice;
+            offer.PublicJson = previousPublic;
+            offer.StaffJson = previousStaff;
+            offer.ActualizedJson = previousActualizedJson;
+            offer.ActualizedUntil = previousUntil;
+            db.Entry(offer).State = EntityState.Unchanged;
+            throw;
+        }
+
         _metrics.RecordActualize(result.Status.ToString());
         return dto;
     }
@@ -461,7 +483,10 @@ public sealed class SearchService : ISearchService
 
         var meal = ResolveMeal(meals, publicOffer.Meal);
         var price = actualized?.PriceRub ?? offer.PriceRub;
-        var availability = actualized?.Availability ?? publicOffer.Availability;
+        var hotelAvailability = actualized?.Availability ?? publicOffer.Availability;
+        var flightAvailability = string.IsNullOrWhiteSpace(actualized?.FlightAvailability)
+            ? "unknown"
+            : actualized.FlightAvailability;
         var flights = actualized?.Flights ?? [];
         var surcharges = (actualized?.Surcharges ?? [])
             .Select(s => new SurchargeDto(s.Name, s.Amount, "RUB"))
@@ -490,8 +515,8 @@ public sealed class SearchService : ISearchService
             null,
             null,
             surcharges,
-            availability,
-            availability,
+            hotelAvailability,
+            flightAvailability,
             publicOffer.InstantConfirm,
             confirmed,
             offer.ReceivedAt,
@@ -933,6 +958,24 @@ public sealed class SearchService : ISearchService
         Availability.OnRequest => "on_request",
         Availability.None => "none",
         _ => "unknown"
+    };
+
+    private static string FlightAvailabilityText(SourceOffer? offer)
+    {
+        if (offer is null)
+            return "unknown";
+        return AvailabilityText(WorseAvailability(offer.FlightThere, offer.FlightBack));
+    }
+
+    private static Availability WorseAvailability(Availability left, Availability right)
+        => AvailabilityRank(left) >= AvailabilityRank(right) ? left : right;
+
+    private static int AvailabilityRank(Availability availability) => availability switch
+    {
+        Availability.None => 3,
+        Availability.OnRequest => 2,
+        Availability.Unknown => 1,
+        _ => 0
     };
 
     private sealed record NormalizedQuery(
