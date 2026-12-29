@@ -330,7 +330,9 @@ public sealed class SearchService : ISearchService
                 actualized = await ActualizeForSnapshotAsync(db, offer, userId, cancellationToken);
                 actualizedAt = offer.ActualizedUntil?.AddMinutes(-_options.ActualizeCacheMinutes) ?? _clock.GetUtcNow();
                 if (string.Equals(actualized.Status, nameof(ActualizeStatus.NotAvailable), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(actualized.Availability, "none", StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(actualized.Availability, "none", StringComparison.OrdinalIgnoreCase)
+                    || (string.Equals(actualized.FlightAvailability, "none", StringComparison.OrdinalIgnoreCase)
+                        && JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)?.FlightIncluded == true))
                 {
                     notAvailable = true;
                     confirmed = false;

@@ -76,6 +76,19 @@ public sealed class OfferSnapshotScenarioTests : IClassFixture<OfferSnapshotScen
     }
 
     [Fact]
+    public async Task GetOfferSnapshot_WhenIncludedFlightUnavailable_NeverConfirmsPrice()
+    {
+        var offerId = await SearchOfferAsync();
+        _factory.Adapter.ActualizeFlightBack = Availability.None;
+
+        var response = await SnapshotAsync(offerId, actualize: true, adults: 2, []);
+
+        response.Status.Should().Be(GetOfferSnapshotResponse.Types.Status.NotAvailable);
+        response.Snapshot.FlightAvailability.Should().Be("none");
+        response.Snapshot.PriceConfirmed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetOfferSnapshot_WhenActualizeSaveFails_KeepsSearchPriceUnconfirmed()
     {
         var offerId = await SearchOfferAsync();
