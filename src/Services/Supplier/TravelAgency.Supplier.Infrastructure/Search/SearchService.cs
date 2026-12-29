@@ -295,7 +295,8 @@ public sealed class SearchService : ISearchService
         bool actualize,
         int adults,
         IReadOnlyList<int> childAges,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? userId = null)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
@@ -325,7 +326,7 @@ public sealed class SearchService : ISearchService
         {
             try
             {
-                actualized = await ActualizeForSnapshotAsync(db, offer, cancellationToken);
+                actualized = await ActualizeForSnapshotAsync(db, offer, userId, cancellationToken);
                 actualizedAt = offer.ActualizedUntil?.AddMinutes(-_options.ActualizeCacheMinutes) ?? _clock.GetUtcNow();
                 if (string.Equals(actualized.Status, nameof(ActualizeStatus.NotAvailable), StringComparison.OrdinalIgnoreCase)
                     || string.Equals(actualized.Availability, "none", StringComparison.OrdinalIgnoreCase))
@@ -386,6 +387,7 @@ public sealed class SearchService : ISearchService
     private async Task<ActualizeDto> ActualizeForSnapshotAsync(
         SupplierDbContext db,
         SearchOffer offer,
+        Guid? userId,
         CancellationToken cancellationToken)
     {
         var now = _clock.GetUtcNow();
@@ -394,6 +396,9 @@ public sealed class SearchService : ISearchService
             _metrics.RecordActualize("cached");
             return JsonSerializer.Deserialize<ActualizeDto>(offer.ActualizedJson, Json)!;
         }
+
+        if (userId is Guid user && !_actualizeLimiter.TryAcquire(user, Math.Max(1, _options.ActualizePerMinute)))
+            throw new SourceBudgetExceededException("Слишком много запросов актуализации. Подождите минуту.");
 
         var staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
             ?? throw new NotFoundException("Предложение не найдено.");

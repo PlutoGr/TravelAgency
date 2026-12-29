@@ -158,6 +158,36 @@ public sealed class OfferSnapshotScenarioTests : IClassFixture<OfferSnapshotScen
     }
 
     [Fact]
+    public async Task GetOfferSnapshot_WhenUserLimitExceeded_ReturnsUnconfirmedSearchData()
+    {
+        var offerId = await SearchOfferAsync();
+        var userId = Guid.NewGuid();
+        var limiter = _factory.Services.GetRequiredService<TravelAgency.Supplier.Infrastructure.Search.ActualizeRateLimiter>();
+        using var channel = GrpcChannel.ForAddress(_factory.GrpcAddress);
+        var client = new SupplierService.SupplierServiceClient(channel);
+        var request = new GetOfferSnapshotRequest { OfferId = offerId.ToString(), Actualize = true, UserId = userId.ToString() };
+        var calls = _factory.Adapter.ActualizeCalls;
+        while (limiter.TryAcquire(userId, 10)) { }
+
+        var limited = await client.GetOfferSnapshotAsync(request, Auth());
+
+        limited.Status.Should().Be(GetOfferSnapshotResponse.Types.Status.Ok);
+        limited.Snapshot.PriceConfirmed.Should().BeFalse();
+        limited.Snapshot.ActualizedAt.Should().BeEmpty();
+        _factory.Adapter.ActualizeCalls.Should().Be(calls);
+
+        request.UserId = Guid.NewGuid().ToString();
+        var other = await client.GetOfferSnapshotAsync(request, Auth());
+        other.Snapshot.PriceConfirmed.Should().BeTrue();
+        _factory.Adapter.ActualizeCalls.Should().Be(calls + 1);
+
+        request.UserId = userId.ToString();
+        var cached = await client.GetOfferSnapshotAsync(request, Auth());
+        cached.Snapshot.PriceConfirmed.Should().BeTrue();
+        _factory.Adapter.ActualizeCalls.Should().Be(calls + 1);
+    }
+
+    [Fact]
     public async Task GetOfferSnapshot_UnknownOffer_ReturnsNotFound()
     {
         await PrepareCatalogAsync();

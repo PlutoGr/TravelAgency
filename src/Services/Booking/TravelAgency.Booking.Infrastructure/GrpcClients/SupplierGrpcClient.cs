@@ -3,6 +3,7 @@ using Grpc.Core;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.Exceptions;
 using TravelAgency.Contracts.Grpc.Supplier;
+using TravelAgency.Shared.Contracts.Abstractions;
 using TravelAgency.Shared.Infrastructure.GrpcServices;
 
 namespace TravelAgency.Booking.Infrastructure.GrpcClients;
@@ -11,13 +12,16 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
 {
     private readonly SupplierService.SupplierServiceClient _client;
     private readonly IGrpcAuthCallOptionsFactory _callOptionsFactory;
+    private readonly ICurrentUserService _currentUser;
 
     public SupplierGrpcClient(
         SupplierService.SupplierServiceClient client,
-        IGrpcAuthCallOptionsFactory callOptionsFactory)
+        IGrpcAuthCallOptionsFactory callOptionsFactory,
+        ICurrentUserService currentUser)
     {
         _client = client;
         _callOptionsFactory = callOptionsFactory;
+        _currentUser = currentUser;
     }
 
     public async Task<OfferSnapshotResult> GetOfferSnapshotAsync(
@@ -31,7 +35,8 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
         {
             OfferId = offerId.ToString(),
             Actualize = actualize,
-            Adults = adults
+            Adults = adults,
+            UserId = _currentUser.UserId.ToString()
         };
         request.ChildAges.AddRange(childAges);
 

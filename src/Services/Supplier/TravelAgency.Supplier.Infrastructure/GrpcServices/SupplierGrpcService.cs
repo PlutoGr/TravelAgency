@@ -16,6 +16,14 @@ public sealed class SupplierGrpcService(ISearchService search) : SupplierService
         if (!Guid.TryParse(request.OfferId, out var offerId) || offerId == Guid.Empty)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "offer_id is invalid."));
 
+        Guid? userId = null;
+        if (!string.IsNullOrEmpty(request.UserId))
+        {
+            if (!Guid.TryParse(request.UserId, out var parsedUser) || parsedUser == Guid.Empty)
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "user_id is invalid."));
+            userId = parsedUser;
+        }
+
         OfferSnapshotLookup lookup;
         try
         {
@@ -24,7 +32,8 @@ public sealed class SupplierGrpcService(ISearchService search) : SupplierService
                 request.Actualize,
                 request.Adults,
                 request.ChildAges.ToArray(),
-                context.CancellationToken);
+                context.CancellationToken,
+                userId);
         }
         catch (TravelAgency.Supplier.Application.Exceptions.AppValidationException ex)
         {

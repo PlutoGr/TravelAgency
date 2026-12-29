@@ -21,7 +21,8 @@ public interface ISearchService
         bool actualize,
         int adults,
         IReadOnlyList<int> childAges,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Guid? userId = null);
     Task<IReadOnlyList<HotelSummaryLookup>> GetHotelSummariesAsync(
         IReadOnlyList<Guid> hotelIds,
         CancellationToken cancellationToken);
