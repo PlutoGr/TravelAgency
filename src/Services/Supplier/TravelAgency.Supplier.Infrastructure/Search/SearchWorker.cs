@@ -40,6 +40,15 @@ public sealed class SearchWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await search.RecoverRunningAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Не удалось восстановить незавершённые поиски.");
+        }
+
         await foreach (var sessionId in queue.Reader.ReadAllAsync(stoppingToken))
         {
             _ = Task.Run(() => RunAsync(sessionId, stoppingToken), stoppingToken);

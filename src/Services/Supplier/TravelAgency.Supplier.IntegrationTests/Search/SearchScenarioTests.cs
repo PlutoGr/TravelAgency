@@ -214,6 +214,36 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
     }
 
     [Fact]
+    public async Task OrphanedRunningSession_IsResumed_WhenSameQueryIsPostedAgain()
+    {
+        await PrepareCatalogAsync();
+        using var client = Anonymous();
+        var started = await client.PostAsJsonAsync("/supply/searches", await QueryAsync());
+        var searchId = (await started.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId;
+        await WaitCompletedAsync(client, searchId);
+        var startsAfterFirst = _factory.Adapter.StartSearchCalls;
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var session = await db.SearchSessions.SingleAsync(s => s.Id == searchId);
+            session.Status = "running";
+            session.Progress = 10;
+            await db.SearchOffers.Where(o => o.SessionId == searchId).ExecuteDeleteAsync();
+            await db.SaveChangesAsync();
+        }
+
+        var resumed = await client.PostAsJsonAsync("/supply/searches", await QueryAsync());
+        resumed.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await resumed.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId.Should().Be(searchId);
+
+        var page = await WaitCompletedAsync(client, searchId);
+        page.Completed.Should().BeTrue();
+        page.Offers.Should().NotBeEmpty();
+        _factory.Adapter.StartSearchCalls.Should().BeGreaterThan(startsAfterFirst);
+    }
+
+    [Fact]
     public async Task SearchTables_AreUnlogged()
     {
         await using var scope = _factory.Services.CreateAsyncScope();

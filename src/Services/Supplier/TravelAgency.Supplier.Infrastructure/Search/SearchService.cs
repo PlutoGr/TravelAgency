@@ -36,6 +36,8 @@ public sealed class SearchService : ISearchService
     private readonly SourceHostOptions _hostOptions;
     private readonly ILogger<SearchService> _logger;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _queryLocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, byte> _active = new();
+    private readonly ConcurrentDictionary<Guid, byte> _executing = new();
 
     public SearchService(
         IServiceScopeFactory scopes,
@@ -72,6 +74,7 @@ public sealed class SearchService : ISearchService
             var live = await FindLiveAsync(queryKey, cancellationToken);
             if (live is not null)
             {
+                EnsureExecutor(live);
                 _metrics.RecordSearchSharedHit();
                 return new SearchStartedDto(live.Id, Created: false);
             }
@@ -98,7 +101,7 @@ public sealed class SearchService : ISearchService
 
             _cache.Put(session);
             _metrics.RecordSearchSessions(1);
-            _queue.Enqueue(session.Id);
+            EnsureExecutor(session);
             return new SearchStartedDto(session.Id, Created: true);
         }
         finally
@@ -107,27 +110,55 @@ public sealed class SearchService : ISearchService
         }
     }
 
+    public async Task RecoverRunningAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var now = _clock.GetUtcNow();
+        var running = await db.SearchSessions.AsNoTracking()
+            .Where(s => s.Status == "running" && s.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+        foreach (var session in running)
+        {
+            _cache.Put(session);
+            EnsureExecutor(session);
+        }
+    }
+
     public async Task RunSessionAsync(Guid sessionId, CancellationToken cancellationToken)
     {
-        SearchSession? session;
-        NormalizedQuery normalized;
-        await using (var scope = _scopes.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-            session = await db.SearchSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
-            if (session is null)
-                return;
-            normalized = NormalizedQuery.Parse(session.Query);
-        }
+        if (!_executing.TryAdd(sessionId, 0))
+            return;
 
         try
         {
-            await ExecuteSearchAsync(session, normalized, cancellationToken);
+            SearchSession? session;
+            NormalizedQuery normalized;
+            await using (var scope = _scopes.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+                session = await db.SearchSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+                if (session is null)
+                    return;
+                if (session.Status is "completed" or "failed")
+                    return;
+                normalized = NormalizedQuery.Parse(session.Query);
+            }
+
+            try
+            {
+                await ExecuteSearchAsync(session, normalized, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Поиск {SearchId} завершился с ошибкой.", sessionId);
+                await CompleteAsync(sessionId, 100, "failed", cancellationToken);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            _logger.LogWarning(ex, "Поиск {SearchId} завершился с ошибкой.", sessionId);
-            await CompleteAsync(sessionId, 100, "failed", cancellationToken);
+            _executing.TryRemove(sessionId, out _);
+            _active.TryRemove(sessionId, out _);
         }
     }
 
@@ -470,9 +501,6 @@ public sealed class SearchService : ISearchService
 
     private async Task<SearchSession?> FindLiveAsync(string queryKey, CancellationToken cancellationToken)
     {
-        if (_cache.TryGetByQuery(queryKey, out var cached) && cached.ExpiresAt > _clock.GetUtcNow())
-            return cached;
-
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         var now = _clock.GetUtcNow();
@@ -483,6 +511,14 @@ public sealed class SearchService : ISearchService
         if (live is not null)
             _cache.Put(live);
         return live;
+    }
+
+    private void EnsureExecutor(SearchSession session)
+    {
+        if (session.Status is not "running")
+            return;
+        if (_active.TryAdd(session.Id, 0))
+            _queue.Enqueue(session.Id);
     }
 
     private async Task<SearchSession> LoadLiveSessionAsync(Guid searchId, CancellationToken cancellationToken)
