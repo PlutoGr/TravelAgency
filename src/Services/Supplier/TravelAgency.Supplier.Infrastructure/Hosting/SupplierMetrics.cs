@@ -14,6 +14,7 @@ public sealed class SupplierMetrics : IDisposable
     private readonly UpDownCounter<long> _searchSessions;
     private readonly Counter<long> _actualize;
     private readonly Counter<long> _offersMerged;
+    private double _priceFromExpiredRatio;
 
     public SupplierMetrics()
     {
@@ -24,6 +25,7 @@ public sealed class SupplierMetrics : IDisposable
         _searchSessions = _meter.CreateUpDownCounter<long>("supplier_search_sessions_active");
         _actualize = _meter.CreateCounter<long>("supplier_actualize_total");
         _offersMerged = _meter.CreateCounter<long>("supplier_offers_merged_total");
+        _meter.CreateObservableGauge("supplier_price_from_expired_ratio", () => _priceFromExpiredRatio);
     }
 
     public void RecordRequest(string source, string method, string outcome, double latencyMs)
@@ -47,6 +49,8 @@ public sealed class SupplierMetrics : IDisposable
         => _actualize.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     public void RecordOfferMerged() => _offersMerged.Add(1);
+
+    public void SetPriceFromExpiredRatio(double ratio) => _priceFromExpiredRatio = ratio;
 
     public void Dispose() => _meter.Dispose();
 }

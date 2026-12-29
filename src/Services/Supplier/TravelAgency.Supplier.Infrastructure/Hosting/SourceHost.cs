@@ -10,6 +10,7 @@ using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Application.PriceFrom;
 using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Domain.Sources;
 using TravelAgency.Supplier.Infrastructure.Persistence;
@@ -21,6 +22,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private readonly IServiceScopeFactory _scopes;
     private readonly ISourceRegistry _registry;
     private readonly ISourceCredentialReader _credentials;
+    private readonly IPriceFromCollector _priceFrom;
     private readonly SupplierMetrics _metrics;
     private readonly TimeProvider _clock;
     private readonly SourceHostOptions _options;
@@ -35,6 +37,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         IServiceScopeFactory scopes,
         ISourceRegistry registry,
         ISourceCredentialReader credentials,
+        IPriceFromCollector priceFrom,
         SupplierMetrics metrics,
         TimeProvider clock,
         IOptions<SourceHostOptions> options,
@@ -43,6 +46,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         _scopes = scopes;
         _registry = registry;
         _credentials = credentials;
+        _priceFrom = priceFrom;
         _metrics = metrics;
         _clock = clock;
         _options = options.Value;
@@ -240,38 +244,17 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         () => requests++, n => itemsIn += n);
                     break;
                 case JobKinds.PriceFrom:
-                    if (adapter.Capabilities.HasFlag(SourceCapabilities.PriceList))
-                    {
-                        var today = BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
-                        string? cursor = null;
-                        do
-                        {
-                            var page = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetPriceList",
-                                SourceCapabilities.PriceList,
-                                (a, ct) => a.GetPriceListAsync(new PriceListScope("MOW", "TR", today, today.AddDays(14)), cursor, ct),
-                                CancellationToken.None);
-                            requests++;
-                            itemsIn += page.Offers.Count;
-                            cursor = page.NextCursor;
-                        } while (!string.IsNullOrEmpty(cursor));
-                    }
-                    else if (adapter.Capabilities.HasFlag(SourceCapabilities.OnlineSearch))
-                    {
-                        requests += await RunSearchSnapshotAsync(source, adapter);
-                    }
-                    else
-                    {
-                        throw new NotSupportedException("Источник не умеет собирать слепки.");
-                    }
+                    var collected = await _priceFrom.CollectPriceFromAsync(sourceId, CancellationToken.None);
+                    requests += collected.RequestsUsed;
+                    itemsIn += collected.ItemsIn;
+                    itemsUpserted += collected.ItemsUpserted;
                     break;
                 case JobKinds.HotOffers:
                     EnsureCapability(adapter, SourceCapabilities.HotOffers);
-                    var hot = await ExecuteAsync(sourceId, BudgetShareKind.Background, "GetHotOffers",
-                        SourceCapabilities.HotOffers,
-                        (a, ct) => a.GetHotOffersAsync(new HotOfferScope("MOW", null), ct),
-                        CancellationToken.None);
-                    requests++;
-                    itemsIn = hot.Offers.Count;
+                    var hot = await _priceFrom.CollectHotOffersAsync(sourceId, CancellationToken.None);
+                    requests += hot.RequestsUsed;
+                    itemsIn += hot.ItemsIn;
+                    itemsUpserted += hot.ItemsUpserted;
                     break;
             }
         }
@@ -368,28 +351,6 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                 _logger.LogWarning(ex, "Не удалось закрыть запуск {RunId}, повтор {Attempt}", runId, attempt);
             }
         }
-    }
-
-    private async Task<int> RunSearchSnapshotAsync(Source source, ISourceAdapter adapter)
-    {
-        var today = BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
-        var query = new SourceSearchQuery("MOW", "TR", [], [], today.AddDays(14), today.AddDays(21),
-            7, 7, 2, [], [], null);
-        var handle = await ExecuteAsync(source.Id, BudgetShareKind.Background, "StartSearch",
-            SourceCapabilities.OnlineSearch, (a, ct) => a.StartSearchAsync(query, ct), CancellationToken.None);
-        var requests = 1;
-        var deadline = _clock.GetUtcNow().AddSeconds(_options.SearchTimeoutSeconds);
-        while (_clock.GetUtcNow() < deadline)
-        {
-            var poll = await ExecuteAsync(source.Id, BudgetShareKind.Background, "PollSearch",
-                SourceCapabilities.OnlineSearch, (a, ct) => a.PollSearchAsync(handle, ct), CancellationToken.None);
-            requests++;
-            if (poll.Completed)
-                return requests;
-            await Task.Delay(TimeSpan.FromSeconds(2), _clock, CancellationToken.None);
-        }
-
-        throw new SourceUnavailableException("Поиск не завершился за отведённое время.");
     }
 
     private SourceRuntime GetOrCreateRuntime(Source source)

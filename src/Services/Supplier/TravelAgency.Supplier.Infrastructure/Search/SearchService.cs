@@ -8,8 +8,10 @@ using Microsoft.Extensions.Options;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Application.PriceFrom;
 using TravelAgency.Supplier.Application.Search;
 using TravelAgency.Supplier.Domain.Entities;
+using TravelAgency.Supplier.Domain.PriceFrom;
 using TravelAgency.Supplier.Domain.Search;
 using TravelAgency.Supplier.Domain.Sources;
 using TravelAgency.Supplier.Infrastructure.Hosting;
@@ -27,6 +29,7 @@ public sealed class SearchService : ISearchService
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ISourceHost _host;
+    private readonly IPriceFromWriter _priceFrom;
     private readonly HotSessionCache _cache;
     private readonly SearchWorkQueue _queue;
     private readonly ActualizeRateLimiter _actualizeLimiter;
@@ -42,6 +45,7 @@ public sealed class SearchService : ISearchService
     public SearchService(
         IServiceScopeFactory scopes,
         ISourceHost host,
+        IPriceFromWriter priceFrom,
         HotSessionCache cache,
         SearchWorkQueue queue,
         ActualizeRateLimiter actualizeLimiter,
@@ -53,6 +57,7 @@ public sealed class SearchService : ISearchService
     {
         _scopes = scopes;
         _host = host;
+        _priceFrom = priceFrom;
         _cache = cache;
         _queue = queue;
         _actualizeLimiter = actualizeLimiter;
@@ -386,6 +391,25 @@ public sealed class SearchService : ISearchService
     {
         if (offers.Count == 0)
             return;
+
+        if (PriceFromRules.IsTwoAdultsWithoutChildren(query.Adults, query.ChildAges))
+        {
+            var snapshotInputs = offers.Select(o => new PriceFromOfferInput(
+                source.Id,
+                query.DepartureCityId,
+                o.HotelCode,
+                o.OperatorCode,
+                o.MealCode,
+                o.SourceOfferRef,
+                o.DepartureDate,
+                o.Nights,
+                o.Adults,
+                o.ChildAges,
+                o.Price,
+                o.Currency,
+                o.PriceRub)).ToList();
+            await _priceFrom.UpsertOffersAsync(snapshotInputs, cancellationToken);
+        }
 
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();

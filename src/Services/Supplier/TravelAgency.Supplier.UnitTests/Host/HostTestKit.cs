@@ -9,8 +9,10 @@ using TravelAgency.Supplier.Application.Dictionaries;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Application.Matching;
 using TravelAgency.Supplier.Domain.Entities;
+using TravelAgency.Supplier.Application.PriceFrom;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
+using TravelAgency.Supplier.Infrastructure.PriceFrom;
 using TravelAgency.Supplier.Infrastructure.References;
 
 namespace TravelAgency.Supplier.UnitTests.Host;
@@ -49,6 +51,8 @@ public sealed class HostTestKit : IAsyncLifetime
         services.AddScoped<IReferenceIngestor, ReferenceIngestor>();
         services.AddScoped<IDictionaryStore, DictionaryStore>();
         services.AddScoped<IMappingAdminStore, MappingAdminStore>();
+        services.AddSingleton<IPriceFromWriter, PriceFromWriter>();
+        services.AddSingleton<IPriceFromCollector, PriceFromCollector>();
         services.AddSingleton<ISourceHost, SourceHost>();
         Services = services.BuildServiceProvider();
 

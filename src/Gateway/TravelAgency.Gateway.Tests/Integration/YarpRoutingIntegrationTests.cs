@@ -999,6 +999,16 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
         Assert.Equal("supply-public-route", pollEcho.RouteId);
         Assert.Equal($"/supply/searches/{searchId}", pollEcho.Path);
 
+        var hotels = await guest.GetAsync("/api/v1/supply/hotels?countryId=" + searchId + "&departureCityId=" + offerId);
+        var hotelsEcho = await ReadEchoAsync(hotels);
+        Assert.Equal("supply-public-route", hotelsEcho.RouteId);
+        Assert.Equal("/supply/hotels", hotelsEcho.Path);
+
+        var hotel = await guest.GetAsync($"/api/v1/supply/hotels/{offerId}");
+        var hotelEcho = await ReadEchoAsync(hotel);
+        Assert.Equal("supply-public-route", hotelEcho.RouteId);
+        Assert.Equal($"/supply/hotels/{offerId}", hotelEcho.Path);
+
         var anonymousActualize = await guest.PostAsync($"/api/v1/supply/offers/{offerId}/actualize", null);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousActualize.StatusCode);
 
