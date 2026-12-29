@@ -310,6 +310,13 @@ public sealed class SearchService : ISearchService
         if (session.ExpiresAt <= _clock.GetUtcNow())
             return new OfferSnapshotLookup(OfferSnapshotLookupStatus.Expired, null);
 
+        if (adults != 0 || childAges.Count > 0)
+        {
+            var search = NormalizedQuery.Parse(session.Query);
+            if (adults != search.Adults || !childAges.OrderBy(a => a).SequenceEqual((search.ChildAges ?? []).OrderBy(a => a)))
+                throw new AppValidationException("Состав туристов не совпадает с составом предложения. Повторите поиск.");
+        }
+
         ActualizeDto? actualized = null;
         var confirmed = false;
         var notAvailable = false;
@@ -319,7 +326,7 @@ public sealed class SearchService : ISearchService
             try
             {
                 actualized = await ActualizeForSnapshotAsync(db, offer, cancellationToken);
-                actualizedAt = _clock.GetUtcNow();
+                actualizedAt = offer.ActualizedUntil?.AddMinutes(-_options.ActualizeCacheMinutes) ?? _clock.GetUtcNow();
                 if (string.Equals(actualized.Status, nameof(ActualizeStatus.NotAvailable), StringComparison.OrdinalIgnoreCase)
                     || string.Equals(actualized.Availability, "none", StringComparison.OrdinalIgnoreCase))
                 {
@@ -345,6 +352,9 @@ public sealed class SearchService : ISearchService
                 actualizedAt = null;
             }
         }
+
+        if (session.ExpiresAt <= _clock.GetUtcNow())
+            return new OfferSnapshotLookup(OfferSnapshotLookupStatus.Expired, null);
 
         var snapshot = await BuildSnapshotAsync(
             db, offer, session, adults, childAges, actualized, confirmed, actualizedAt, cancellationToken);
@@ -451,8 +461,8 @@ public sealed class SearchService : ISearchService
         var surcharges = (actualized?.Surcharges ?? [])
             .Select(s => new SurchargeDto(s.Name, s.Amount, "RUB"))
             .ToList();
-        var partyAdults = adults > 0 ? adults : query.Adults;
-        var partyChildren = adults > 0 ? childAges : query.ChildAges;
+        var partyAdults = query.Adults;
+        var partyChildren = query.ChildAges ?? [];
         var departure = publicOffer.DepartureDate;
         var nights = publicOffer.Nights;
 

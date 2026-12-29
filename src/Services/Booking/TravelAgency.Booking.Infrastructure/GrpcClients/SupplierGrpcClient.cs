@@ -49,6 +49,10 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
                     : OfferSnapshotResult.Ok(Map(response.Snapshot))
             };
         }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+        {
+            throw new BadRequestException(ex.Status.Detail);
+        }
         catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
         {
             throw new UpstreamUnavailableException();

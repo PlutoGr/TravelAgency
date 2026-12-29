@@ -138,6 +138,26 @@ public sealed class OfferSnapshotScenarioTests : IClassFixture<OfferSnapshotScen
     }
 
     [Fact]
+    public async Task GetOfferSnapshot_DifferentParty_IsRejectedWithoutActualizing()
+    {
+        var offerId = await SearchOfferAsync();
+        var calls = _factory.Adapter.ActualizeCalls;
+
+        var otherAdults = await Assert.ThrowsAsync<RpcException>(() => SnapshotAsync(offerId, actualize: true, adults: 3, []));
+        otherAdults.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        var withChild = await Assert.ThrowsAsync<RpcException>(() => SnapshotAsync(offerId, actualize: true, adults: 2, [5]));
+        withChild.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        _factory.Adapter.ActualizeCalls.Should().Be(calls);
+
+        var matching = await SnapshotAsync(offerId, actualize: true, adults: 2, []);
+        matching.Snapshot.Adults.Should().Be(2);
+        _factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        var cached = await SnapshotAsync(offerId, actualize: true, adults: 0, []);
+        cached.Snapshot.Adults.Should().Be(2);
+        cached.Snapshot.ActualizedAt.Should().Be(matching.Snapshot.ActualizedAt);
+    }
+
+    [Fact]
     public async Task GetOfferSnapshot_UnknownOffer_ReturnsNotFound()
     {
         await PrepareCatalogAsync();

@@ -19,6 +19,10 @@ public sealed class CreateBookingCommandValidator : AbstractValidator<CreateBook
             .Must(ages => ages is null || ages.Count <= 3)
             .When(x => x.Request.OfferId is not null && x.Request.Party is not null)
             .WithMessage("Можно указать не больше трёх детей.");
+        RuleFor(x => x.Request.Party!.ChildAges)
+            .Must(ages => ages is null || ages.All(age => age >= 0 && age <= 17))
+            .When(x => x.Request.OfferId is not null && x.Request.Party is not null)
+            .WithMessage("Возраст ребёнка должен быть от 0 до 17.");
     }
 
     private static bool HasExactlyOneSubject(DTOs.Requests.CreateBookingRequest request)

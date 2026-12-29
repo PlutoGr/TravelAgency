@@ -16,12 +16,20 @@ public sealed class SupplierGrpcService(ISearchService search) : SupplierService
         if (!Guid.TryParse(request.OfferId, out var offerId) || offerId == Guid.Empty)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "offer_id is invalid."));
 
-        var lookup = await search.GetOfferSnapshotAsync(
-            offerId,
-            request.Actualize,
-            request.Adults,
-            request.ChildAges.ToArray(),
-            context.CancellationToken);
+        OfferSnapshotLookup lookup;
+        try
+        {
+            lookup = await search.GetOfferSnapshotAsync(
+                offerId,
+                request.Actualize,
+                request.Adults,
+                request.ChildAges.ToArray(),
+                context.CancellationToken);
+        }
+        catch (TravelAgency.Supplier.Application.Exceptions.AppValidationException ex)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
+        }
 
         var response = new GetOfferSnapshotResponse
         {
