@@ -427,10 +427,10 @@ public sealed class SourceHostScenarioTests : IClassFixture<HostTestKit>
         string? stored = null;
         for (var i = 0; i < 50; i++)
         {
-            stored = await _kit.WithDbAsync(async db =>
-                (await db.Runs.SingleAsync(r => r.Id == runId)).ErrorMessage);
-            var status = await _kit.WithDbAsync(async db =>
-                (await db.Runs.SingleAsync(r => r.Id == runId)).Status);
+            var run = await _kit.WithDbAsync(async db =>
+                await db.Runs.AsNoTracking().SingleAsync(r => r.Id == runId));
+            stored = run.ErrorMessage;
+            var status = run.Status;
             if (status != "running")
                 break;
             await Task.Delay(40);
