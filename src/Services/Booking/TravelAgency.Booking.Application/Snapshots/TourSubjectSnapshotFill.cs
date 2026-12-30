@@ -85,7 +85,13 @@ public sealed class TourSubjectSnapshotFill(
                 {
                     written++;
                     wroteInBatch++;
+                    continue;
                 }
+
+                skipped.Add(booking.Id);
+                logger.LogWarning(
+                    "Снимок предмета не записан для заявки {BookingId}",
+                    booking.Id);
             }
 
             if (wroteInBatch == 0 && pending.Count < BatchSize)
