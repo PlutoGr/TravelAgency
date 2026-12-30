@@ -62,6 +62,17 @@ public class AddFavoriteCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_EmptyHotelId_ShouldThrowNotFoundWithoutCallingSupplier()
+    {
+        var act = async () => await _handler.Handle(new AddFavoriteCommand(Guid.Empty), CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+        _supplierMock.Verify(
+            s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task Handle_DuplicateFavorite_ShouldThrowConflictException()
     {
         var existingFavorite = Favorite.CreateForHotel(UserId, HotelId);

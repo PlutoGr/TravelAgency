@@ -18,6 +18,9 @@ public sealed class AddFavoriteCommandHandler(
 {
     public async Task<FavoriteDto> Handle(AddFavoriteCommand command, CancellationToken cancellationToken)
     {
+        if (command.HotelId == Guid.Empty)
+            throw new NotFoundException($"Hotel '{command.HotelId}' was not found.");
+
         var hotels = await supplierGrpcClient.GetHotelSummariesAsync([command.HotelId], cancellationToken);
         if (hotels.All(hotel => hotel.HotelId != command.HotelId))
             throw new NotFoundException($"Hotel '{command.HotelId}' was not found.");

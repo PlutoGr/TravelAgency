@@ -120,6 +120,31 @@ public sealed class TestTourCleanupScenarioTests
         host.Booking.LastCompletedTourIds.Should().BeEquivalentTo([published.Id, unpublished.Id, draft.Id]);
     }
 
+    [Fact]
+    public async Task Cleanup_AbortsWhenTourListChangesBeforeDelete()
+    {
+        await using var host = await CleanupHost.StartAsync(Environments.Staging, delete: true, snapshotsComplete: true);
+        var first = PublishedTourSeed.Create("Первый тур", "Описание первого тура", 4, 800m, "RUB", 2);
+        host.Seed(db => db.Tours.Add(first));
+        var checks = 0;
+        host.Booking.OnCheck = () =>
+        {
+            checks++;
+            if (checks == 2)
+            {
+                var extra = PublishedTourSeed.Create("Поздний тур", "Описание позднего тура", 4, 800m, "RUB", 2);
+                host.Seed(db => db.Tours.Add(extra));
+            }
+        };
+
+        var report = await host.RunAsync();
+
+        report.Status.Should().Be("aborted");
+        report.Reason.Should().Contain("список туров изменился");
+        host.Query(db => db.Tours.Count()).Should().Be(2);
+        host.Booking.CompleteCalls.Should().Be(0);
+    }
+
     [Theory]
     [InlineData("Production", true)]
     [InlineData("Development", true)]
@@ -249,6 +274,7 @@ public sealed class TestTourCleanupScenarioTests
         public bool FailCompleteOnce { get; set; }
         public int CompleteCalls { get; private set; }
         public IReadOnlyList<Guid> LastCompletedTourIds { get; private set; } = [];
+        public Action? OnCheck { get; set; }
 
         public Task<(int BookingCount, int FavoriteCount)> CountLinksAsync(
             IReadOnlyCollection<Guid> tourIds,
@@ -265,6 +291,7 @@ public sealed class TestTourCleanupScenarioTests
         {
             if (Fail)
                 throw new BookingCleanupUnavailableException("Booking недоступен");
+            OnCheck?.Invoke();
             return Task.FromResult(CompleteSnapshots
                 ? (true, 0, string.Empty)
                 : (false, 1, "у 1 заявок нет снимка предмета"));

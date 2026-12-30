@@ -9,11 +9,20 @@ public sealed class TourSubjectSnapshotStore(BookingDbContext db) : ITourSubject
 {
     public async Task<IReadOnlyList<TourBookingWithoutSnapshot>> ListTourBookingsWithoutSnapshotAsync(
         int take,
+        IReadOnlySet<Guid> skipBookingIds,
         CancellationToken cancellationToken)
     {
-        return await db.Bookings
+        var query = db.Bookings
             .AsNoTracking()
-            .Where(booking => booking.TourId != null && booking.SubjectSnapshot == null)
+            .Where(booking => booking.TourId != null && booking.SubjectSnapshot == null);
+
+        if (skipBookingIds.Count > 0)
+        {
+            var skip = skipBookingIds.ToArray();
+            query = query.Where(booking => !skip.Contains(booking.Id));
+        }
+
+        return await query
             .OrderBy(booking => booking.CreatedAt)
             .ThenBy(booking => booking.Id)
             .Take(take)

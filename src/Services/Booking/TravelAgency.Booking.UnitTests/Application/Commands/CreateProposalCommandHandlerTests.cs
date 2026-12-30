@@ -149,6 +149,40 @@ public class CreateProposalCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenCatalogUnavailable_UsesSavedSubjectSnapshot()
+    {
+        _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
+        _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
+
+        var booking = CreateInProgressBooking();
+        booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
+            booking.Id,
+            "Сохранённый тур",
+            null,
+            null,
+            7,
+            "Турция",
+            "Описание",
+            1000m,
+            "RUB",
+            7,
+            DateTime.UtcNow));
+        var bookingId = booking.Id;
+        var tourId = booking.TourId!.Value;
+
+        _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(booking);
+        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(tourId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TourUnavailableException());
+
+        var result = await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest(null)),
+            CancellationToken.None);
+
+        result.TourSnapshot.Title.Should().Be("Сохранённый тур");
+    }
+
+    [Fact]
     public async Task Handle_ShouldCallCatalogGrpcWithBookingTourId()
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);

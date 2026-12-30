@@ -137,8 +137,46 @@ public sealed class TestTourCleanup(
             return await AbortAsync(state, tours, bookingCount, favoriteCount, "Booking недоступен при повторной проверке снимков", ex, cancellationToken);
         }
 
+        var currentIds = await db.Tours.AsNoTracking()
+            .Select(tour => tour.Id)
+            .ToListAsync(cancellationToken);
+        if (currentIds.Count != tourIds.Length
+            || currentIds.Except(tourIds).Any()
+            || tourIds.Except(currentIds).Any())
+        {
+            return await AbortAsync(
+                state,
+                tours,
+                bookingCount,
+                favoriteCount,
+                "список туров изменился до удаления",
+                null,
+                cancellationToken);
+        }
+
+        try
+        {
+            var checkBeforeDelete = await booking.CheckSnapshotsAsync(tourIds, cancellationToken);
+            if (!checkBeforeDelete.Complete)
+            {
+                return await AbortAsync(
+                    state,
+                    tours,
+                    bookingCount,
+                    favoriteCount,
+                    string.IsNullOrWhiteSpace(checkBeforeDelete.Reason) ? "проверка снимков неполная" : checkBeforeDelete.Reason,
+                    null,
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            return await AbortAsync(state, tours, bookingCount, favoriteCount, "Booking недоступен перед удалением", ex, cancellationToken);
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        db.Tours.RemoveRange(await db.Tours.ToListAsync(cancellationToken));
+        var toDelete = await db.Tours.Where(tour => tourIds.Contains(tour.Id)).ToListAsync(cancellationToken);
+        db.Tours.RemoveRange(toDelete);
         var deletedJson = JsonSerializer.Serialize(tourIds, Json);
         var afterDelete = dryRun with { Status = CatalogCleanupState.StatusToursDeleted };
         state.MarkToursDeleted(deletedJson, JsonSerializer.Serialize(afterDelete, Json), clock.GetUtcNow().UtcDateTime);

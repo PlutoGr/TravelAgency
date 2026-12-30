@@ -40,17 +40,24 @@ public sealed class CreateProposalCommandHandler(
         }
         else
         {
-            var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
-                booking.TourId.Value, cancellationToken);
+            try
+            {
+                var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
+                    booking.TourId.Value, cancellationToken);
 
-            snapshot = new TourSnapshot(
-                snapshotDto.TourId,
-                snapshotDto.Title,
-                snapshotDto.Description,
-                snapshotDto.Price,
-                snapshotDto.Currency,
-                snapshotDto.DurationDays,
-                snapshotDto.SnapshotTakenAt);
+                snapshot = new TourSnapshot(
+                    snapshotDto.TourId,
+                    snapshotDto.Title,
+                    snapshotDto.Description,
+                    snapshotDto.Price,
+                    snapshotDto.Currency,
+                    snapshotDto.DurationDays,
+                    snapshotDto.SnapshotTakenAt);
+            }
+            catch (TourUnavailableException) when (booking.SubjectSnapshot is not null)
+            {
+                snapshot = SnapshotFromSavedTour(booking, booking.SubjectSnapshot);
+            }
         }
 
         booking.AddProposal(currentUser.UserId, snapshot, command.Request.Notes);

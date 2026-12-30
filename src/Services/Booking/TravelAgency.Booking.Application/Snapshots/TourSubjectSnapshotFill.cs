@@ -19,61 +19,77 @@ public sealed class TourSubjectSnapshotFill(
 
     public async Task<int> FillOnceAsync(CancellationToken cancellationToken)
     {
-        var pending = await store.ListTourBookingsWithoutSnapshotAsync(BatchSize, cancellationToken);
-        if (pending.Count == 0)
-            return 0;
-
-        var tourIds = pending
-            .Where(item => item.TourId is Guid)
-            .Select(item => item.TourId!.Value)
-            .Distinct()
-            .ToArray();
-
-        IReadOnlyList<DTOs.BookingTourSnapshotDto> snapshots;
-        try
-        {
-            snapshots = await catalog.GetTourSnapshotsForExistingBookingsAsync(tourIds, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Не удалось прочитать снимки туров для заполнения booking_subject_snapshots");
-            return 0;
-        }
-
-        var byTour = snapshots.ToDictionary(item => item.TourId);
+        var skipped = new HashSet<Guid>();
         var written = 0;
-        var now = clock.GetUtcNow().UtcDateTime;
 
-        foreach (var booking in pending)
+        while (!cancellationToken.IsCancellationRequested)
         {
-            if (booking.TourId is not Guid tourId)
-                continue;
+            var pending = await store.ListTourBookingsWithoutSnapshotAsync(BatchSize, skipped, cancellationToken);
+            if (pending.Count == 0)
+                break;
 
-            if (!byTour.TryGetValue(tourId, out var snapshot))
+            var tourIds = pending
+                .Where(item => item.TourId is Guid)
+                .Select(item => item.TourId!.Value)
+                .Distinct()
+                .ToArray();
+
+            IReadOnlyList<DTOs.BookingTourSnapshotDto> snapshots;
+            try
             {
-                logger.LogWarning(
-                    "Снимок предмета не записан: тур {TourId} заявки {BookingId} недоступен в Catalog",
-                    tourId,
-                    booking.Id);
-                continue;
+                snapshots = await catalog.GetTourSnapshotsForExistingBookingsAsync(tourIds, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Не удалось прочитать снимки туров для заполнения booking_subject_snapshots");
+                return written;
             }
 
-            var created = await store.TryInsertAsync(
-                BookingSubjectSnapshot.Create(
-                    booking.Id,
-                    snapshot.Title,
-                    snapshot.StartDate,
-                    snapshot.EndDate,
-                    snapshot.Nights ?? snapshot.DurationDays,
-                    snapshot.Country,
-                    snapshot.Description,
-                    snapshot.Price,
-                    snapshot.Currency,
-                    snapshot.DurationDays,
-                    now),
-                cancellationToken);
-            if (created)
-                written++;
+            var byTour = snapshots.ToDictionary(item => item.TourId);
+            var now = clock.GetUtcNow().UtcDateTime;
+            var wroteInBatch = 0;
+
+            foreach (var booking in pending)
+            {
+                if (booking.TourId is not Guid tourId)
+                {
+                    skipped.Add(booking.Id);
+                    continue;
+                }
+
+                if (!byTour.TryGetValue(tourId, out var snapshot))
+                {
+                    skipped.Add(booking.Id);
+                    logger.LogWarning(
+                        "Снимок предмета не записан: тур {TourId} заявки {BookingId} недоступен в Catalog",
+                        tourId,
+                        booking.Id);
+                    continue;
+                }
+
+                var created = await store.TryInsertAsync(
+                    BookingSubjectSnapshot.Create(
+                        booking.Id,
+                        snapshot.Title,
+                        snapshot.StartDate,
+                        snapshot.EndDate,
+                        snapshot.Nights ?? snapshot.DurationDays,
+                        snapshot.Country,
+                        snapshot.Description,
+                        snapshot.Price,
+                        snapshot.Currency,
+                        snapshot.DurationDays,
+                        now),
+                    cancellationToken);
+                if (created)
+                {
+                    written++;
+                    wroteInBatch++;
+                }
+            }
+
+            if (wroteInBatch == 0 && pending.Count < BatchSize)
+                break;
         }
 
         return written;
@@ -86,6 +102,7 @@ public interface ITourSubjectSnapshotStore
 {
     Task<IReadOnlyList<TourBookingWithoutSnapshot>> ListTourBookingsWithoutSnapshotAsync(
         int take,
+        IReadOnlySet<Guid> skipBookingIds,
         CancellationToken cancellationToken);
 
     Task<bool> TryInsertAsync(BookingSubjectSnapshot snapshot, CancellationToken cancellationToken);

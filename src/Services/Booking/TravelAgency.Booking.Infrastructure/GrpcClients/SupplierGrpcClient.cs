@@ -72,8 +72,11 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
             return [];
 
         var request = new GetHotelSummariesRequest();
-        foreach (var hotelId in hotelIds.Distinct().Take(100))
+        foreach (var hotelId in hotelIds.Where(id => id != Guid.Empty).Distinct().Take(100))
             request.HotelIds.Add(hotelId.ToString());
+
+        if (request.HotelIds.Count == 0)
+            return [];
 
         try
         {
@@ -91,6 +94,10 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
         catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
         {
             throw new UpstreamUnavailableException();
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+        {
+            throw new BadRequestException(ex.Status.Detail);
         }
     }
 

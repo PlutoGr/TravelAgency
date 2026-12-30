@@ -160,4 +160,15 @@ public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactor
         var list = await _client.GetFromJsonAsync<List<FavoriteDto>>("/favorites");
         list.Should().NotContain(f => f.HotelId == hotelId);
     }
+
+    [Fact]
+    public async Task AddFavorite_EmptyHotelId_IsRejectedWithoutServerError()
+    {
+        AuthorizeAsClient();
+
+        var response = await _client.PostAsync($"/favorites/{Guid.Empty}", null);
+
+        ((int)response.StatusCode).Should().BeLessThan(500);
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.BadRequest);
+    }
 }

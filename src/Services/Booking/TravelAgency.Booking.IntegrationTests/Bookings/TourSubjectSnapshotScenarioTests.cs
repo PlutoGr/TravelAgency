@@ -95,6 +95,29 @@ public sealed class TourSubjectSnapshotScenarioTests : IClassFixture<CustomWebAp
     }
 
     [Fact]
+    public async Task Fill_SkipsUnreadableOldestBatch_AndWritesNewerBooking()
+    {
+        var missingTour = Guid.NewGuid();
+        for (var i = 0; i < TourSubjectSnapshotFill.BatchSize; i++)
+            SeedTourBooking(missingTour, "Старый тур");
+
+        var liveTour = Guid.NewGuid();
+        var liveBooking = SeedTourBooking(liveTour, "Новый тур");
+
+        _factory.CatalogGrpcClientMock
+            .Setup(c => c.GetTourSnapshotsForExistingBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Where(id => id == liveTour).Select(id => Snapshot(id, "Новый тур")).ToList());
+
+        await FillAsync();
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        (await db.BookingSubjectSnapshots.AnyAsync(s => s.BookingId == liveBooking)).Should().BeTrue();
+        (await db.Bookings.CountAsync(b => b.TourId == missingTour && b.SubjectSnapshot == null)).Should().Be(TourSubjectSnapshotFill.BatchSize);
+    }
+
+    [Fact]
     public async Task Tk10_RemovedTourBooking_ReadsSavedTitleWithoutServerError()
     {
         var tourId = Guid.NewGuid();
