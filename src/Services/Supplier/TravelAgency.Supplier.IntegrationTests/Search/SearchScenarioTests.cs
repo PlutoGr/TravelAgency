@@ -223,6 +223,15 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
         await WaitCompletedAsync(client, searchId);
         var startsAfterFirst = _factory.Adapter.StartSearchCalls;
 
+        // Дождаться полного завершения предыдущего поиска перед имитацией перезапуска.
+        var service = _factory.Services.GetRequiredService<TravelAgency.Supplier.Infrastructure.Search.SearchService>();
+        var active = (System.Collections.Concurrent.ConcurrentDictionary<Guid, byte>)typeof(TravelAgency.Supplier.Infrastructure.Search.SearchService)
+            .GetField("_active", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(service)!;
+        for (var i = 0; i < 200 && active.ContainsKey(searchId); i++)
+            await Task.Delay(20);
+        active.ContainsKey(searchId).Should().BeFalse();
+
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
@@ -232,6 +241,9 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
             await db.SearchOffers.Where(o => o.SessionId == searchId).ExecuteDeleteAsync();
             await db.SaveChangesAsync();
         }
+
+        // После перезапуска процесса кэш в памяти пуст.
+        _factory.Services.GetRequiredService<TravelAgency.Supplier.Infrastructure.Search.HotSessionCache>().Remove(searchId);
 
         var resumed = await client.PostAsJsonAsync("/supply/searches", await QueryAsync());
         resumed.StatusCode.Should().Be(HttpStatusCode.OK);

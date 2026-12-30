@@ -1135,10 +1135,7 @@ public sealed class SearchService : ISearchService
         if (session.Status is not "running")
             return;
         if (_active.TryAdd(session.Id, 0))
-        {
-            _cache.PutResumed(session);
             _queue.Enqueue(session.Id);
-        }
     }
 
     private async Task<SearchSession> LoadLiveSessionAsync(Guid searchId, CancellationToken cancellationToken)

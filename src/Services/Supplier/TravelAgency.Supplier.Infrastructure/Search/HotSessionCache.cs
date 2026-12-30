@@ -56,19 +56,6 @@ public sealed class HotSessionCache(IOptions<SearchOptions> options, TimeProvide
         }
     }
 
-    // Возобновляемый поиск начинает новое выполнение; прежнее состояние другого выполнения не сохраняется.
-    public void PutResumed(SearchSession session)
-    {
-        lock (_writeLock)
-        {
-            if (_sessions.TryGetValue(session.Id, out var current)
-                && current.Session.Status is "completed" or "failed")
-                _sessions.TryRemove(session.Id, out _);
-
-            Put(session);
-        }
-    }
-
     public void Remove(Guid id)
     {
         if (_sessions.TryRemove(id, out var entry))
