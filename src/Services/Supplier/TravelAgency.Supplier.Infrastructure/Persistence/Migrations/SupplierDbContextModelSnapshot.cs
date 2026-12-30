@@ -601,6 +601,133 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.ToTable("showcase_direction_days", (string)null);
                 });
 
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.ShowcaseDirectionLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("actor_role");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details");
+
+                    b.Property<Guid?>("DirectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("direction_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("DirectionId");
+
+                    b.ToTable("showcase_direction_log", (string)null);
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.ShowcaseDirectionSuggestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CountryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("country_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<Guid>("DepartureCityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("departure_city_id");
+
+                    b.Property<DateOnly?>("DepartureFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("departure_from");
+
+                    b.Property<DateOnly?>("DepartureTo")
+                        .HasColumnType("date")
+                        .HasColumnName("departure_to");
+
+                    b.Property<Guid?>("DirectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("direction_id");
+
+                    b.Property<int>("EstimatedRequestsPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimated_requests_per_day");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ResortId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resort_id");
+
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DirectionId");
+
+                    b.HasIndex("State");
+
+                    b.ToTable("showcase_direction_suggestions", (string)null);
+                });
+
             modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.Source", b =>
                 {
                     b.Property<Guid>("Id")
@@ -962,6 +1089,22 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SourceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.ShowcaseDirectionLog", b =>
+                {
+                    b.HasOne("TravelAgency.Supplier.Domain.Entities.ShowcaseDirection", null)
+                        .WithMany()
+                        .HasForeignKey("DirectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.ShowcaseDirectionSuggestion", b =>
+                {
+                    b.HasOne("TravelAgency.Supplier.Domain.Entities.ShowcaseDirection", null)
+                        .WithMany()
+                        .HasForeignKey("DirectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.SourceBudgetDay", b =>

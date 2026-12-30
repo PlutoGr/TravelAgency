@@ -42,7 +42,9 @@ public class IdentityDataSeederTests
         rights.Should().HaveCount(2);
         rights.Should().OnlyContain(row =>
             row.ShowcaseGrant
-            && row.ReadCodes().SequenceEqual(TravelAgency.Shared.Contracts.Authorization.ManagerRights.ExistingManagers));
+            && row.ReadCodes().SequenceEqual(
+                TravelAgency.Shared.Contracts.Authorization.ManagerRights.ExistingManagers
+                    .Append(TravelAgency.Shared.Contracts.Authorization.ManagerRights.Showcase)));
         rights.Select(row => row.UserId).Should().BeEquivalentTo([DemoSeedIds.ManagerId, DemoSeedIds.Manager2Id]);
     }
 

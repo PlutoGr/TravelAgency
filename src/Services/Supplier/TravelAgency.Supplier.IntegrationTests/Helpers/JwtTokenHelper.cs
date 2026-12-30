@@ -12,7 +12,7 @@ public static class JwtTokenHelper
     public const string Audience = "TestAudience";
     public const string SigningKey = "TestSigningKeyWithAtLeast32CharactersForHMAC";
 
-    public static string GenerateToken(Guid userId, string role)
+    public static string GenerateToken(Guid userId, string role, params string[] rights)
     {
         var claims = new List<Claim>
         {
@@ -20,6 +20,8 @@ public static class JwtTokenHelper
             new(ClaimTypes.Role, role),
             new(JwtRegisteredClaimNames.Sub, userId.ToString()),
         };
+        foreach (var right in rights)
+            claims.Add(new Claim(ManagerRights.ClaimType, right));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey));
         var token = new JwtSecurityToken(

@@ -22,6 +22,8 @@ public sealed class SupplierDbContext : DbContext
     public DbSet<PriceFromSnapshot> PriceFromSnapshots => Set<PriceFromSnapshot>();
     public DbSet<ShowcaseDirection> ShowcaseDirections => Set<ShowcaseDirection>();
     public DbSet<ShowcaseDirectionDay> ShowcaseDirectionDays => Set<ShowcaseDirectionDay>();
+    public DbSet<ShowcaseDirectionLog> ShowcaseDirectionLogs => Set<ShowcaseDirectionLog>();
+    public DbSet<ShowcaseDirectionSuggestion> ShowcaseDirectionSuggestions => Set<ShowcaseDirectionSuggestion>();
 
     public SupplierDbContext(DbContextOptions<SupplierDbContext> options) : base(options)
     {

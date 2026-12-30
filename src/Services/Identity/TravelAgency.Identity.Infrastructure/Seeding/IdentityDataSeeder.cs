@@ -83,7 +83,9 @@ public sealed class IdentityDataSeeder(
             if (role == UserRole.Manager)
             {
                 // Повторный запуск существующую строку не трогает: сюда попадаем только для нового менеджера.
-                db.ManagerRights.Add(ManagerRightsGrant.CreateExisting(id, ManagerRights.ExistingManagers));
+                db.ManagerRights.Add(ManagerRightsGrant.CreateExisting(
+                    id,
+                    [.. ManagerRights.ExistingManagers, ManagerRights.Showcase]));
             }
 
             await db.SaveChangesAsync(cancellationToken);
