@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
 
@@ -33,8 +34,10 @@ export default function DictionaryCombobox({
 }: DictionaryComboboxProps) {
   const listId = useId();
   const errorId = `${id}-error`;
+  const anchorRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [box, setBox] = useState({ top: 0, left: 0, width: 0 });
 
   const filtered = useMemo(() => {
     const query = text.trim().toLowerCase();
@@ -43,6 +46,22 @@ export default function DictionaryCombobox({
   }, [items, text]);
 
   const options = emptyOption ? [{ id: '', name: emptyOption, parentId: null }, ...filtered] : filtered;
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    function place() {
+      const rect = anchorRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setBox({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, text, options.length]);
 
   function choose(item: SupplyDictionaryItem | null) {
     onSelect(item);
@@ -71,7 +90,7 @@ export default function DictionaryCombobox({
   }
 
   return (
-    <div className="relative">
+    <div className="relative" ref={anchorRef}>
       <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-warm-gray">
         {label}
       </label>
@@ -105,32 +124,35 @@ export default function DictionaryCombobox({
           invalid ? 'border-red-400' : 'border-sand',
         )}
       />
-      {open && !disabled && (
-        <ul
-          id={listId}
-          role="listbox"
-          className="absolute z-20 mt-1 max-h-48 w-full overflow-auto rounded-[12px] border border-sand bg-white py-1 shadow-card"
-        >
-          {options.length === 0 && <li className="px-4 py-2 text-sm text-warm-gray">Ничего не найдено</li>}
-          {options.map((item, index) => (
-            <li key={item.id || 'empty'}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={item.id ? item.id === selectedId : !selectedId}
-                className={clsx(
-                  'w-full px-4 py-2 text-left text-sm hover:bg-sand',
-                  index === active ? 'bg-sand' : 'bg-white',
-                )}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(item.id ? item : null)}
-              >
-                {item.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && !disabled &&
+        createPortal(
+          <ul
+            id={listId}
+            role="listbox"
+            style={{ top: box.top, left: box.left, width: box.width }}
+            className="fixed z-[60] max-h-48 overflow-auto rounded-[12px] border border-sand bg-white py-1 shadow-card"
+          >
+            {options.length === 0 && <li className="px-4 py-2 text-sm text-warm-gray">Ничего не найдено</li>}
+            {options.map((item, index) => (
+              <li key={item.id || 'empty'}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={item.id ? item.id === selectedId : !selectedId}
+                  className={clsx(
+                    'w-full px-4 py-2 text-left text-sm hover:bg-sand',
+                    index === active ? 'bg-sand' : 'bg-white',
+                  )}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(item.id ? item : null)}
+                >
+                  {item.name}
+                </button>
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
       {error && (
         <p id={errorId} className="mt-1 text-sm text-red-500">
           {error}

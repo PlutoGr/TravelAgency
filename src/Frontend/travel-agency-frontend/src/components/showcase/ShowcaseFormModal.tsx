@@ -255,7 +255,7 @@ export default function ShowcaseFormModal({
           </p>
         )}
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Отмена
           </Button>
           <Button type="button" onClick={submit} isLoading={saving}>

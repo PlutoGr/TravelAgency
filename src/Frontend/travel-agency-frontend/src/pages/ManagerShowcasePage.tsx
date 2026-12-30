@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, GripVertical, LineChart, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -16,6 +16,7 @@ import {
   listShowcaseSuggestions,
   rejectShowcaseSuggestion,
   reorderShowcaseDirections,
+  type ShowcaseDirectionList,
   showcaseErrorMessage,
   showcaseErrorStatus,
   updateShowcaseDirection,
@@ -53,7 +54,9 @@ export default function ManagerShowcasePage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [logPage, setLogPage] = useState(1);
   const [forbidden, setForbidden] = useState(false);
-  const reorderChain = useRef(Promise.resolve());
+  const confirmedList = useRef<ShowcaseDirectionList | null>(null);
+  const pendingOrder = useRef<string[] | null>(null);
+  const reorderRunning = useRef(false);
   const dragId = useRef<string | null>(null);
 
   const countriesQuery = useQuery({
@@ -91,6 +94,12 @@ export default function ManagerShowcasePage() {
   const budgets = useMemo(() => directionsQuery.data?.budgets ?? [], [directionsQuery.data]);
   const suggestions = suggestionsQuery.data ?? [];
 
+  useEffect(() => {
+    if (directionsQuery.data && !reorderRunning.current && !pendingOrder.current) {
+      confirmedList.current = directionsQuery.data;
+    }
+  }, [directionsQuery.data]);
+
   const loadError =
     directionsQuery.isError || countriesQuery.isError || citiesQuery.isError || resortsQuery.isError;
   const loading =
@@ -119,6 +128,11 @@ export default function ManagerShowcasePage() {
       return true;
     }
     return false;
+  }
+
+  function closeForm() {
+    if (saving) return;
+    setForm(null);
   }
 
   async function saveForm(values: ShowcaseFormSubmit) {
@@ -180,29 +194,44 @@ export default function ManagerShowcasePage() {
   }
 
   function applyOrder(ids: string[]) {
-    const previous = directionsQuery.data;
-    if (!previous) return;
-    const byId = new Map(previous.items.map((item) => [item.id, item]));
+    const current = queryClient.getQueryData<ShowcaseDirectionList>(DIRECTIONS_KEY) ?? directionsQuery.data;
+    if (!current) return;
+    if (!confirmedList.current) confirmedList.current = current;
+    const byId = new Map(current.items.map((item) => [item.id, item]));
     queryClient.setQueryData(DIRECTIONS_KEY, {
-      ...previous,
+      ...current,
       items: ids.map((id, index) => ({ ...byId.get(id)!, position: index + 1 })),
     });
-    reorderChain.current = reorderChain.current
-      .catch(() => undefined)
-      .then(async () => {
+    pendingOrder.current = ids;
+    void flushReorder();
+  }
+
+  async function flushReorder() {
+    if (reorderRunning.current) return;
+    reorderRunning.current = true;
+    try {
+      while (pendingOrder.current) {
+        const ids = pendingOrder.current;
+        pendingOrder.current = null;
         try {
           const next = await reorderShowcaseDirections(ids);
+          confirmedList.current = next;
           queryClient.setQueryData(DIRECTIONS_KEY, next);
           await queryClient.invalidateQueries({ queryKey: LOG_KEY });
         } catch (error) {
+          pendingOrder.current = null;
           if (handleForbidden(error)) return;
-          queryClient.setQueryData(DIRECTIONS_KEY, previous);
+          if (confirmedList.current) queryClient.setQueryData(DIRECTIONS_KEY, confirmedList.current);
           const message = showcaseErrorMessage(error, 'Не удалось сохранить порядок направлений.');
           setActionError(message);
           toast.error(message);
           await queryClient.invalidateQueries({ queryKey: DIRECTIONS_KEY });
+          break;
         }
-      });
+      }
+    } finally {
+      reorderRunning.current = false;
+    }
   }
 
   function moveDirection(id: string, delta: number) {
@@ -464,7 +493,24 @@ export default function ManagerShowcasePage() {
               </div>
             </section>
 
-            {suggestions.length > 0 && (
+            {suggestionsQuery.isError && showcaseErrorStatus(suggestionsQuery.error) !== 403 && (
+              <div className="mt-8">
+                <p role="alert" className="text-sm text-red-500">
+                  Не удалось загрузить предложения
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="mt-2"
+                  onClick={() => void suggestionsQuery.refetch()}
+                >
+                  Повторить
+                </Button>
+              </div>
+            )}
+
+            {!suggestionsQuery.isError && suggestions.length > 0 && (
               <section className="mt-8">
                 <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                   <h2 className="font-heading text-lg font-semibold text-dark">
@@ -573,7 +619,7 @@ export default function ManagerShowcasePage() {
           resorts={resorts}
           saving={saving}
           formError={formError}
-          onClose={() => setForm(null)}
+          onClose={closeForm}
           onSubmit={(values) => void saveForm(values)}
         />
       )}

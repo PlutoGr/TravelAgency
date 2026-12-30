@@ -651,6 +651,20 @@ describe('вкладка «Витрина»', () => {
     expect(await screen.findByRole('heading', { name: 'Новое направление' })).toBeInTheDocument();
   });
 
+  it('ошибка загрузки предложений показывает повтор, а не пустой блок', async () => {
+    const user = userEvent.setup();
+    vi.mocked(listShowcaseSuggestions).mockRejectedValue({ response: { status: 500 } });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Витрина' })).toBeInTheDocument();
+    expect(await screen.findByText('Не удалось загрузить предложения')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Предложено/ })).not.toBeInTheDocument();
+    vi.mocked(listShowcaseSuggestions).mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Не удалось загрузить предложения')).not.toBeInTheDocument();
+    });
+  });
+
   it('ТК-14 показывает загрузку, ошибку и повтор', async () => {
     const user = userEvent.setup();
     let resolveList: (value: { items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }) => void =
