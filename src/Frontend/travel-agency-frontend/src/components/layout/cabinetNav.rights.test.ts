@@ -50,5 +50,14 @@ describe('меню кабинета смотрит снимок прав', () =>
     expect(cabinetChrome('/manager', 'admin', ALL_RIGHTS).items.map((item) => item.label)).toContain(
       'Менеджеры',
     );
+    expect(cabinetChrome('/manager', 'admin', ALL_RIGHTS).items.map((item) => item.label)).toContain(
+      'Витрина',
+    );
+  });
+
+  it('право 5 добавляет «Витрина» в панель менеджера', () => {
+    const chrome = cabinetChrome('/manager', 'manager', [RIGHT.showcase]);
+    expect(chrome.items.map((item) => item.label)).toContain('Витрина');
+    expect(chrome.items.find((item) => item.label === 'Витрина')?.path).toBe('/manager/showcase');
   });
 });

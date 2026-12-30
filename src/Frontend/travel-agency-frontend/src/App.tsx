@@ -25,6 +25,7 @@ import {
   canOpenAdminCabinet,
   canOpenAdminMessages,
   canOpenManagers,
+  canOpenShowcase,
   canOpenSiteSettings,
   canOpenUsers,
 } from '@/domain/rights';
@@ -54,6 +55,7 @@ const ManagerClientsPage = lazy(() => import('@/pages/ManagerClientsPage'));
 const ManagerClientCardPage = lazy(() => import('@/pages/ManagerClientCardPage'));
 const ManagerTeamPage = lazy(() => import('@/pages/ManagerTeamPage'));
 const ManagerTeamCardPage = lazy(() => import('@/pages/ManagerTeamCardPage'));
+const ManagerShowcasePage = lazy(() => import('@/pages/ManagerShowcasePage'));
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const NewPasswordPage = lazy(() => import('@/pages/account/NewPasswordPage'));
@@ -93,6 +95,8 @@ function managerRouteElement(path: string): ReactElement | null {
       return <ManagerTeamPage />;
     case 'manager/managers/:userId':
       return <ManagerTeamCardRoute />;
+    case 'manager/showcase':
+      return <ManagerShowcasePage />;
     default:
       return null;
   }
@@ -148,12 +152,17 @@ export function AppRoutes() {
         {/* Панель менеджера: админ проходит по иерархии ролей. */}
         <Route element={<ProtectedRoute allowedRoles={MANAGER_AREA_ROLES} />}>
           <Route element={<ManagerLayout />}>
-            {MANAGER_ROUTE_DEFS.filter((route) => !route.path.startsWith('manager/managers')).map((route) => (
+            {MANAGER_ROUTE_DEFS.filter(
+              (route) => !route.path.startsWith('manager/managers') && route.path !== 'manager/showcase',
+            ).map((route) => (
               <Route key={route.path} path={route.path} element={managerRouteElement(route.path)} />
             ))}
             <Route element={<RightsRoute allow={canOpenManagers} section="Менеджеры" />}>
               <Route path="manager/managers" element={<ManagerTeamPage />} />
               <Route path="manager/managers/:userId" element={<ManagerTeamCardRoute />} />
+            </Route>
+            <Route element={<RightsRoute allow={canOpenShowcase} section="Витрина" />}>
+              <Route path="manager/showcase" element={<ManagerShowcasePage />} />
             </Route>
           </Route>
         </Route>

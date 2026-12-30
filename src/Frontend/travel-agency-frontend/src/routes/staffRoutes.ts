@@ -23,6 +23,7 @@ export const MANAGER_ROUTE_DEFS: readonly StaffRouteDef[] = [
   { path: 'manager/clients/:id', url: '/manager/clients/11111111-1111-1111-1111-111111111111' },
   { path: 'manager/managers', url: '/manager/managers' },
   { path: 'manager/managers/:userId', url: '/manager/managers/11111111-1111-1111-1111-111111111111' },
+  { path: 'manager/showcase', url: '/manager/showcase' },
 ];
 
 export const ADMIN_ROUTE_DEFS: readonly StaffRouteDef[] = [

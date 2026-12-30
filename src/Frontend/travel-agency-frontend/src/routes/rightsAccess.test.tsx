@@ -37,6 +37,11 @@ vi.mock('@/pages/MessagesPage', () => ({
   default: () => createElement('h1', null, 'Сообщения'),
 }));
 
+vi.mock('@/api/showcase', () => ({
+  listShowcaseSuggestions: vi.fn().mockResolvedValue([]),
+  listShowcaseDirections: vi.fn().mockResolvedValue({ items: [], budgets: [] }),
+}));
+
 vi.mock('@/api/adminUsers', () => ({
   getAdminUsers: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 }),
   getAdminUser: vi.fn(),

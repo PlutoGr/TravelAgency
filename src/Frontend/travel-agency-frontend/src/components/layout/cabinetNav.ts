@@ -5,6 +5,7 @@ import {
   Contact,
   Heart,
   LayoutDashboard,
+  LineChart,
   Map,
   MessageCircle,
   Settings,
@@ -19,6 +20,7 @@ import {
   canOpenAdminCabinet,
   canOpenAdminMessages,
   canOpenManagers,
+  canOpenShowcase,
   canOpenSiteSettings,
   canOpenUsers,
 } from '@/domain/rights';
@@ -58,6 +60,12 @@ const MANAGERS_ITEM: SidebarItem = {
   icon: UserCog,
   label: 'Менеджеры',
   path: '/manager/managers',
+};
+
+const SHOWCASE_ITEM: SidebarItem = {
+  icon: LineChart,
+  label: 'Витрина',
+  path: '/manager/showcase',
 };
 
 const ADMIN_ITEMS: SidebarItem[] = [
@@ -104,7 +112,10 @@ function managerItems(
   role: string | null | undefined,
   rights: readonly string[] | null | undefined,
 ): SidebarItem[] {
-  return canOpenManagers(role, rights) ? [...MANAGER_ITEMS, MANAGERS_ITEM] : MANAGER_ITEMS;
+  const items = [...MANAGER_ITEMS];
+  if (canOpenShowcase(role, rights)) items.push(SHOWCASE_ITEM);
+  if (canOpenManagers(role, rights)) items.push(MANAGERS_ITEM);
+  return items;
 }
 
 function adminItems(
@@ -178,4 +189,9 @@ export function withMessageBadges(
     const badge = messageNavBadge(item.path, role, unread);
     return badge > 0 ? { ...item, badge } : item;
   });
+}
+
+export function withShowcaseBadge(items: SidebarItem[], count: number): SidebarItem[] {
+  if (count <= 0) return items;
+  return items.map((item) => (item.path === '/manager/showcase' ? { ...item, badge: count } : item));
 }

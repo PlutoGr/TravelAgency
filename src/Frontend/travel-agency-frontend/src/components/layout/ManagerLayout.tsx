@@ -3,7 +3,8 @@ import { useAuthStore } from '@/store/authStore';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import { useUnreadStore } from '@/components/chat/unreadStore';
-import { cabinetChrome, withMessageBadges } from './cabinetNav';
+import { cabinetChrome, withMessageBadges, withShowcaseBadge } from './cabinetNav';
+import { useShowcaseCounter } from '@/components/showcase/useShowcaseCounter';
 import RoutedOutlet from './RoutedOutlet';
 import { useCabinetMessagesChrome } from './useCabinetMessagesChrome';
 
@@ -13,7 +14,8 @@ export default function ManagerLayout() {
   const role = user?.role;
   const unread = useUnreadStore();
   const { title, items, otherSections } = cabinetChrome(pathname, role, user?.rights);
-  const navItems = withMessageBadges(items, role, unread);
+  const showcaseCount = useShowcaseCounter();
+  const navItems = withShowcaseBadge(withMessageBadges(items, role, unread), showcaseCount);
   const { messages, hideSiteHeader } = useCabinetMessagesChrome();
 
   return (

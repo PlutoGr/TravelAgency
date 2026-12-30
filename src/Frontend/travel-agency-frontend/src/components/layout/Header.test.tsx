@@ -17,6 +17,10 @@ import { useUIStore } from '@/store/uiStore';
 
 // Exit-анимация меню держит пункты в DOM после закрытия. В тесте смотрим
 // состояние меню, а не длительность transition.
+vi.mock('@/api/showcase', () => ({
+  listShowcaseSuggestions: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('framer-motion', async () => {
   const actual = await vi.importActual<typeof import('framer-motion')>('framer-motion');
   return {
@@ -431,6 +435,7 @@ describe('Header pointer', () => {
       'Сообщения',
       'Туры',
       'Клиенты',
+      'Витрина',
       'Менеджеры',
       'Личный кабинет',
       'Администрирование',
