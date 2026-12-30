@@ -10,6 +10,9 @@ service CatalogService {
   // Снимок для уже существующей заявки. Возвращает опубликованный и снятый тур.
   // Черновик и неизвестный id: found=false. Формат полей тот же, что у GetTourSnapshot.
   rpc GetTourSnapshotForExistingBooking (GetTourSnapshotRequest) returns (TourSnapshotResponse);
+
+  // Пакет снимков для уже существующих заявок. Не больше 100 id.
+  rpc GetTourSnapshotsForExistingBookings (GetTourSnapshotsForExistingBookingsRequest) returns (GetTourSnapshotsForExistingBookingsResponse);
 }
 
 message GetTourSnapshotRequest {
@@ -25,4 +28,16 @@ message TourSnapshotResponse {
   int32 duration_days = 6;
   string snapshot_taken_at = 7;
   bool found = 8;
+  string country = 9;
+  string start_date = 10;
+  string end_date = 11;
+  int32 nights = 12;
+}
+
+message GetTourSnapshotsForExistingBookingsRequest {
+  repeated string tour_ids = 1;
+}
+
+message GetTourSnapshotsForExistingBookingsResponse {
+  repeated TourSnapshotResponse snapshots = 1;
 }

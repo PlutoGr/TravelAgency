@@ -28,20 +28,20 @@ public class FavoritesController : ControllerBase
         return Ok(result);
     }
 
-    [HttpPost("{tourId:guid}")]
+    [HttpPost("{hotelId:guid}")]
     [ProducesResponseType(typeof(FavoriteDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> AddFavorite(Guid tourId, CancellationToken ct)
+    public async Task<IActionResult> AddFavorite(Guid hotelId, CancellationToken ct)
     {
-        var result = await _mediator.Send(new AddFavoriteCommand(tourId), ct);
+        var result = await _mediator.Send(new AddFavoriteCommand(hotelId), ct);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
-    [HttpDelete("{tourId:guid}")]
+    [HttpDelete("{hotelId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> RemoveFavorite(Guid tourId, CancellationToken ct)
+    public async Task<IActionResult> RemoveFavorite(Guid hotelId, CancellationToken ct)
     {
-        await _mediator.Send(new RemoveFavoriteCommand(tourId), ct);
+        await _mediator.Send(new RemoveFavoriteCommand(hotelId), ct);
         return NoContent();
     }
 }

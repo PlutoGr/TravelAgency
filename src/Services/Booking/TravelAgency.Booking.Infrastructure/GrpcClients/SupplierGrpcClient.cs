@@ -64,6 +64,43 @@ public sealed class SupplierGrpcClient : ISupplierGrpcClient
         }
     }
 
+    public async Task<IReadOnlyList<OfferHotelData>> GetHotelSummariesAsync(
+        IReadOnlyCollection<Guid> hotelIds,
+        CancellationToken ct = default)
+    {
+        if (hotelIds.Count == 0)
+            return [];
+
+        var request = new GetHotelSummariesRequest();
+        foreach (var hotelId in hotelIds.Where(id => id != Guid.Empty).Distinct().Take(100))
+            request.HotelIds.Add(hotelId.ToString());
+
+        if (request.HotelIds.Count == 0)
+            return [];
+
+        try
+        {
+            var response = await _client.GetHotelSummariesAsync(request, _callOptionsFactory.Create(ct));
+            return response.Hotels
+                .Where(hotel => Guid.TryParse(hotel.HotelId, out _))
+                .Select(hotel => new OfferHotelData(
+                    Guid.Parse(hotel.HotelId),
+                    hotel.Name,
+                    hotel.Country,
+                    hotel.Resort,
+                    hotel.Stars))
+                .ToList();
+        }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            throw new UpstreamUnavailableException();
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+        {
+            throw new BadRequestException(ex.Status.Detail);
+        }
+    }
+
     private static OfferSnapshotData Map(OfferSnapshot snapshot) =>
         new(
             snapshot.SchemaVersion,

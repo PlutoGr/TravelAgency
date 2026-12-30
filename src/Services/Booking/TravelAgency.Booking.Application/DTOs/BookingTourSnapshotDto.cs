@@ -7,4 +7,8 @@ public record BookingTourSnapshotDto(
     decimal Price,
     string Currency,
     int DurationDays,
-    DateTime SnapshotTakenAt);
+    DateTime SnapshotTakenAt,
+    string? Country = null,
+    DateOnly? StartDate = null,
+    DateOnly? EndDate = null,
+    int? Nights = null);

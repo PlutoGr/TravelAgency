@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.IntegrationTests.Helpers;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -9,11 +10,13 @@ namespace TravelAgency.Booking.IntegrationTests.Favorites;
 
 public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactory>
 {
+    private readonly CustomWebApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly Guid _clientId = Guid.NewGuid();
 
     public FavoritesControllerTests(CustomWebApplicationFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
         factory.EnsureDbCreated();
     }
@@ -51,14 +54,14 @@ public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactor
     public async Task AddFavorite_AsClient_ShouldReturn201()
     {
         AuthorizeAsClient();
-        var tourId = Guid.NewGuid();
+        var hotelId = Guid.NewGuid();
 
-        var response = await _client.PostAsync($"/favorites/{tourId}", null);
+        var response = await _client.PostAsync($"/favorites/{hotelId}", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var result = await response.Content.ReadFromJsonAsync<FavoriteDto>();
         result.Should().NotBeNull();
-        result!.TourId.Should().Be(tourId);
+        result!.HotelId.Should().Be(hotelId);
         result.UserId.Should().Be(_clientId);
     }
 
@@ -66,10 +69,10 @@ public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactor
     public async Task AddFavorite_Duplicate_ShouldReturn409()
     {
         AuthorizeAsClient();
-        var tourId = Guid.NewGuid();
+        var hotelId = Guid.NewGuid();
 
-        await _client.PostAsync($"/favorites/{tourId}", null);
-        var response = await _client.PostAsync($"/favorites/{tourId}", null);
+        await _client.PostAsync($"/favorites/{hotelId}", null);
+        var response = await _client.PostAsync($"/favorites/{hotelId}", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var content = await response.Content.ReadAsStringAsync();
@@ -90,10 +93,10 @@ public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactor
     public async Task RemoveFavorite_AsClient_AfterAdding_ShouldReturn204()
     {
         AuthorizeAsClient();
-        var tourId = Guid.NewGuid();
+        var hotelId = Guid.NewGuid();
 
-        await _client.PostAsync($"/favorites/{tourId}", null);
-        var response = await _client.DeleteAsync($"/favorites/{tourId}");
+        await _client.PostAsync($"/favorites/{hotelId}", null);
+        var response = await _client.DeleteAsync($"/favorites/{hotelId}");
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
@@ -124,18 +127,48 @@ public class FavoritesControllerTests : IClassFixture<CustomWebApplicationFactor
     public async Task GetFavorites_AfterAddingAndRemoving_ShouldReturnOnlyRemainingFavorites()
     {
         AuthorizeAsClient();
-        var tourIdKept = Guid.NewGuid();
-        var tourIdRemoved = Guid.NewGuid();
+        var hotelIdKept = Guid.NewGuid();
+        var hotelIdRemoved = Guid.NewGuid();
 
-        await _client.PostAsync($"/favorites/{tourIdKept}", null);
-        await _client.PostAsync($"/favorites/{tourIdRemoved}", null);
-        await _client.DeleteAsync($"/favorites/{tourIdRemoved}");
+        await _client.PostAsync($"/favorites/{hotelIdKept}", null);
+        await _client.PostAsync($"/favorites/{hotelIdRemoved}", null);
+        await _client.DeleteAsync($"/favorites/{hotelIdRemoved}");
 
         var response = await _client.GetAsync("/favorites");
         var result = await response.Content.ReadFromJsonAsync<List<FavoriteDto>>();
 
         result.Should().NotBeNull();
-        result!.Should().Contain(f => f.TourId == tourIdKept);
-        result.Should().NotContain(f => f.TourId == tourIdRemoved);
+        result!.Should().Contain(f => f.HotelId == hotelIdKept);
+        result.Should().NotContain(f => f.HotelId == hotelIdRemoved);
+    }
+
+    [Fact]
+    public async Task Tk13_UnknownHotel_IsRejectedWithoutCreatingFavorite()
+    {
+        AuthorizeAsClient();
+        var hotelId = Guid.NewGuid();
+        _factory.SupplierGrpcClientMock
+            .Setup(s => s.GetHotelSummariesAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(hotelId)),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var response = await _client.PostAsync($"/favorites/{hotelId}", null);
+
+        ((int)response.StatusCode).Should().BeLessThan(500);
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.BadRequest);
+        var list = await _client.GetFromJsonAsync<List<FavoriteDto>>("/favorites");
+        list.Should().NotContain(f => f.HotelId == hotelId);
+    }
+
+    [Fact]
+    public async Task AddFavorite_EmptyHotelId_IsRejectedWithoutServerError()
+    {
+        AuthorizeAsClient();
+
+        var response = await _client.PostAsync($"/favorites/{Guid.Empty}", null);
+
+        ((int)response.StatusCode).Should().BeLessThan(500);
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.BadRequest);
     }
 }

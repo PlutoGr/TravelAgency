@@ -14,8 +14,8 @@ public sealed class RemoveFavoriteCommandHandler(
 {
     public async Task<Unit> Handle(RemoveFavoriteCommand command, CancellationToken cancellationToken)
     {
-        var favorite = await favoriteRepository.GetAsync(currentUser.UserId, command.TourId, cancellationToken)
-            ?? throw new NotFoundException($"Favorite for tour '{command.TourId}' was not found.");
+        var favorite = await favoriteRepository.GetByHotelAsync(currentUser.UserId, command.HotelId, cancellationToken)
+            ?? throw new NotFoundException($"Favorite for hotel '{command.HotelId}' was not found.");
 
         favoriteRepository.Remove(favorite);
         await unitOfWork.SaveChangesAsync(cancellationToken);

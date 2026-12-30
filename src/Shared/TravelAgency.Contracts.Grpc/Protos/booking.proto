@@ -12,6 +12,9 @@ service BookingService {
   rpc CountUnfinishedBookings (CountUnfinishedBookingsRequest) returns (CountUnfinishedBookingsResponse);
   rpc ReturnManagerBookingsToQueue (ReturnManagerBookingsToQueueRequest) returns (ReturnManagerBookingsToQueueResponse);
   rpc CountUnfinishedQueueBookings (CountUnfinishedQueueBookingsRequest) returns (CountUnfinishedQueueBookingsResponse);
+  rpc CountTourCleanupLinks (CountTourCleanupLinksRequest) returns (CountTourCleanupLinksResponse);
+  rpc CheckTourSubjectSnapshots (CheckTourSubjectSnapshotsRequest) returns (CheckTourSubjectSnapshotsResponse);
+  rpc CompleteTourCatalogCleanup (CompleteTourCatalogCleanupRequest) returns (CompleteTourCatalogCleanupResponse);
 }
 
 message ValidateBookingAccessRequest {
@@ -52,6 +55,9 @@ message ClientBookingItem {
   string status = 3;
   string assigned_manager_id = 4;
   string created_at = 5;
+  string title = 6;
+  bool tour_removed = 7;
+  string subject_kind = 8;
 }
 
 message GetClientBookingsResponse {
@@ -81,4 +87,32 @@ message CountUnfinishedQueueBookingsRequest {
 
 message CountUnfinishedQueueBookingsResponse {
   int32 count = 1;
+}
+
+message CountTourCleanupLinksRequest {
+  repeated string tour_ids = 1;
+}
+
+message CountTourCleanupLinksResponse {
+  int32 booking_count = 1;
+  int32 favorite_count = 2;
+}
+
+message CheckTourSubjectSnapshotsRequest {
+  repeated string tour_ids = 1;
+}
+
+message CheckTourSubjectSnapshotsResponse {
+  bool complete = 1;
+  int32 missing_count = 2;
+  string reason = 3;
+}
+
+message CompleteTourCatalogCleanupRequest {
+  repeated string tour_ids = 1;
+}
+
+message CompleteTourCatalogCleanupResponse {
+  int32 favorites_removed = 1;
+  int32 bookings_marked = 2;
 }

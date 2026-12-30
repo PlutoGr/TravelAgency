@@ -8,4 +8,7 @@ public sealed record BookingClientView(
     Guid ClientId,
     BookingStatus Status,
     Guid? AssignedManagerId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string Title = "",
+    bool TourRemoved = false,
+    string SubjectKind = "tour");

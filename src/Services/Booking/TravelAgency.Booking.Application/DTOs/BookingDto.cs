@@ -7,7 +7,10 @@ public record BookingSubjectDto(
     string Title,
     DateOnly? StartDate,
     DateOnly? EndDate,
-    int? Nights);
+    int? Nights,
+    bool Removed = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? RemovedText = null);
 
 public record OfferHotelDto(Guid HotelId, string Name, string Country, string Resort, int Stars);
 

@@ -30,8 +30,16 @@ public sealed class CatalogDataSeeder(
 
     public const string Manager2DraftTitle = "Личный черновик второго менеджера";
 
-    public static bool ShouldSeed(IHostEnvironment environment, IConfiguration configuration) =>
-        DemoSeedGate.ShouldSeed(environment, configuration, includeDemoCatalogFlag: true);
+    public static bool ShouldSeed(IHostEnvironment environment, IConfiguration configuration)
+    {
+        // Явное Seeding__DemoCatalog=false запрещает демо-туры даже при ASPNETCORE_SEED_DATA=true.
+        // Identity и Media этот ключ не читают так: их решение остаётся в DemoSeedGate.
+        if (configuration[DemoCatalogKey] is { } flag
+            && string.Equals(flag, "false", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return DemoSeedGate.ShouldSeed(environment, configuration, includeDemoCatalogFlag: true);
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {

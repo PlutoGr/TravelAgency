@@ -2,6 +2,7 @@ using MediatR;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.Exceptions;
+using TravelAgency.Booking.Application.Mapping;
 using TravelAgency.Booking.Domain.Entities;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Shared.Contracts.Abstractions;
@@ -78,7 +79,12 @@ public sealed class ClientCardHandlers(
             bookings
                 .OrderByDescending(b => b.CreatedAt)
                 .ThenByDescending(b => b.Id)
-                .Select(b => new ClientCardBookingDto(b.Id, b.TourId, b.Status, b.CreatedAt))
+                .Select(b => new ClientCardBookingDto(
+                    b.Id,
+                    b.TourId,
+                    b.Status,
+                    b.CreatedAt,
+                    BookingMapper.SubjectOf(b)))
                 .ToList(),
             noteDtos);
     }

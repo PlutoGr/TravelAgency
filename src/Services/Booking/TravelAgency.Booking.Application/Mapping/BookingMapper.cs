@@ -65,6 +65,18 @@ public static class BookingMapper
                 offer?.Nights ?? snapshot.Nights);
         }
 
+        if (booking.SubjectSnapshot is { } subject)
+        {
+            return new BookingSubjectDto(
+                SubjectKinds.Tour,
+                subject.Title,
+                subject.StartDate,
+                subject.EndDate,
+                subject.Nights ?? subject.DurationDays,
+                subject.TourRemoved,
+                subject.TourRemoved ? BookingSubjectSnapshot.TourRemovedText : null);
+        }
+
         return new BookingSubjectDto(
             SubjectKinds.Tour,
             booking.TourTitleSnapshot ?? string.Empty,
@@ -102,7 +114,8 @@ public static class BookingMapper
             favorite.Id,
             favorite.UserId,
             favorite.TourId,
-            favorite.AddedAt);
+            favorite.AddedAt,
+            favorite.HotelId);
 
     public static BookingTourSnapshotDto ToDto(this TourSnapshot snapshot) =>
         new BookingTourSnapshotDto(

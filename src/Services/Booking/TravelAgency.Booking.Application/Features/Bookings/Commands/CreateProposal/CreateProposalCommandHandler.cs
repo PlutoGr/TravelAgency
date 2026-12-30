@@ -34,19 +34,30 @@ public sealed class CreateProposalCommandHandler(
         {
             snapshot = SnapshotFromOffer(booking);
         }
+        else if (booking.SubjectSnapshot is { TourRemoved: true } saved)
+        {
+            snapshot = SnapshotFromSavedTour(booking, saved);
+        }
         else
         {
-            var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
-                booking.TourId.Value, cancellationToken);
+            try
+            {
+                var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
+                    booking.TourId.Value, cancellationToken);
 
-            snapshot = new TourSnapshot(
-                snapshotDto.TourId,
-                snapshotDto.Title,
-                snapshotDto.Description,
-                snapshotDto.Price,
-                snapshotDto.Currency,
-                snapshotDto.DurationDays,
-                snapshotDto.SnapshotTakenAt);
+                snapshot = new TourSnapshot(
+                    snapshotDto.TourId,
+                    snapshotDto.Title,
+                    snapshotDto.Description,
+                    snapshotDto.Price,
+                    snapshotDto.Currency,
+                    snapshotDto.DurationDays,
+                    snapshotDto.SnapshotTakenAt);
+            }
+            catch (TourUnavailableException) when (booking.SubjectSnapshot is not null)
+            {
+                snapshot = SnapshotFromSavedTour(booking, booking.SubjectSnapshot);
+            }
         }
 
         booking.AddProposal(currentUser.UserId, snapshot, command.Request.Notes);
@@ -59,6 +70,18 @@ public sealed class CreateProposalCommandHandler(
         var proposal = booking.Proposals.Last();
         return proposal.ToDto();
     }
+
+    private static TourSnapshot SnapshotFromSavedTour(
+        Domain.Entities.Booking booking,
+        Domain.Entities.BookingSubjectSnapshot saved) =>
+        new(
+            booking.TourId ?? booking.Id,
+            saved.Title,
+            saved.Description,
+            saved.Price,
+            saved.Currency,
+            saved.DurationDays,
+            saved.CreatedAt);
 
     private static TourSnapshot SnapshotFromOffer(Domain.Entities.Booking booking)
     {

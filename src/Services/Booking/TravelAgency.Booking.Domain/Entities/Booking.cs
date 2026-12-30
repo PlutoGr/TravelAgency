@@ -21,6 +21,7 @@ public class Booking
     public string? TourTitleSnapshot { get; private set; }
     public int? TourDurationDaysSnapshot { get; private set; }
     public BookingOfferSnapshot? OfferSnapshot { get; private set; }
+    public BookingSubjectSnapshot? SubjectSnapshot { get; private set; }
     public string? Comment { get; private set; }
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -135,6 +136,21 @@ public class Booking
 
         TourTitleSnapshot = stored;
         TourDurationDaysSnapshot = durationDays;
+    }
+
+    /// <summary>
+    /// Пишет снимок предмета тура. Уже сохранённый снимок не перезаписывается.
+    /// </summary>
+    public void AttachSubjectSnapshot(BookingSubjectSnapshot snapshot)
+    {
+        if (SubjectKind != SubjectKinds.Tour)
+            throw new BookingDomainException("Subject snapshot belongs only to a tour booking.");
+        if (SubjectSnapshot is not null)
+            return;
+
+        SubjectSnapshot = snapshot;
+        if (string.IsNullOrWhiteSpace(TourTitleSnapshot) && !string.IsNullOrWhiteSpace(snapshot.Title))
+            RememberTourSnapshot(snapshot.Title, snapshot.DurationDays);
     }
 
     /// <summary>

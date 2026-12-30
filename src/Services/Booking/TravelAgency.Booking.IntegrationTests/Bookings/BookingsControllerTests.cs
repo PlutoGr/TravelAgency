@@ -344,9 +344,10 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         var proposalRequest = new CreateProposalRequest("notes");
         var response = await _client.PostAsJsonAsync($"/bookings/{created.Id}/proposal", proposalRequest);
 
-        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain("tour-unavailable");
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var proposal = await response.Content.ReadFromJsonAsync<ProposalDto>();
+        proposal.Should().NotBeNull();
+        proposal!.TourSnapshot.Title.Should().Be("Test Tour");
     }
 
     [Fact(Skip = "DbUpdateConcurrencyException with SQLite in-memory across requests; covered by unit tests")]

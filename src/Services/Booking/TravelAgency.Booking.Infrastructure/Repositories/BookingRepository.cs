@@ -21,6 +21,7 @@ public class BookingRepository : IBookingRepository
             .Include(b => b.StatusHistory)
             .Include(b => b.AssignmentHistory)
             .Include(b => b.OfferSnapshot)
+            .Include(b => b.SubjectSnapshot)
             .FirstOrDefaultAsync(b => b.Id == id, ct);
     }
 
@@ -29,6 +30,7 @@ public class BookingRepository : IBookingRepository
         return await _context.Bookings
             .Include(b => b.Proposals)
             .Include(b => b.OfferSnapshot)
+            .Include(b => b.SubjectSnapshot)
             .Where(b => b.ClientId == clientId)
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync(ct);
@@ -40,6 +42,7 @@ public class BookingRepository : IBookingRepository
             .Include(b => b.Proposals)
             .Include(b => b.AssignmentHistory)
             .Include(b => b.OfferSnapshot)
+            .Include(b => b.SubjectSnapshot)
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync(ct);
     }
@@ -69,7 +72,12 @@ public class BookingRepository : IBookingRepository
                 booking.ClientId,
                 booking.Status,
                 booking.AssignedManagerId,
-                booking.CreatedAt))
+                booking.CreatedAt,
+                booking.SubjectSnapshot != null
+                    ? booking.SubjectSnapshot.Title
+                    : booking.TourTitleSnapshot ?? string.Empty,
+                booking.SubjectSnapshot != null && booking.SubjectSnapshot.TourRemoved,
+                booking.SubjectKind))
             .ToListAsync(ct);
     }
 

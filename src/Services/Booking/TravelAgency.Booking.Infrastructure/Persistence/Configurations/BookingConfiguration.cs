@@ -26,6 +26,10 @@ public class BookingConfiguration : IEntityTypeConfiguration<Domain.Entities.Boo
             .WithOne()
             .HasForeignKey<Domain.Entities.BookingOfferSnapshot>(s => s.BookingId)
             .OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(b => b.SubjectSnapshot)
+            .WithOne()
+            .HasForeignKey<Domain.Entities.BookingSubjectSnapshot>(s => s.BookingId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.Property(b => b.TourDurationDaysSnapshot);
         builder.Property(b => b.Comment).HasMaxLength(1000);
         builder.Property(b => b.Status).IsRequired().HasConversion<int>();

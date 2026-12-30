@@ -86,7 +86,7 @@ public class ClientCardHandlerTests
         var empty = await HandleCard();
         empty.Phone.Should().BeNull();
         JsonSerializer.Serialize(empty, WebJson()).Should().NotContain("phone");
-        JsonSerializer.Serialize(empty, WebJson()).Should().NotContain("\"\"");
+        JsonSerializer.Serialize(empty, WebJson()).Should().NotContain("\"phone\":\"\"");
 
         As(ManagerId, AppRoles.Manager);
         StubBookings(closed);
@@ -268,7 +268,7 @@ public class ClientCardHandlerTests
             document.RootElement.GetProperty("notes").ValueKind.Should().Be(JsonValueKind.Array);
             document.RootElement.GetProperty("bookings")[0].GetProperty("status").GetInt32().Should().Be(5);
             document.RootElement.GetProperty("bookings")[0].EnumerateObject().Select(property => property.Name)
-                .Should().BeEquivalentTo("id", "tourId", "status", "createdAt");
+                .Should().BeEquivalentTo("id", "tourId", "status", "createdAt", "subject");
         }
 
         _identity.Setup(client => client.ReadCardProfileAsync(ManagerId, It.IsAny<CancellationToken>()))

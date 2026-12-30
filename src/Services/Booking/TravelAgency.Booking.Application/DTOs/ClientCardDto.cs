@@ -7,7 +7,9 @@ public sealed record ClientCardBookingDto(
     Guid Id,
     Guid? TourId,
     BookingStatus Status,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    BookingSubjectDto? Subject = null);
 
 public sealed record ClientNoteDto(
     Guid Id,

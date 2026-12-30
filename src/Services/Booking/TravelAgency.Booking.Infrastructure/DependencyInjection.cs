@@ -61,6 +61,10 @@ public static class DependencyInjection
         services.AddSingleton(ReadOutboxSettings(configuration));
         services.AddScoped<BookingOutboxDispatcher>();
         services.AddHostedService<BookingOutboxDispatchWorker>();
+        services.AddScoped<TravelAgency.Booking.Application.Snapshots.ITourSubjectSnapshotStore, TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotStore>();
+        services.AddScoped<TravelAgency.Booking.Application.Snapshots.TourSubjectSnapshotFill>();
+        services.AddHostedService<TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker>();
+        services.AddScoped<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore, TravelAgency.Booking.Infrastructure.Cleanup.TourCatalogCleanupStore>();
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
 

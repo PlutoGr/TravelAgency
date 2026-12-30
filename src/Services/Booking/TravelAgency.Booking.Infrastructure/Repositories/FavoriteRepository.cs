@@ -20,6 +20,12 @@ public class FavoriteRepository : IFavoriteRepository
             .FirstOrDefaultAsync(f => f.UserId == userId && f.TourId == tourId, ct);
     }
 
+    public async Task<Favorite?> GetByHotelAsync(Guid userId, Guid hotelId, CancellationToken ct = default)
+    {
+        return await _context.Favorites
+            .FirstOrDefaultAsync(f => f.UserId == userId && f.HotelId == hotelId, ct);
+    }
+
     public async Task<IReadOnlyList<Favorite>> GetByUserIdAsync(Guid userId, CancellationToken ct = default)
     {
         return await _context.Favorites

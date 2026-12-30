@@ -16,6 +16,8 @@ using TravelAgency.Catalog.Infrastructure.Queries;
 using TravelAgency.Catalog.Infrastructure.Repositories;
 using TravelAgency.Catalog.Infrastructure.Seeding;
 using TravelAgency.Catalog.Infrastructure.Time;
+using TravelAgency.Catalog.Infrastructure.Cleanup;
+using TravelAgency.Contracts.Grpc.Booking;
 using TravelAgency.Contracts.Grpc.Media;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
@@ -70,6 +72,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IPublicTourCardQuery, PublicTourCardQuery>();
         services.AddScoped<IDirectionRepository, DirectionRepository>();
         services.AddHostedService<CatalogDataSeeder>();
+        services.AddScoped<TestTourCleanup>();
+        services.AddHostedService<TestTourCleanupWorker>();
 
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
@@ -78,6 +82,10 @@ public static class InfrastructureExtensions
         var mediaGrpcAddress = configuration["GrpcClients:MediaServiceUrl"] ?? "http://media-service:8081";
         services.AddGrpcClient<MediaService.MediaServiceClient>(options => options.Address = new Uri(mediaGrpcAddress));
         services.AddScoped<IMediaFilesClient, MediaFilesGrpcClient>();
+
+        var bookingGrpcAddress = configuration["GrpcClients:BookingServiceUrl"] ?? "http://booking-service:8081";
+        services.AddGrpcClient<BookingService.BookingServiceClient>(options => options.Address = new Uri(bookingGrpcAddress));
+        services.AddScoped<IBookingCleanupClient, BookingCleanupGrpcClient>();
 
         return services;
     }
