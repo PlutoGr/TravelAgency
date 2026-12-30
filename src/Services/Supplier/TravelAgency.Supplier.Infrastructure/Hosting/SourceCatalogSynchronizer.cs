@@ -100,7 +100,7 @@ public sealed class SourceCatalogSynchronizer(
                     AdapterType = section["AdapterType"] ?? code,
                     Name = section["Name"] ?? code,
                     Enabled = bool.TryParse(section["Enabled"], out var enabled) && enabled,
-                    Priority = int.TryParse(section["Priority"], out var priority) ? priority : 90,
+                    Priority = int.TryParse(section["Priority"], out var priority) ? priority : DefaultPriority(section["Kind"]),
                     PerMinuteLimit = int.TryParse(section["PerMinuteLimit"], out var limit) ? limit : 60,
                     MaxConcurrentSearches = int.TryParse(section["MaxConcurrentSearches"], out var concurrent) ? concurrent : 8,
                     DailyBudget = int.TryParse(section["DailyBudget"], out var budget) ? budget : 3000,
@@ -110,6 +110,10 @@ public sealed class SourceCatalogSynchronizer(
                 AddDefaultSchedules(existing);
                 logger.LogInformation("Источник {Source} зарегистрирован из конфигурации", code);
             }
+            else
+            {
+                ApplyHistoricalDemoDefaults(existing, section);
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -117,6 +121,28 @@ public sealed class SourceCatalogSynchronizer(
         var host = scope.ServiceProvider.GetRequiredService<ISourceHost>();
         await host.ReloadAsync(cancellationToken);
         return true;
+    }
+
+    private static int DefaultPriority(string? kind) => kind?.ToLowerInvariant() switch
+    {
+        "operator" => 10,
+        "aggregator" => 50,
+        _ => 90
+    };
+
+    /// <summary>
+    /// Строки демо-источников, оставшиеся с прежними умолчаниями kind=demo и priority=90,
+    /// получают Kind и Priority из конфигурации. Выбор администратора не перезаписывается.
+    /// </summary>
+    private static void ApplyHistoricalDemoDefaults(Source existing, IConfigurationSection section)
+    {
+        if (!string.Equals(existing.Kind, "demo", StringComparison.OrdinalIgnoreCase) || existing.Priority != 90)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(section["Kind"]))
+            existing.Kind = section["Kind"]!;
+        if (int.TryParse(section["Priority"], out var priority))
+            existing.Priority = priority;
     }
 
     private static string SafeTimeZone(string? timeZoneId)

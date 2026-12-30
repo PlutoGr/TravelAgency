@@ -9,6 +9,7 @@ public sealed class HotSessionCache(IOptions<SearchOptions> options, TimeProvide
 {
     private readonly ConcurrentDictionary<Guid, CacheEntry> _sessions = new();
     private readonly ConcurrentDictionary<string, Guid> _byQuery = new(StringComparer.Ordinal);
+    private readonly object _writeLock = new();
 
     public bool TryGet(Guid id, out SearchSession session)
     {
@@ -36,10 +37,23 @@ public sealed class HotSessionCache(IOptions<SearchOptions> options, TimeProvide
 
     public void Put(SearchSession session)
     {
-        var now = clock.GetUtcNow();
-        _sessions[session.Id] = new CacheEntry(session, now);
-        _byQuery[session.QueryKey] = session.Id;
-        EvictIfNeeded();
+        lock (_writeLock)
+        {
+            var now = clock.GetUtcNow();
+            if (_sessions.TryGetValue(session.Id, out var current))
+            {
+                var cached = current.Session;
+                var cachedDone = cached.Status is "completed" or "failed";
+                var nextDone = session.Status is "completed" or "failed";
+                if ((cachedDone && !nextDone)
+                    || (cached.Status == session.Status && cached.Progress > session.Progress))
+                    return;
+            }
+
+            _sessions[session.Id] = new CacheEntry(session, now);
+            _byQuery[session.QueryKey] = session.Id;
+            EvictIfNeeded();
+        }
     }
 
     public void Remove(Guid id)

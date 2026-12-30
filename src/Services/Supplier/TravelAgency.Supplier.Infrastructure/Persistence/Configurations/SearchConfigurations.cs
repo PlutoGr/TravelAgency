@@ -18,6 +18,7 @@ public sealed class SearchSessionConfiguration : IEntityTypeConfiguration<Search
         builder.Property(x => x.SourceStates).HasColumnName("source_states").HasColumnType("jsonb").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at");
         builder.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+        builder.Property(x => x.NextOfferSeq).HasColumnName("next_offer_seq");
         builder.HasIndex(x => x.QueryKey);
         builder.HasIndex(x => x.ExpiresAt);
     }
@@ -42,9 +43,12 @@ public sealed class SearchOfferConfiguration : IEntityTypeConfiguration<SearchOf
         builder.Property(x => x.ActualizedJson).HasColumnName("actualized_json").HasColumnType("jsonb");
         builder.Property(x => x.ActualizedUntil).HasColumnName("actualized_until");
         builder.Property(x => x.ReceivedAt).HasColumnName("received_at");
+        builder.Property(x => x.ArrivalSeq).HasColumnName("arrival_seq");
         builder.HasIndex(x => new { x.SessionId, x.PriceRub });
         builder.HasIndex(x => new { x.SessionId, x.MergeKey });
+        builder.HasIndex(x => new { x.SessionId, x.MergeKey, x.SourceId }).IsUnique();
         builder.HasIndex(x => new { x.SessionId, x.FoldKey });
+        builder.HasIndex(x => new { x.SessionId, x.ArrivalSeq });
         builder.HasOne<SearchSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
     }
 }

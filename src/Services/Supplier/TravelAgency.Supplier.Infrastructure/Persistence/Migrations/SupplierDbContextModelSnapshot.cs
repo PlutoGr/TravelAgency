@@ -365,6 +365,10 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("actualized_until");
 
+                    b.Property<long>("ArrivalSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("arrival_seq");
+
                     b.Property<string>("FoldKey")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -414,11 +418,16 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasKey("OfferId");
 
+                    b.HasIndex("SessionId", "ArrivalSeq");
+
                     b.HasIndex("SessionId", "FoldKey");
 
                     b.HasIndex("SessionId", "MergeKey");
 
                     b.HasIndex("SessionId", "PriceRub");
+
+                    b.HasIndex("SessionId", "MergeKey", "SourceId")
+                        .IsUnique();
 
                     b.ToTable("search_offers", (string)null);
                 });
@@ -436,6 +445,10 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<long>("NextOfferSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("next_offer_seq");
 
                     b.Property<int>("Progress")
                         .HasColumnType("integer")

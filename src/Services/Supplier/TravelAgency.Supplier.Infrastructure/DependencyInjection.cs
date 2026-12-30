@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Globalization;
 using TravelAgency.Supplier.Adapters.DemoAggregator;
+using TravelAgency.Supplier.Adapters.DemoPricelist;
 using TravelAgency.Supplier.Application;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Admin;
@@ -61,6 +62,7 @@ public static class DependencyInjection
 
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<ISourceAdapter>(sp => CreateDemoAggregator(configuration, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ISourceAdapter>(sp => CreateDemoPricelist(configuration, sp.GetRequiredService<TimeProvider>()));
         services.AddHttpContextAccessor();
         services.AddCurrentUserService();
 
@@ -107,6 +109,28 @@ public static class DependencyInjection
             : 0;
         return new DemoAggregatorAdapter(
             new DemoAggregatorOptions
+            {
+                Seed = seed,
+                ResponseLatencyMs = latency,
+                ErrorShare = errorShare
+            },
+            clock);
+    }
+
+    private static DemoPricelistAdapter CreateDemoPricelist(IConfiguration configuration, TimeProvider clock)
+    {
+        var section = configuration.GetSection("Sources:demo-pricelist");
+        var seed = int.TryParse(section["Seed"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeed)
+            ? parsedSeed
+            : DemoPricelistOptions.DefaultSeed;
+        var latency = int.TryParse(section["ResponseLatencyMs"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLatency)
+            ? Math.Max(0, parsedLatency)
+            : 0;
+        var errorShare = double.TryParse(section["ErrorShare"], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedShare)
+            ? Math.Clamp(parsedShare, 0, 1)
+            : 0;
+        return new DemoPricelistAdapter(
+            new DemoPricelistOptions
             {
                 Seed = seed,
                 ResponseLatencyMs = latency,
