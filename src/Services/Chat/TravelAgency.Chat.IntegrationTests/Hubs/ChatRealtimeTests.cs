@@ -762,6 +762,9 @@ public sealed class ChatRealtimeTests : IAsyncLifetime
     {
         var live = LiveConnection.Open(factory, userId, role, sessionVersion);
         await live.Connection.StartAsync();
+        // StartAsync завершается после handshake. OnConnectedAsync ещё может не записать
+        // соединение в реестр и в группы ролей, и Presence уйдёт мимо.
+        await live.Connection.InvokeAsync("LeaveConversation", Guid.Empty);
         return live;
     }
 
