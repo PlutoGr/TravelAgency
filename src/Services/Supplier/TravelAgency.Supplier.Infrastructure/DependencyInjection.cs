@@ -20,6 +20,8 @@ using TravelAgency.Supplier.Infrastructure.Persistence;
 using TravelAgency.Supplier.Infrastructure.PriceFrom;
 using TravelAgency.Supplier.Infrastructure.References;
 using TravelAgency.Supplier.Infrastructure.Search;
+using TravelAgency.Supplier.Infrastructure.Showcase;
+using TravelAgency.Supplier.Application.Showcase;
 using TravelAgency.Shared.Infrastructure.Extensions;
 
 namespace TravelAgency.Supplier.Infrastructure;
@@ -86,11 +88,14 @@ public static class DependencyInjection
         services.AddSingleton<IPriceFromCollector, PriceFromCollector>();
         services.AddSingleton<IHotelCatalog, HotelCatalog>();
         services.AddSingleton<PriceFromCleanup>();
+        services.AddScoped<IShowcaseStore, ShowcaseStore>();
+        services.AddSingleton<ShowcaseExpiry>();
         services.AddHostedService<SourceCatalogSynchronizer>();
         services.AddHostedService<SourceSchedulerWorker>();
         services.AddHostedService<SearchWorker>();
         services.AddHostedService<SearchCleanupWorker>();
         services.AddHostedService<PriceFromCleanupWorker>();
+        services.AddHostedService<ShowcaseExpiryWorker>();
 
         return services;
     }

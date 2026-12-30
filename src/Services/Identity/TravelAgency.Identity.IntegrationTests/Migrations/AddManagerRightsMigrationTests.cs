@@ -51,7 +51,11 @@ public class AddManagerRightsMigrationTests : IAsyncLifetime
         await using (var db = new IdentityDbContext(_options))
         {
             var manager = await db.ManagerRights.AsNoTracking().SingleAsync(row => row.UserId == managerId);
-            manager.ReadCodes().Should().Equal(ManagerRights.ExistingManagers);
+            manager.ReadCodes().Should().Equal(
+            [
+                .. ManagerRights.ExistingManagers,
+                ManagerRights.Showcase
+            ]);
             manager.ShowcaseGrant.Should().BeTrue();
             (await db.ManagerRights.CountAsync(row => row.UserId == adminId)).Should().Be(0);
             (await db.ManagerRights.CountAsync(row => row.UserId == clientId)).Should().Be(0);

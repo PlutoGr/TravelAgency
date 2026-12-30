@@ -62,6 +62,8 @@ public sealed class CrossSourceApiFactory : WebApplicationFactory<Program>, IAsy
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
             DELETE FROM price_from;
+            DELETE FROM showcase_direction_log;
+            DELETE FROM showcase_direction_suggestions;
             DELETE FROM showcase_direction_days;
             DELETE FROM showcase_directions;
             DELETE FROM search_offers;

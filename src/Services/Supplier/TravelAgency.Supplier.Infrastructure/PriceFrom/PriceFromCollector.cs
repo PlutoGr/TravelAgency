@@ -56,7 +56,9 @@ public sealed class PriceFromCollector(
 
         for (var i = 0; i < directions.Count; i++)
         {
-            var direction = directions[i];
+            var direction = await ReloadCollectableAsync(directions[i].Id, sourceId, today, cancellationToken);
+            if (direction is null)
+                continue;
             try
             {
                 var collected = hotOffers
@@ -72,7 +74,11 @@ public sealed class PriceFromCollector(
             catch (SourceBudgetExceededException)
             {
                 for (var rest = i; rest < directions.Count; rest++)
-                    await MarkWaitingAsync(directions[rest].Id, source.Id, day, waiting: true, cancellationToken);
+                {
+                    var pending = await ReloadCollectableAsync(directions[rest].Id, sourceId, today, cancellationToken);
+                    if (pending is not null)
+                        await MarkWaitingAsync(pending.Id, source.Id, day, waiting: true, cancellationToken);
+                }
                 logger.LogInformation(
                     "Фоновый сбор источника {Source} остановлен: доля бюджета исчерпана на направлении {Direction}",
                     source.Code, direction.Id);
@@ -250,6 +256,24 @@ public sealed class PriceFromCollector(
             .OrderBy(d => d.Position)
             .ThenBy(d => d.Id)
             .ToListAsync(ct);
+    }
+
+    private async Task<ShowcaseDirection?> ReloadCollectableAsync(
+        Guid directionId, Guid sourceId, DateOnly today, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var direction = await db.ShowcaseDirections.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == directionId, ct);
+        if (direction is null
+            || !direction.Enabled
+            || (direction.SourceId != null && direction.SourceId != sourceId)
+            || (direction.ValidUntil != null && direction.ValidUntil < today))
+        {
+            return null;
+        }
+
+        return direction;
     }
 
     private async Task<MappedDirection?> MapDirectionAsync(Guid sourceId, ShowcaseDirection direction, CancellationToken ct)

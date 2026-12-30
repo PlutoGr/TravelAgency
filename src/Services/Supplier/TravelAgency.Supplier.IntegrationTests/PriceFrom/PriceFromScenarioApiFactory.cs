@@ -78,6 +78,8 @@ public sealed class PriceFromScenarioApiFactory : WebApplicationFactory<Program>
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
+            DELETE FROM showcase_direction_log;
+            DELETE FROM showcase_direction_suggestions;
             DELETE FROM price_from;
             DELETE FROM showcase_direction_days;
             DELETE FROM showcase_directions;
