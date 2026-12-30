@@ -195,7 +195,7 @@ public sealed class SearchService : ISearchService
             {
                 await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
                 var locked = await db.SearchSessions
-                    .FromSqlInterpolated($"SELECT * FROM search_sessions WHERE id = ${searchId} FOR UPDATE")
+                    .FromSqlInterpolated($"SELECT * FROM search_sessions WHERE id = {searchId} FOR UPDATE")
                     .FirstOrDefaultAsync(cancellationToken);
                 if (locked is not null)
                 {
@@ -1043,7 +1043,7 @@ public sealed class SearchService : ISearchService
     }
 
     private static string FormatCursor(long seq, Guid offerId, DateTimeOffset readAt)
-        => string.Create(CultureInfo.InvariantCulture, $"${seq}_${offerId:N}_${readAt.UtcTicks}");
+        => string.Create(CultureInfo.InvariantCulture, $"{seq}_{offerId:N}_{readAt.UtcTicks}");
 
     private static DateTimeOffset? CursorTime(string after)
     {
