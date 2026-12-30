@@ -42,6 +42,34 @@ public sealed class HotSessionCache(IOptions<SearchOptions> options, TimeProvide
         EvictIfNeeded();
     }
 
+    public void PutIfNewer(SearchSession session)
+    {
+        var now = clock.GetUtcNow();
+        _sessions.AddOrUpdate(
+            session.Id,
+            _ => new CacheEntry(session, now),
+            (_, existing) => KeepCurrent(existing.Session, session)
+                ? Touch(existing, now)
+                : new CacheEntry(session, now));
+        _byQuery[session.QueryKey] = session.Id;
+        EvictIfNeeded();
+    }
+
+    private static CacheEntry Touch(CacheEntry entry, DateTimeOffset now)
+    {
+        entry.LastAccess = now;
+        return entry;
+    }
+
+    private static bool KeepCurrent(SearchSession current, SearchSession incoming)
+    {
+        if (IsTerminal(current.Status) && !IsTerminal(incoming.Status))
+            return true;
+        return incoming.Progress < current.Progress;
+    }
+
+    private static bool IsTerminal(string status) => status is "completed" or "failed";
+
     public void Remove(Guid id)
     {
         if (_sessions.TryRemove(id, out var entry))

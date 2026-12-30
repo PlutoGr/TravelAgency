@@ -192,6 +192,80 @@ public sealed class ParallelMergeScenarioTests : IClassFixture<ParallelMergeApiF
     }
 
     [Fact]
+    public async Task Actualize_Returns404_WhenParallelPollReplacesTheOffer()
+    {
+        await PrepareAsync();
+        _factory.Priority.FailStart = true;
+        _factory.Other.CustomOffers = [_factory.Other.Offer("OP1", 90_000, "other-1")];
+        _factory.Other.SecondPollOffers = [_factory.Other.Offer("OP1", 60_000, "other-2")];
+        _factory.Other.HoldAfterFirstPoll = true;
+        _factory.Other.HoldActualize = true;
+        using var client = _factory.CreateClient();
+        var searchId = await StartSearchAsync(client);
+
+        SearchPageDto? first = null;
+        for (var i = 0; i < 250; i++)
+        {
+            first = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+            if (first is { Offers.Count: > 0 })
+                break;
+            await Task.Delay(20);
+        }
+
+        var offerId = first!.Offers.Should().ContainSingle().Subject.OfferId;
+        using var user = Client();
+        var actualize = user.PostAsync($"/supply/offers/{offerId}/actualize", null);
+        await _factory.Other.ActualizeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _factory.Other.Release.TrySetResult();
+        await WaitCompletedAsync(client, searchId);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            (await db.SearchOffers.AnyAsync(o => o.OfferId == offerId)).Should().BeFalse();
+        }
+
+        _factory.Other.ActualizeRelease.TrySetResult();
+        var response = await actualize;
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Snapshot_ReturnsNotFound_WhenParallelPollReplacesTheOffer()
+    {
+        await PrepareAsync();
+        _factory.Priority.FailStart = true;
+        _factory.Other.CustomOffers = [_factory.Other.Offer("OP1", 90_000, "other-1")];
+        _factory.Other.SecondPollOffers = [_factory.Other.Offer("OP1", 60_000, "other-2")];
+        _factory.Other.HoldAfterFirstPoll = true;
+        _factory.Other.HoldActualize = true;
+        using var client = _factory.CreateClient();
+        var searchId = await StartSearchAsync(client);
+
+        SearchPageDto? first = null;
+        for (var i = 0; i < 250; i++)
+        {
+            first = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+            if (first is { Offers.Count: > 0 })
+                break;
+            await Task.Delay(20);
+        }
+
+        var offerId = first!.Offers.Should().ContainSingle().Subject.OfferId;
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var search = scope.ServiceProvider.GetRequiredService<TravelAgency.Supplier.Application.Search.ISearchService>();
+        var snapshot = search.GetOfferSnapshotAsync(offerId, actualize: true, adults: 2, [], CancellationToken.None, Guid.NewGuid());
+        await _factory.Other.ActualizeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _factory.Other.Release.TrySetResult();
+        await WaitCompletedAsync(client, searchId);
+        _factory.Other.ActualizeRelease.TrySetResult();
+
+        var result = await snapshot;
+        result.Status.Should().Be(TravelAgency.Supplier.Application.Search.OfferSnapshotLookupStatus.NotFound);
+    }
+
+    [Fact]
     public async Task Poll_ReplacesEarlierOfferOfSameSource_WithCheaperOffer()
     {
         await PrepareAsync();
@@ -313,6 +387,14 @@ public sealed class ParallelMergeScenarioTests : IClassFixture<ParallelMergeApiF
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Helpers.JwtTokenHelper.GenerateToken(Guid.NewGuid(), TravelAgency.Shared.Contracts.Authorization.AppRoles.Admin));
+        return client;
+    }
+
+    private HttpClient Client()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Helpers.JwtTokenHelper.GenerateToken(Guid.NewGuid(), TravelAgency.Shared.Contracts.Authorization.AppRoles.Client));
         return client;
     }
 

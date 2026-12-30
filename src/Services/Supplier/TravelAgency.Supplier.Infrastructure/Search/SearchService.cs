@@ -266,6 +266,9 @@ public sealed class SearchService : ISearchService
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockSessionAsync(db, offer.SessionId, cancellationToken);
+        await ReloadOfferOrThrowAsync(db, offer, cancellationToken);
+        staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
+            ?? throw new NotFoundException("Предложение не найдено.");
 
         var dto = new ActualizeDto(
             result.Status.ToString(),
@@ -300,6 +303,14 @@ public sealed class SearchService : ISearchService
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM search_sessions WHERE id = {sessionId} FOR UPDATE",
             cancellationToken);
+    }
+
+    private static async Task ReloadOfferOrThrowAsync(
+        SupplierDbContext db, SearchOffer offer, CancellationToken cancellationToken)
+    {
+        await db.Entry(offer).ReloadAsync(cancellationToken);
+        if (db.Entry(offer).State == EntityState.Detached)
+            throw new NotFoundException("Предложение не найдено.");
     }
 
     public async Task<OfferSnapshotLookup> GetOfferSnapshotAsync(
@@ -359,6 +370,10 @@ public sealed class SearchService : ISearchService
                     confirmed = true;
                 }
             }
+            catch (NotFoundException)
+            {
+                return new OfferSnapshotLookup(OfferSnapshotLookupStatus.NotFound, null);
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _metrics.RecordActualize("failed");
@@ -366,6 +381,8 @@ public sealed class SearchService : ISearchService
                 actualized = null;
                 actualizedAt = null;
                 await db.Entry(offer).ReloadAsync(cancellationToken);
+                if (db.Entry(offer).State == EntityState.Detached)
+                    return new OfferSnapshotLookup(OfferSnapshotLookupStatus.NotFound, null);
             }
         }
 
@@ -426,53 +443,50 @@ public sealed class SearchService : ISearchService
             (adapter, ct) => adapter.ActualizeAsync(new SourceOfferRef(staff.SourceOfferRef), ct),
             cancellationToken);
 
-        var dto = new ActualizeDto(
-            result.Status.ToString(),
-            result.TotalPrice ?? result.Offer?.PriceRub ?? result.Offer?.Price ?? offer.PriceRub,
-            result.Flights.Select(f => new FlightDto(
-                f.Direction, f.Carrier, f.FlightNumber, f.FromAirport, f.ToAirport, f.DepartsAtLocal, f.ArrivesAtLocal)).ToList(),
-            result.Surcharges.Select(s => new SurchargeDto(s.Name, s.Amount, s.Currency)).ToList(),
-            AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown),
-            FlightAvailabilityText(result.Offer));
-
-        var previousPrice = offer.PriceRub;
-        var previousPublic = offer.PublicJson;
-        var previousStaff = offer.StaffJson;
-        var previousActualizedJson = offer.ActualizedJson;
-        var previousUntil = offer.ActualizedUntil;
-        offer.ActualizedJson = JsonSerializer.Serialize(dto, Json);
-        offer.ActualizedUntil = now.AddMinutes(_options.ActualizeCacheMinutes);
-        if (result.Offer is not null)
-        {
-            offer.PriceRub = result.Offer.PriceRub ?? result.Offer.Price;
-            var publicOffer = JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)
-                ?? throw new NotFoundException("Предложение не найдено.");
-            offer.PublicJson = JsonSerializer.Serialize(
-                publicOffer with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
-            offer.StaffJson = JsonSerializer.Serialize(
-                staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
-        }
-
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
             await LockSessionAsync(db, offer.SessionId, cancellationToken);
+            await ReloadOfferOrThrowAsync(db, offer, cancellationToken);
+            staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
+                ?? throw new NotFoundException("Предложение не найдено.");
+
+            var dto = new ActualizeDto(
+                result.Status.ToString(),
+                result.TotalPrice ?? result.Offer?.PriceRub ?? result.Offer?.Price ?? offer.PriceRub,
+                result.Flights.Select(f => new FlightDto(
+                    f.Direction, f.Carrier, f.FlightNumber, f.FromAirport, f.ToAirport, f.DepartsAtLocal, f.ArrivesAtLocal)).ToList(),
+                result.Surcharges.Select(s => new SurchargeDto(s.Name, s.Amount, s.Currency)).ToList(),
+                AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown),
+                FlightAvailabilityText(result.Offer));
+
+            offer.ActualizedJson = JsonSerializer.Serialize(dto, Json);
+            offer.ActualizedUntil = now.AddMinutes(_options.ActualizeCacheMinutes);
+            if (result.Offer is not null)
+            {
+                offer.PriceRub = result.Offer.PriceRub ?? result.Offer.Price;
+                var publicOffer = JsonSerializer.Deserialize<OfferPublicDto>(offer.PublicJson, Json)
+                    ?? throw new NotFoundException("Предложение не найдено.");
+                offer.PublicJson = JsonSerializer.Serialize(
+                    publicOffer with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
+                offer.StaffJson = JsonSerializer.Serialize(
+                    staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
+            _metrics.RecordActualize(result.Status.ToString());
+            return dto;
+        }
+        catch (NotFoundException)
+        {
+            throw;
         }
         catch
         {
-            offer.PriceRub = previousPrice;
-            offer.PublicJson = previousPublic;
-            offer.StaffJson = previousStaff;
-            offer.ActualizedJson = previousActualizedJson;
-            offer.ActualizedUntil = previousUntil;
-            db.Entry(offer).State = EntityState.Unchanged;
+            await db.Entry(offer).ReloadAsync(cancellationToken);
             throw;
         }
-
-        _metrics.RecordActualize(result.Status.ToString());
-        return dto;
     }
 
     private async Task<OfferSnapshotData> BuildSnapshotAsync(
@@ -1044,7 +1058,7 @@ public sealed class SearchService : ISearchService
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Progress, progress), cancellationToken);
         var session = await db.SearchSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
         if (session is not null)
-            _cache.Put(session);
+            _cache.PutIfNewer(session);
     }
 
     private async Task CompleteAsync(Guid sessionId, int progress, string status, CancellationToken cancellationToken)

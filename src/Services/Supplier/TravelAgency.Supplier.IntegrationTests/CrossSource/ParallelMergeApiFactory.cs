@@ -185,9 +185,13 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
     public SourceCapabilities Capabilities { get; }
     public TaskCompletionSource Started { get; private set; } = NewSignal();
     public TaskCompletionSource Release { get; set; } = NewSignal();
+    public TaskCompletionSource ActualizeStarted { get; private set; } = NewSignal();
+    public TaskCompletionSource ActualizeRelease { get; set; } = NewSignal();
     public bool HoldStart { get; set; }
     public bool FailStart { get; set; }
     public bool HangPoll { get; set; }
+    public bool HoldAfterFirstPoll { get; set; }
+    public bool HoldActualize { get; set; }
     public decimal Price { get; set; } = 80_000;
     public string OperatorCode { get; set; } = "OP1";
     public IReadOnlyList<SourceOffer>? CustomOffers { get; set; }
@@ -201,9 +205,13 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
         _today = today;
         Started = NewSignal();
         Release = NewSignal();
+        ActualizeStarted = NewSignal();
+        ActualizeRelease = NewSignal();
         HoldStart = false;
         FailStart = false;
         HangPoll = false;
+        HoldAfterFirstPoll = false;
+        HoldActualize = false;
         Price = 80_000;
         OperatorCode = "OP1";
         CustomOffers = null;
@@ -246,9 +254,13 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
         if (HangPoll)
             await Release.Task.WaitAsync(ct);
         if (SecondPollOffers is not null)
-            return Volatile.Read(ref PollCalls) == 1
-                ? new SearchPoll(50, false, CustomOffers ?? [], null)
-                : new SearchPoll(100, true, SecondPollOffers, null);
+        {
+            if (Volatile.Read(ref PollCalls) == 1)
+                return new SearchPoll(50, false, CustomOffers ?? [], null);
+            if (HoldAfterFirstPoll)
+                await Release.Task.WaitAsync(ct);
+            return new SearchPoll(100, true, SecondPollOffers, null);
+        }
         if (CustomOffers is not null)
             return new SearchPoll(100, true, CustomOffers, null);
         var offer = Offer(OperatorCode, Price, AdapterType + "-ref");
@@ -261,8 +273,13 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
     public Task<HotOfferPage> GetHotOffersAsync(HotOfferScope scope, CancellationToken ct)
         => Task.FromResult(new HotOfferPage([]));
 
-    public Task<ActualizeResult> ActualizeAsync(SourceOfferRef offer, CancellationToken ct)
-        => Task.FromResult(new ActualizeResult(ActualizeStatus.Confirmed, Offer(OperatorCode, Price, offer.Value), [], [], Price, "RUB"));
+    public async Task<ActualizeResult> ActualizeAsync(SourceOfferRef offer, CancellationToken ct)
+    {
+        ActualizeStarted.TrySetResult();
+        if (HoldActualize)
+            await ActualizeRelease.Task.WaitAsync(ct);
+        return new ActualizeResult(ActualizeStatus.Confirmed, Offer(OperatorCode, Price, offer.Value), [], [], Price, "RUB");
+    }
 
     public Task<SourceHealth> CheckHealthAsync(CancellationToken ct)
         => Task.FromResult(new SourceHealth(true, null));
