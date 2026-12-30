@@ -239,6 +239,9 @@ public sealed class ChatAccessRealtimeTests : IAsyncLifetime
             live.Presence.Enqueue((subject, online)));
         connection.On<Guid, string, string>("Typing", (id, _, _) => live.Typing.Enqueue(id));
         await connection.StartAsync();
+        // StartAsync завершается после handshake. OnConnectedAsync ещё может не записать
+        // сотрудника в реестр, и Presence клиента уйдёт мимо этого соединения.
+        await connection.InvokeAsync("LeaveConversation", Guid.Empty);
         return live;
     }
 
