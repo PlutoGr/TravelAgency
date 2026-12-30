@@ -16,13 +16,21 @@ public sealed class ShowcaseExpiry(IServiceScopeFactory scopes, TimeProvider clo
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         var sources = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, cancellationToken);
-        var directions = await db.ShowcaseDirections
+        var ids = await db.ShowcaseDirections
             .Where(d => d.Enabled && d.ValidUntil != null)
+            .Select(d => d.Id)
             .ToListAsync(cancellationToken);
 
         var now = clock.GetUtcNow();
-        foreach (var direction in directions)
+        foreach (var id in ids)
         {
+            var direction = await db.ShowcaseDirections.FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
+            if (direction is null)
+                continue;
+            await db.Entry(direction).ReloadAsync(cancellationToken);
+            if (!direction.Enabled)
+                continue;
+
             var today = LocalDay(direction, sources);
             if (!ShowcaseDirectionRules.IsExpired(direction.ValidUntil, today))
                 continue;

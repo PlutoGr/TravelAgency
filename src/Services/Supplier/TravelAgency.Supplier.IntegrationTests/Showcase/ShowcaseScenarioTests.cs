@@ -693,6 +693,33 @@ public sealed class ShowcaseScenarioTests : IClassFixture<ShowcaseScenarioApiFac
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task IncompletePut_AndCreateWithPastValidUntil_AreRejected()
+    {
+        await PrepareCatalogAsync();
+        var ids = await CatalogAsync();
+        using var staff = Staff();
+        var created = await CreateAsync(staff, ids, sourceId: _factory.SourceId);
+
+        var incomplete = await staff.PutAsJsonAsync($"/supply/staff/showcase/directions/{created.Id}", new { note = "без дат" });
+        incomplete.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var unchanged = (await ListAsync(staff)).Items.Single(i => i.Id == created.Id);
+        unchanged.DepartureFrom.Should().Be(created.DepartureFrom);
+        unchanged.DepartureTo.Should().Be(created.DepartureTo);
+        unchanged.Enabled.Should().BeTrue();
+
+        var expired = await staff.PostAsJsonAsync("/supply/staff/showcase/directions", new
+        {
+            sourceId = _factory.SourceId,
+            countryId = ids.CountryId,
+            departureCityId = ids.LedCityId,
+            validUntil = _factory.Today.AddDays(-1),
+            enabled = true
+        });
+        expired.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await DirectionCountAsync()).Should().Be(1);
+    }
+
     private async Task PrepareCatalogAsync()
     {
         await _factory.ResetAsync();

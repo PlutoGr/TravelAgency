@@ -18,7 +18,11 @@ public sealed class CreateDirectionHandler(IShowcaseStore store) : IRequestHandl
 public sealed class UpdateDirectionHandler(IShowcaseStore store) : IRequestHandler<UpdateDirectionCommand, ShowcaseDirectionDto>
 {
     public Task<ShowcaseDirectionDto> Handle(UpdateDirectionCommand request, CancellationToken cancellationToken)
-        => store.UpdateAsync(request.Id, request.Request, cancellationToken);
+    {
+        if (request.Request.DepartureFrom is null || request.Request.DepartureTo is null || request.Request.Enabled is null)
+            throw new AppValidationException("Нужны даты вылета «с», «по» и признак включения.");
+        return store.UpdateAsync(request.Id, request.Request, cancellationToken);
+    }
 }
 
 public sealed class DisableDirectionHandler(IShowcaseStore store) : IRequestHandler<DisableDirectionCommand, ShowcaseDirectionDto>

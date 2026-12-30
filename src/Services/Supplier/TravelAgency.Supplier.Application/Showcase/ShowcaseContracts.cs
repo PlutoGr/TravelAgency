@@ -15,11 +15,11 @@ public sealed record CreateDirectionRequest(
 
 public sealed record UpdateDirectionRequest(
     Guid? ResortId,
-    DateOnly DepartureFrom,
-    DateOnly DepartureTo,
+    DateOnly? DepartureFrom,
+    DateOnly? DepartureTo,
     DateOnly? ValidUntil,
     string? Note,
-    bool Enabled);
+    bool? Enabled);
 
 public sealed record ReorderDirectionsRequest(IReadOnlyList<Guid>? Ids);
 

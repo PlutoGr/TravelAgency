@@ -74,7 +74,11 @@ public sealed class PriceFromCollector(
             catch (SourceBudgetExceededException)
             {
                 for (var rest = i; rest < directions.Count; rest++)
-                    await MarkWaitingAsync(directions[rest].Id, source.Id, day, waiting: true, cancellationToken);
+                {
+                    var pending = await ReloadCollectableAsync(directions[rest].Id, sourceId, today, cancellationToken);
+                    if (pending is not null)
+                        await MarkWaitingAsync(pending.Id, source.Id, day, waiting: true, cancellationToken);
+                }
                 logger.LogInformation(
                     "Фоновый сбор источника {Source} остановлен: доля бюджета исчерпана на направлении {Direction}",
                     source.Code, direction.Id);

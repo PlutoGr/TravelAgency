@@ -40,6 +40,9 @@ public sealed class ShowcaseStore(
         var today = await TodayAsync(request.SourceId, cancellationToken);
         var range = ShowcaseDirectionRules.ResolveDepartureRange(request.DepartureFrom, request.DepartureTo, today);
         ThrowIfInvalid(range.From, range.To, request.Note);
+        var enabled = request.Enabled ?? true;
+        if (enabled && ShowcaseDirectionRules.IsExpired(request.ValidUntil, today))
+            throw new ConflictException("Нельзя включить направление с прошедшим сроком. Продлите или уберите дату «актуально до».");
 
         var now = clock.GetUtcNow();
         var position = await db.ShowcaseDirections.Select(d => (int?)d.Position).MaxAsync(cancellationToken) ?? 0;
@@ -52,7 +55,7 @@ public sealed class ShowcaseStore(
             ResortId = request.ResortId,
             DepartureFrom = range.From,
             DepartureTo = range.To,
-            Enabled = request.Enabled ?? true,
+            Enabled = enabled,
             ValidUntil = request.ValidUntil,
             Position = position + 1,
             Origin = origin,
@@ -74,20 +77,23 @@ public sealed class ShowcaseStore(
         var direction = await db.ShowcaseDirections.FirstOrDefaultAsync(d => d.Id == id, cancellationToken)
             ?? throw new NotFoundException("Направление не найдено.");
         await ValidateDictionariesAsync(direction.SourceId, direction.CountryId, direction.DepartureCityId, request.ResortId, cancellationToken);
-        ThrowIfInvalid(request.DepartureFrom, request.DepartureTo, request.Note);
+        var departureFrom = request.DepartureFrom!.Value;
+        var departureTo = request.DepartureTo!.Value;
+        var enabled = request.Enabled!.Value;
+        ThrowIfInvalid(departureFrom, departureTo, request.Note);
 
         var today = await TodayAsync(direction.SourceId, cancellationToken);
         var expiredAfter = ShowcaseDirectionRules.IsExpired(request.ValidUntil, today);
-        if (request.Enabled && expiredAfter)
+        if (enabled && expiredAfter)
             throw new ConflictException("Нельзя включить направление с прошедшим сроком. Продлите или уберите дату «актуально до».");
 
         var before = Clone(direction);
         direction.ResortId = request.ResortId;
-        direction.DepartureFrom = request.DepartureFrom;
-        direction.DepartureTo = request.DepartureTo;
+        direction.DepartureFrom = departureFrom;
+        direction.DepartureTo = departureTo;
         direction.ValidUntil = request.ValidUntil;
         direction.Note = NormalizeNote(request.Note);
-        direction.Enabled = request.Enabled;
+        direction.Enabled = enabled;
 
         Touch(direction);
         AddLog(direction.Id, "updated", before, direction);
@@ -446,7 +452,7 @@ public sealed class ShowcaseStore(
         {
             var today = TodayOf(direction, sourceMap);
             var expired = ShowcaseDirectionRules.IsExpired(direction.ValidUntil, today);
-            var dayRows = days.Where(d => d.DirectionId == direction.Id && d.Day == today).ToList();
+            var dayRows = days.Where(d => d.DirectionId == direction.Id && IsCurrentSourceDay(d, sourceMap)).ToList();
             var used = dayRows.Sum(d => d.RequestsUsed);
             var waiting = dayRows.Any(d => d.Waiting);
             var limit = BackgroundLimit(direction, sources);
@@ -513,6 +519,14 @@ public sealed class ShowcaseStore(
         if (direction.SourceId is { } id && sources.TryGetValue(id, out var source))
             zone = source.BudgetTimezone;
         return BudgetCalendar.LocalDay(clock, zone);
+    }
+
+    private bool IsCurrentSourceDay(ShowcaseDirectionDay day, IReadOnlyDictionary<Guid, Source> sources)
+    {
+        var zone = sources.TryGetValue(day.SourceId, out var source)
+            ? source.BudgetTimezone
+            : ShowcaseDirectionRules.DefaultTimeZone;
+        return day.Day == BudgetCalendar.LocalDay(clock, zone);
     }
 
     private static int BackgroundLimit(ShowcaseDirection direction, IReadOnlyList<Source> sources)
