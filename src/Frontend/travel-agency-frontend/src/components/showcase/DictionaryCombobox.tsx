@@ -37,7 +37,14 @@ export default function DictionaryCombobox({
   const anchorRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [box, setBox] = useState({ top: 0, left: 0, width: 0 });
+  const [box, setBox] = useState({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 0,
+    maxHeight: 192,
+    placeBelow: true,
+  });
 
   const filtered = useMemo(() => {
     const query = text.trim().toLowerCase();
@@ -52,14 +59,39 @@ export default function DictionaryCombobox({
     function place() {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
-      setBox({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+      const viewport = window.visualViewport;
+      const viewTop = viewport?.offsetTop ?? 0;
+      const viewLeft = viewport?.offsetLeft ?? 0;
+      const viewHeight = viewport?.height ?? window.innerHeight;
+      const viewWidth = viewport?.width ?? window.innerWidth;
+      const gap = 4;
+      const margin = 8;
+      const preferred = 192;
+      const spaceBelow = viewTop + viewHeight - rect.bottom - gap - margin;
+      const spaceAbove = rect.top - viewTop - gap - margin;
+      const placeBelow = spaceBelow >= 120 || spaceBelow >= spaceAbove;
+      const available = Math.max(placeBelow ? spaceBelow : spaceAbove, 96);
+      const width = Math.min(rect.width, Math.max(viewWidth - margin * 2, 0));
+      const left = Math.min(Math.max(rect.left, viewLeft + margin), viewLeft + viewWidth - margin - width);
+      setBox({
+        top: rect.bottom + gap,
+        bottom: window.innerHeight - rect.top + gap,
+        left,
+        width,
+        maxHeight: Math.min(preferred, available),
+        placeBelow,
+      });
     }
     place();
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
     return () => {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
     };
   }, [open, text, options.length]);
 
@@ -129,8 +161,14 @@ export default function DictionaryCombobox({
           <ul
             id={listId}
             role="listbox"
-            style={{ top: box.top, left: box.left, width: box.width }}
-            className="fixed z-[60] max-h-48 overflow-auto rounded-[12px] border border-sand bg-white py-1 shadow-card"
+            style={{
+              top: box.placeBelow ? box.top : undefined,
+              bottom: box.placeBelow ? undefined : box.bottom,
+              left: box.left,
+              width: box.width,
+              maxHeight: box.maxHeight,
+            }}
+            className="fixed z-[60] overflow-auto rounded-[12px] border border-sand bg-white py-1 shadow-card"
           >
             {options.length === 0 && <li className="px-4 py-2 text-sm text-warm-gray">Ничего не найдено</li>}
             {options.map((item, index) => (

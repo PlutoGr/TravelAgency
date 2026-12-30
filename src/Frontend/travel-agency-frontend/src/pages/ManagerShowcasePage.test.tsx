@@ -434,6 +434,109 @@ describe('вкладка «Витрина»', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/порядок/i);
   });
 
+  it('не возвращает список к ответу прошлого порядка, пока ждёт следующий', async () => {
+    const user = userEvent.setup();
+    let releaseFirst: (value: { items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }) => void =
+      () => {};
+    const firstSave = new Promise<{ items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }>(
+      (resolve) => {
+        releaseFirst = resolve;
+      },
+    );
+    let releaseSecond: (value: { items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }) => void =
+      () => {};
+    const secondSave = new Promise<{ items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }>(
+      (resolve) => {
+        releaseSecond = resolve;
+      },
+    );
+    vi.mocked(reorderShowcaseDirections)
+      .mockImplementationOnce(() => firstSave)
+      .mockImplementationOnce(() => secondSave);
+    renderPage();
+    const first = await screen.findByTestId(`direction-row-${DIR_1}`);
+    await user.click(within(first).getByRole('button', { name: 'Ниже' }));
+    await waitFor(() => expect(reorderShowcaseDirections).toHaveBeenCalledTimes(1));
+
+    await user.click(within(screen.getByTestId(`direction-row-${DIR_1}`)).getByRole('button', { name: 'Ниже' }));
+    const pendingOrder = () =>
+      screen.getAllByTestId(/direction-row-/).map((row) => row.getAttribute('data-testid'));
+    expect(pendingOrder()).toEqual([
+      `direction-row-${DIR_2}`,
+      `direction-row-${DIR_3}`,
+      `direction-row-${DIR_1}`,
+    ]);
+
+    releaseFirst({
+      items: [
+        direction({ id: DIR_2, position: 1 }),
+        direction({ id: DIR_1, position: 2 }),
+        direction({ id: DIR_3, position: 3 }),
+      ],
+      budgets: budgets(),
+    });
+    await waitFor(() => expect(reorderShowcaseDirections).toHaveBeenCalledTimes(2));
+    expect(pendingOrder()).toEqual([
+      `direction-row-${DIR_2}`,
+      `direction-row-${DIR_3}`,
+      `direction-row-${DIR_1}`,
+    ]);
+    expect(reorderShowcaseDirections).toHaveBeenLastCalledWith([DIR_2, DIR_3, DIR_1]);
+    releaseSecond({
+      items: [
+        direction({ id: DIR_2, position: 1 }),
+        direction({ id: DIR_3, position: 2 }),
+        direction({ id: DIR_1, position: 3 }),
+      ],
+      budgets: budgets(),
+    });
+  });
+
+  it('отправляет порядок, выбранный во время отката после ошибки', async () => {
+    const user = userEvent.setup();
+    let failFirst: (reason?: unknown) => void = () => {};
+    const firstSave = new Promise<never>((_, reject) => {
+      failFirst = reject;
+    });
+    let releaseRefresh: (value: { items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }) => void =
+      () => {};
+    const refresh = new Promise<{ items: ReturnType<typeof direction>[]; budgets: ReturnType<typeof budgets> }>(
+      (resolve) => {
+        releaseRefresh = resolve;
+      },
+    );
+    vi.mocked(reorderShowcaseDirections)
+      .mockImplementationOnce(() => firstSave)
+      .mockResolvedValueOnce({
+        items: [
+          direction({ id: DIR_2, position: 1 }),
+          direction({ id: DIR_1, position: 2 }),
+          direction({ id: DIR_3, position: 3 }),
+        ],
+        budgets: budgets(),
+      });
+    renderPage();
+    const first = await screen.findByTestId(`direction-row-${DIR_1}`);
+    await user.click(within(first).getByRole('button', { name: 'Ниже' }));
+    await waitFor(() => expect(reorderShowcaseDirections).toHaveBeenCalledTimes(1));
+
+    vi.mocked(listShowcaseDirections).mockImplementationOnce(() => refresh);
+    failFirst({ response: { status: 500, data: { detail: 'Не удалось сохранить порядок.' } } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/порядок/i);
+
+    await user.click(within(screen.getByTestId(`direction-row-${DIR_1}`)).getByRole('button', { name: 'Ниже' }));
+    releaseRefresh({
+      items: [
+        direction(),
+        direction({ id: DIR_2, countryId: COUNTRY_EG, resortId: RESORT_HRG, position: 2 }),
+        direction({ id: DIR_3, departureCityId: CITY_LED, position: 3 }),
+      ],
+      budgets: budgets(),
+    });
+    await waitFor(() => expect(reorderShowcaseDirections).toHaveBeenCalledTimes(2));
+    expect(reorderShowcaseDirections).toHaveBeenLastCalledWith([DIR_2, DIR_1, DIR_3]);
+  });
+
   it('ТК-9 включает и выключает рабочие направления и не включает просроченное без продления', async () => {
     const user = userEvent.setup();
     vi.mocked(disableShowcaseDirection).mockResolvedValue(direction({ enabled: false, state: 'disabled', stateLabel: 'Выключено' }));

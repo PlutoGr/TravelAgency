@@ -216,21 +216,26 @@ export default function ManagerShowcasePage() {
         try {
           const next = await reorderShowcaseDirections(ids);
           confirmedList.current = next;
-          queryClient.setQueryData(DIRECTIONS_KEY, next);
+          if (!pendingOrder.current) queryClient.setQueryData(DIRECTIONS_KEY, next);
           await queryClient.invalidateQueries({ queryKey: LOG_KEY });
         } catch (error) {
-          pendingOrder.current = null;
-          if (handleForbidden(error)) return;
+          if (handleForbidden(error)) {
+            pendingOrder.current = null;
+            return;
+          }
+          if (pendingOrder.current) continue;
           if (confirmedList.current) queryClient.setQueryData(DIRECTIONS_KEY, confirmedList.current);
           const message = showcaseErrorMessage(error, 'Не удалось сохранить порядок направлений.');
           setActionError(message);
           toast.error(message);
           await queryClient.invalidateQueries({ queryKey: DIRECTIONS_KEY });
+          if (pendingOrder.current) continue;
           break;
         }
       }
     } finally {
       reorderRunning.current = false;
+      if (pendingOrder.current) void flushReorder();
     }
   }
 
