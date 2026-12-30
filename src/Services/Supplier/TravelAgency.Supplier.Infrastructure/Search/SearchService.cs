@@ -181,21 +181,48 @@ public sealed class SearchService : ISearchService
         var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
 
         // Порядок получения не меняется, когда приходят новые, в том числе более дешёвые предложения.
-        var folded = FoldClient(SelectVisible(offers, priorities));
+        var readAt = _clock.GetUtcNow();
+        var folded = FoldClient(SelectVisibleAt(offers, priorities, readAt));
         var pageSize = Math.Max(1, _options.PageSize);
         IEnumerable<SearchOffer> remaining = folded;
+        (long Seq, Guid OfferId)? position = null;
         if (!string.IsNullOrWhiteSpace(after))
         {
             var (seq, afterId) = ParseCursor(after, offers);
+            position = (seq, afterId);
+            if (CursorTime(after) is { } then
+                && ExpiredVisibilityChanged(offers, priorities, then, folded, seq, afterId).Count > 0)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+                var locked = await db.SearchSessions
+                    .FromSqlInterpolated($"SELECT * FROM search_sessions WHERE id = ${searchId} FOR UPDATE")
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (locked is not null)
+                {
+                    var tracked = await db.SearchOffers.Where(o => o.SessionId == searchId).ToListAsync(cancellationToken);
+                    var current = FoldClient(SelectVisibleAt(tracked, priorities, readAt));
+                    foreach (var visible in ExpiredVisibilityChanged(tracked, priorities, then, current, seq, afterId))
+                    {
+                        locked.NextOfferSeq++;
+                        visible.ArrivalSeq = locked.NextOfferSeq;
+                    }
+                    await db.SaveChangesAsync(cancellationToken);
+                    await tx.CommitAsync(cancellationToken);
+                    folded = FoldClient(SelectVisibleAt(tracked, priorities, readAt));
+                }
+            }
+
             remaining = folded.Where(o =>
                 o.ArrivalSeq > seq
                 || (o.ArrivalSeq == seq && o.OfferId.CompareTo(afterId) > 0));
         }
 
         var slice = remaining.Take(pageSize).ToList();
-        var cursor = slice.Count == 0
-            ? after
-            : string.Create(CultureInfo.InvariantCulture, $"{slice[^1].ArrivalSeq}_{slice[^1].OfferId:N}");
+        var cursor = slice.Count > 0
+            ? FormatCursor(slice[^1].ArrivalSeq, slice[^1].OfferId, readAt)
+            : position is { } previousPosition
+                ? FormatCursor(previousPosition.Seq, previousPosition.OfferId, readAt)
+                : after;
         var completed = session.Status is "completed" or "failed";
         var page = slice.Select(o => JsonSerializer.Deserialize<OfferPublicDto>(o.PublicJson, Json)!).ToList();
         return new SearchPageDto(session.Progress, completed, page, cursor);
@@ -266,6 +293,10 @@ public sealed class SearchService : ISearchService
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockSessionAsync(db, offer.SessionId, cancellationToken);
+        await db.Entry(offer).ReloadAsync(cancellationToken);
+        if (db.Entry(offer).State == EntityState.Detached)
+            throw new NotFoundException("Предложение не найдено.");
+        var visibility = await CaptureVisibilityAsync(db, offer.SessionId, cancellationToken);
 
         var dto = new ActualizeDto(
             result.Status.ToString(),
@@ -289,6 +320,7 @@ public sealed class SearchService : ISearchService
                 staff with { PriceRub = offer.PriceRub, Availability = dto.Availability }, Json);
         }
 
+        await MoveNewlyVisibleAsync(db, offer.SessionId, visibility, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
         _metrics.RecordActualize(result.Status.ToString());
@@ -366,6 +398,8 @@ public sealed class SearchService : ISearchService
                 actualized = null;
                 actualizedAt = null;
                 await db.Entry(offer).ReloadAsync(cancellationToken);
+                if (db.Entry(offer).State == EntityState.Detached)
+                    return new OfferSnapshotLookup(OfferSnapshotLookupStatus.NotFound, null);
             }
         }
 
@@ -435,6 +469,13 @@ public sealed class SearchService : ISearchService
             AvailabilityText(result.Offer?.Hotel ?? Availability.Unknown),
             FlightAvailabilityText(result.Offer));
 
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockSessionAsync(db, offer.SessionId, cancellationToken);
+        await db.Entry(offer).ReloadAsync(cancellationToken);
+        if (db.Entry(offer).State == EntityState.Detached)
+            throw new NotFoundException("Предложение не найдено.");
+        var visibility = await CaptureVisibilityAsync(db, offer.SessionId, cancellationToken);
+
         var previousPrice = offer.PriceRub;
         var previousPublic = offer.PublicJson;
         var previousStaff = offer.StaffJson;
@@ -455,8 +496,7 @@ public sealed class SearchService : ISearchService
 
         try
         {
-            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-            await LockSessionAsync(db, offer.SessionId, cancellationToken);
+            await MoveNewlyVisibleAsync(db, offer.SessionId, visibility, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
@@ -952,8 +992,10 @@ public sealed class SearchService : ISearchService
     }
 
     private List<SearchOffer> SelectVisible(List<SearchOffer> offers, IReadOnlyDictionary<Guid, int> priorities)
+        => SelectVisibleAt(offers, priorities, _clock.GetUtcNow());
+
+    private List<SearchOffer> SelectVisibleAt(List<SearchOffer> offers, IReadOnlyDictionary<Guid, int> priorities, DateTimeOffset now)
     {
-        var now = _clock.GetUtcNow();
         var freshness = TimeSpan.FromMinutes(Math.Max(1, _options.OfferFreshnessMinutes));
         return offers
             .GroupBy(o => o.MergeKey)
@@ -972,18 +1014,93 @@ public sealed class SearchService : ISearchService
     private static (long Seq, Guid OfferId) ParseCursor(string after, List<SearchOffer> offers)
     {
         var parts = after.Split('_');
-        if (parts.Length != 2
+        if (parts.Length is not (2 or 3)
             || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var first)
             || !Guid.TryParse(parts[1], out var afterId))
             throw new AppValidationException("Некорректный курсор поиска.");
+        _ = CursorTime(after);
 
         if (first > 1_000_000_000_000_000)
         {
             var previous = offers.FirstOrDefault(o => o.OfferId == afterId);
-            return (previous?.ArrivalSeq ?? 0, afterId);
+            if (previous is not null)
+                return (previous.ArrivalSeq, afterId);
+
+            // Старый курсор ссылался на заменённое предложение: продолжаем с его прежней позиции по времени.
+            var next = offers
+                .Where(o => o.ReceivedAt.UtcTicks > first
+                    || (o.ReceivedAt.UtcTicks == first && o.OfferId.CompareTo(afterId) > 0))
+                .OrderBy(o => o.ReceivedAt)
+                .ThenBy(o => o.OfferId)
+                .FirstOrDefault();
+            if (next is not null)
+                return (Math.Max(0, next.ArrivalSeq - 1), Guid.Empty);
+
+            return (offers.Count == 0 ? 0 : offers.Max(o => o.ArrivalSeq), afterId);
         }
 
         return (first, afterId);
+    }
+
+    private static string FormatCursor(long seq, Guid offerId, DateTimeOffset readAt)
+        => string.Create(CultureInfo.InvariantCulture, $"${seq}_${offerId:N}_${readAt.UtcTicks}");
+
+    private static DateTimeOffset? CursorTime(string after)
+    {
+        var parts = after.Split('_');
+        if (parts.Length < 3)
+            return null;
+        if (parts.Length != 3
+            || !long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+            || ticks > DateTimeOffset.MaxValue.UtcTicks)
+            throw new AppValidationException("Некорректный курсор поиска.");
+        return new DateTimeOffset(ticks, TimeSpan.Zero);
+    }
+
+    // Прошедшее время может сделать видимым вариант, который уже остался позади курсора.
+    private List<SearchOffer> ExpiredVisibilityChanged(
+        List<SearchOffer> offers,
+        IReadOnlyDictionary<Guid, int> priorities,
+        DateTimeOffset then,
+        List<SearchOffer> current,
+        long seq,
+        Guid afterId)
+    {
+        var previous = FoldClient(SelectVisibleAt(offers, priorities, then))
+            .ToDictionary(o => o.FoldKey, o => o.OfferId);
+        return current.Where(o =>
+                previous.TryGetValue(o.FoldKey, out var id)
+                && id != o.OfferId
+                && (o.ArrivalSeq < seq || (o.ArrivalSeq == seq && o.OfferId.CompareTo(afterId) <= 0)))
+            .OrderBy(o => o.ArrivalSeq)
+            .ToList();
+    }
+
+    private async Task<Dictionary<string, Guid>> CaptureVisibilityAsync(
+        SupplierDbContext db, Guid sessionId, CancellationToken cancellationToken)
+    {
+        var offers = await db.SearchOffers.Where(o => o.SessionId == sessionId).ToListAsync(cancellationToken);
+        var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
+        return FoldClient(SelectVisible(offers, priorities)).ToDictionary(o => o.FoldKey, o => o.OfferId);
+    }
+
+    private async Task MoveNewlyVisibleAsync(
+        SupplierDbContext db, Guid sessionId, Dictionary<string, Guid> previous, CancellationToken cancellationToken)
+    {
+        var offers = await db.SearchOffers.Where(o => o.SessionId == sessionId).ToListAsync(cancellationToken);
+        var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
+        var changed = FoldClient(SelectVisible(offers, priorities))
+            .Where(o => !previous.TryGetValue(o.FoldKey, out var id) || id != o.OfferId)
+            .ToList();
+        if (changed.Count == 0)
+            return;
+
+        var session = await db.SearchSessions.FirstAsync(s => s.Id == sessionId, cancellationToken);
+        foreach (var visible in changed)
+        {
+            session.NextOfferSeq++;
+            visible.ArrivalSeq = session.NextOfferSeq;
+        }
     }
 
     private static string ResolveMealCode(

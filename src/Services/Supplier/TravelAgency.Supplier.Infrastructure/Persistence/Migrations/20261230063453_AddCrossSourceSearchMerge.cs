@@ -24,6 +24,18 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                 nullable: false,
                 defaultValue: 0L);
 
+            migrationBuilder.Sql("""
+                DELETE FROM search_offers AS o
+                USING (
+                    SELECT offer_id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY session_id, merge_key, source_id
+                               ORDER BY price_rub, received_at DESC, offer_id) AS n
+                    FROM search_offers
+                ) AS d
+                WHERE o.offer_id = d.offer_id AND d.n > 1;
+                """);
+
             migrationBuilder.CreateIndex(
                 name: "IX_search_offers_session_id_arrival_seq",
                 table: "search_offers",

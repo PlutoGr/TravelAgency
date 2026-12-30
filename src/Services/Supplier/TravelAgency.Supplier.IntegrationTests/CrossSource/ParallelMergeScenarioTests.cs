@@ -208,6 +208,55 @@ public sealed class ParallelMergeScenarioTests : IClassFixture<ParallelMergeApiF
         (await db.SearchOffers.CountAsync(o => o.SessionId == searchId)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Cursor_ReturnsFallbackOffer_WhenVisibleOfferExpiresBetweenPages()
+    {
+        await PrepareAsync();
+        _factory.Priority.Price = 90_000;
+        _factory.Other.Price = 70_000;
+        _factory.Other.CustomOffers = [
+            _factory.Other.Offer("OP1", 70_000, "other-1"),
+            _factory.Other.Offer("OP2", 60_000, "other-2")];
+        using var client = _factory.CreateClient();
+        var searchId = await StartSearchAsync(client);
+        await WaitCompletedAsync(client, searchId);
+
+        // Порядок: сначала остальные предложения, затем приоритетный ответ, который уже устарел.
+        string cursor;
+        Guid fallbackId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var offers = await db.SearchOffers.Where(o => o.SessionId == searchId).OrderBy(o => o.ArrivalSeq).ToListAsync();
+            var priority = offers.Single(o => o.SourceId == _factory.PriorityId);
+            var fallback = offers.Single(o => o.SourceId == _factory.OtherId && o.PriceRub == 70_000);
+            var separate = offers.Single(o => o.SourceId == _factory.OtherId && o.PriceRub == 60_000);
+            priority.ArrivalSeq = 1;
+            fallback.ArrivalSeq = 2;
+            separate.ArrivalSeq = 3;
+            separate.FoldKey = "separate";
+            separate.MergeKey = "separate";
+            priority.ReceivedAt = _factory.Clock.GetUtcNow().AddMinutes(-9);
+            var session = await db.SearchSessions.SingleAsync(s => s.Id == searchId);
+            session.NextOfferSeq = 3;
+            await db.SaveChangesAsync();
+            fallbackId = fallback.OfferId;
+        }
+
+        var first = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+        first!.Offers.Select(o => o.PriceRub).Should().Equal(90_000m, 60_000m);
+        cursor = first.Cursor!;
+
+        _factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        var next = await client.GetFromJsonAsync<SearchPageDto>(
+            $"/supply/searches/{searchId}?after={Uri.EscapeDataString(cursor)}", Json);
+        next!.Offers.Should().ContainSingle().Which.OfferId.Should().Be(fallbackId);
+
+        var end = await client.GetFromJsonAsync<SearchPageDto>(
+            $"/supply/searches/{searchId}?after={Uri.EscapeDataString(next.Cursor!)}", Json);
+        end!.Offers.Should().BeEmpty();
+    }
+
     private async Task PrepareAsync()
     {
         await _factory.ResetAsync();
