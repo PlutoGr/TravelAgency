@@ -29,6 +29,7 @@ public sealed class SearchService : ISearchService
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ISourceHost _host;
+    private readonly ISourceRegistry _registry;
     private readonly IPriceFromWriter _priceFrom;
     private readonly HotSessionCache _cache;
     private readonly SearchWorkQueue _queue;
@@ -45,6 +46,7 @@ public sealed class SearchService : ISearchService
     public SearchService(
         IServiceScopeFactory scopes,
         ISourceHost host,
+        ISourceRegistry registry,
         IPriceFromWriter priceFrom,
         HotSessionCache cache,
         SearchWorkQueue queue,
@@ -57,6 +59,7 @@ public sealed class SearchService : ISearchService
     {
         _scopes = scopes;
         _host = host;
+        _registry = registry;
         _priceFrom = priceFrom;
         _cache = cache;
         _queue = queue;
@@ -175,28 +178,24 @@ public sealed class SearchService : ISearchService
         var offers = await db.SearchOffers.AsNoTracking()
             .Where(o => o.SessionId == searchId)
             .ToListAsync(cancellationToken);
+        var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
 
         // Порядок получения не меняется, когда приходят новые, в том числе более дешёвые предложения.
-        var folded = FoldClient(offers);
+        var folded = FoldClient(SelectVisible(offers, priorities));
         var pageSize = Math.Max(1, _options.PageSize);
         IEnumerable<SearchOffer> remaining = folded;
         if (!string.IsNullOrWhiteSpace(after))
         {
-            var parts = after.Split('_');
-            if (parts.Length != 2
-                || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
-                || !Guid.TryParse(parts[1], out var afterId))
-                throw new AppValidationException("Некорректный курсор поиска.");
-
+            var (seq, afterId) = ParseCursor(after, offers);
             remaining = folded.Where(o =>
-                o.ReceivedAt.UtcTicks > ticks
-                || (o.ReceivedAt.UtcTicks == ticks && o.OfferId.CompareTo(afterId) > 0));
+                o.ArrivalSeq > seq
+                || (o.ArrivalSeq == seq && o.OfferId.CompareTo(afterId) > 0));
         }
 
         var slice = remaining.Take(pageSize).ToList();
         var cursor = slice.Count == 0
             ? after
-            : string.Create(CultureInfo.InvariantCulture, $"{slice[^1].ReceivedAt.UtcTicks}_{slice[^1].OfferId:N}");
+            : string.Create(CultureInfo.InvariantCulture, $"{slice[^1].ArrivalSeq}_{slice[^1].OfferId:N}");
         var completed = session.Status is "completed" or "failed";
         var page = slice.Select(o => JsonSerializer.Deserialize<OfferPublicDto>(o.PublicJson, Json)!).ToList();
         return new SearchPageDto(session.Progress, completed, page, cursor);
@@ -213,6 +212,7 @@ public sealed class SearchService : ISearchService
         var variants = await db.SearchOffers.AsNoTracking()
             .Where(o => o.SessionId == offer.SessionId && o.FoldKey == offer.FoldKey)
             .OrderBy(o => o.PriceRub)
+            .ThenBy(o => o.OfferId)
             .ToListAsync(cancellationToken);
 
         var staff = JsonSerializer.Deserialize<OfferStaffDto>(offer.StaffJson, Json)
@@ -264,6 +264,9 @@ public sealed class SearchService : ISearchService
             throw;
         }
 
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockSessionAsync(db, offer.SessionId, cancellationToken);
+
         var dto = new ActualizeDto(
             result.Status.ToString(),
             result.TotalPrice ?? result.Offer?.PriceRub ?? result.Offer?.Price ?? offer.PriceRub,
@@ -287,8 +290,16 @@ public sealed class SearchService : ISearchService
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
         _metrics.RecordActualize(result.Status.ToString());
         return dto;
+    }
+
+    private static async Task LockSessionAsync(SupplierDbContext db, Guid sessionId, CancellationToken cancellationToken)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM search_sessions WHERE id = {sessionId} FOR UPDATE",
+            cancellationToken);
     }
 
     public async Task<OfferSnapshotLookup> GetOfferSnapshotAsync(
@@ -444,7 +455,10 @@ public sealed class SearchService : ISearchService
 
         try
         {
+            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+            await LockSessionAsync(db, offer.SessionId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
         }
         catch
         {
@@ -548,87 +562,220 @@ public sealed class SearchService : ISearchService
             .OrderBy(s => s.Priority)
             .ToListAsync(cancellationToken);
 
-        var mapped = new List<(Source Source, SourceSearchQuery Query)>();
-        foreach (var source in sources)
-        {
-            var mappedQuery = await MapQueryAsync(db, source.Id, query, cancellationToken);
-            if (mappedQuery is not null)
-                mapped.Add((source, mappedQuery));
-        }
-
-        if (mapped.Count == 0)
+        if (sources.Count == 0)
         {
             await CompleteAsync(session.Id, 100, "completed", cancellationToken);
             return;
         }
 
-        var progresses = mapped.ToDictionary(m => m.Source.Id, _ => 0);
+        var progresses = new ConcurrentDictionary<Guid, int>();
+        foreach (var source in sources)
+            progresses[source.Id] = 0;
+
         var started = _clock.GetUtcNow();
         var timeout = TimeSpan.FromSeconds(Math.Max(1, _hostOptions.SearchTimeoutSeconds));
-        var handles = new Dictionary<Guid, SearchHandle>();
+        using var timeoutCts = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        var watchdog = WatchSearchTimeoutAsync(started, timeout, timeoutCts, cancellationToken);
 
-        foreach (var (source, sourceQuery) in mapped)
+        var tasks = sources.Select(source => RunSourceSearchAsync(
+            session.Id, source, query, progresses, linked.Token, cancellationToken)).ToArray();
+        try
         {
-            try
-            {
-                var handle = await _host.ExecuteAsync(
-                    source.Id,
-                    BudgetShareKind.Visitors,
-                    "StartSearch",
-                    SourceCapabilities.OnlineSearch,
-                    (adapter, ct) => adapter.StartSearchAsync(sourceQuery, ct),
-                    cancellationToken);
-                handles[source.Id] = handle;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Источник {Source} не начал поиск {SearchId}.", source.Code, session.Id);
-                progresses[source.Id] = 100;
-            }
+            await Task.WhenAll(tasks);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Общий тайм-аут поиска: сессия завершается с уже полученными предложениями.
         }
 
-        var completedSources = new HashSet<Guid>(progresses.Where(p => p.Value >= 100).Select(p => p.Key));
-        while (completedSources.Count < mapped.Count && _clock.GetUtcNow() - started < timeout)
+        timeoutCts.Cancel();
+        try
         {
-            foreach (var (source, _) in mapped)
-            {
-                if (completedSources.Contains(source.Id) || !handles.TryGetValue(source.Id, out var handle))
-                    continue;
+            await watchdog;
+        }
+        catch (OperationCanceledException)
+        {
+        }
 
-                try
-                {
-                    var poll = await _host.ExecuteAsync(
-                        source.Id,
-                        BudgetShareKind.Visitors,
-                        "PollSearch",
-                        SourceCapabilities.OnlineSearch,
-                        (adapter, ct) => adapter.PollSearchAsync(handle, ct),
-                        cancellationToken);
-                    progresses[source.Id] = Math.Clamp(poll.ProgressPercent, 0, 100);
-                    await StoreOffersAsync(session.Id, source, query, poll.Offers, cancellationToken);
-                    if (poll.Completed)
-                        completedSources.Add(source.Id);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Источник {Source} прервал опрос поиска {SearchId}.", source.Code, session.Id);
-                    progresses[source.Id] = 100;
-                    completedSources.Add(source.Id);
-                }
+        await CompleteAsync(session.Id, 100, "completed", CancellationToken.None);
+    }
+
+    private async Task WatchSearchTimeoutAsync(
+        DateTimeOffset started,
+        TimeSpan timeout,
+        CancellationTokenSource timeoutCts,
+        CancellationToken caller)
+    {
+        while (!timeoutCts.IsCancellationRequested && !caller.IsCancellationRequested)
+        {
+            if (_clock.GetUtcNow() - started >= timeout)
+            {
+                timeoutCts.Cancel();
+                return;
             }
 
-            var progress = progresses.Count == 0 ? 100 : (int)Math.Round(progresses.Values.Average());
-            await UpdateProgressAsync(session.Id, progress, cancellationToken);
+            await Task.Delay(50, caller);
+        }
+    }
 
-            if (completedSources.Count >= mapped.Count)
-                break;
+    private async Task RunSourceSearchAsync(
+        Guid sessionId,
+        Source source,
+        NormalizedQuery query,
+        ConcurrentDictionary<Guid, int> progresses,
+        CancellationToken searchToken,
+        CancellationToken caller)
+    {
+        try
+        {
+            SourceSearchQuery? mappedQuery;
+            await using (var scope = _scopes.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+                mappedQuery = await MapQueryAsync(db, source.Id, query, searchToken);
+            }
+
+            if (mappedQuery is null)
+            {
+                progresses[source.Id] = 100;
+                await PublishProgressAsync(sessionId, progresses, caller);
+                return;
+            }
+
+            var adapter = _registry.FindAdapter(source.AdapterType);
+            if (adapter is null)
+            {
+                progresses[source.Id] = 100;
+                await PublishProgressAsync(sessionId, progresses, caller);
+                return;
+            }
+
+            if (adapter.Capabilities.HasFlag(SourceCapabilities.OnlineSearch))
+                await PollOnlineSearchAsync(sessionId, source, query, mappedQuery, progresses, searchToken, caller);
+            else if (adapter.Capabilities.HasFlag(SourceCapabilities.PriceList))
+                await ReadPriceListAsync(sessionId, source, query, mappedQuery, progresses, searchToken, caller);
+            else
+                progresses[source.Id] = 100;
+        }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
+        {
+            progresses[source.Id] = 100;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Источник {Source} прервал поиск {SearchId}.", source.Code, sessionId);
+            progresses[source.Id] = 100;
+        }
+
+        await PublishProgressAsync(sessionId, progresses, caller);
+    }
+
+    private async Task PollOnlineSearchAsync(
+        Guid sessionId,
+        Source source,
+        NormalizedQuery query,
+        SourceSearchQuery sourceQuery,
+        ConcurrentDictionary<Guid, int> progresses,
+        CancellationToken searchToken,
+        CancellationToken caller)
+    {
+        var handle = await _host.ExecuteAsync(
+            source.Id,
+            BudgetShareKind.Visitors,
+            "StartSearch",
+            SourceCapabilities.OnlineSearch,
+            (adapter, ct) => adapter.StartSearchAsync(sourceQuery, ct),
+            searchToken);
+
+        while (!searchToken.IsCancellationRequested)
+        {
+            var poll = await _host.ExecuteAsync(
+                source.Id,
+                BudgetShareKind.Visitors,
+                "PollSearch",
+                SourceCapabilities.OnlineSearch,
+                (adapter, ct) => adapter.PollSearchAsync(handle, ct),
+                searchToken);
+            progresses[source.Id] = Math.Clamp(poll.ProgressPercent, 0, 100);
+            await StoreOffersAsync(sessionId, source, query, poll.Offers, searchToken);
+            await PublishProgressAsync(sessionId, progresses, caller);
+            if (poll.Completed)
+            {
+                progresses[source.Id] = 100;
+                return;
+            }
 
             var delay = Math.Max(0, _options.PollIntervalMs);
             if (delay > 0)
-                await Task.Delay(delay, cancellationToken);
+                await Task.Delay(delay, searchToken);
         }
+    }
 
-        await CompleteAsync(session.Id, 100, "completed", cancellationToken);
+    private async Task ReadPriceListAsync(
+        Guid sessionId,
+        Source source,
+        NormalizedQuery query,
+        SourceSearchQuery sourceQuery,
+        ConcurrentDictionary<Guid, int> progresses,
+        CancellationToken searchToken,
+        CancellationToken caller)
+    {
+        string? cursor = null;
+        var pages = 0;
+        do
+        {
+            var page = await _host.ExecuteAsync(
+                source.Id,
+                BudgetShareKind.Visitors,
+                "GetPriceList",
+                SourceCapabilities.PriceList,
+                (adapter, ct) => adapter.GetPriceListAsync(
+                    new PriceListScope(sourceQuery.DepartureCityCode, sourceQuery.CountryCode, query.DateFrom, query.DateTo),
+                    cursor,
+                    ct),
+                searchToken);
+            pages++;
+            var filtered = FilterPriceList(page.Offers, sourceQuery, query);
+            await StoreOffersAsync(sessionId, source, query, filtered, searchToken);
+            progresses[source.Id] = Math.Min(99, pages * 10);
+            await PublishProgressAsync(sessionId, progresses, caller);
+            cursor = page.NextCursor;
+        } while (!string.IsNullOrEmpty(cursor) && !searchToken.IsCancellationRequested);
+
+        progresses[source.Id] = 100;
+    }
+
+    private static List<SourceOffer> FilterPriceList(
+        IReadOnlyList<SourceOffer> offers, SourceSearchQuery sourceQuery, NormalizedQuery query)
+    {
+        return offers.Where(o =>
+        {
+            if (o.DepartureDate < query.DateFrom || o.DepartureDate > query.DateTo)
+                return false;
+            if (o.Nights < query.NightsFrom || o.Nights > query.NightsTo)
+                return false;
+            if (o.Adults != query.Adults)
+                return false;
+            if (!o.ChildAges.OrderBy(a => a).SequenceEqual(query.ChildAges.OrderBy(a => a)))
+                return false;
+            if (sourceQuery.HotelCodes.Count > 0 && !sourceQuery.HotelCodes.Contains(o.HotelCode))
+                return false;
+            if (sourceQuery.MealCodes.Count > 0
+                && !sourceQuery.MealCodes.Contains(o.MealCode, StringComparer.OrdinalIgnoreCase)
+                && !sourceQuery.MealCodes.Contains(DemoMealAlias(o.MealCode), StringComparer.OrdinalIgnoreCase))
+                return false;
+            return true;
+        }).ToList();
+    }
+
+    private static string DemoMealAlias(string meal) => meal;
+
+    private async Task PublishProgressAsync(
+        Guid sessionId, ConcurrentDictionary<Guid, int> progresses, CancellationToken cancellationToken)
+    {
+        var progress = progresses.Count == 0 ? 100 : (int)Math.Round(progresses.Values.Average());
+        await UpdateProgressAsync(sessionId, progress, cancellationToken);
     }
 
     private async Task StoreOffersAsync(
@@ -662,6 +809,16 @@ public sealed class SearchService : ISearchService
 
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        var session = await db.SearchSessions
+            .FromSqlInterpolated($"SELECT * FROM search_sessions WHERE id = {sessionId} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
+        if (session is null || session.Status is "completed" or "failed")
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return;
+        }
+
         var hotelCodes = offers.Select(o => o.HotelCode).Distinct().ToArray();
         var hotelMaps = (await db.HotelMappings.AsNoTracking()
             .Where(m => m.SourceId == source.Id && m.HotelId != null && hotelCodes.Contains(m.SourceHotelCode))
@@ -674,8 +831,13 @@ public sealed class SearchService : ISearchService
         var operatorMaps = await db.SourceDictionaryMaps.AsNoTracking()
             .Where(m => m.SourceId == source.Id && m.Kind == DictionaryMapKinds.Operator && m.TargetId != null)
             .ToListAsync(cancellationToken);
+        var mealMaps = await db.SourceDictionaryMaps.AsNoTracking()
+            .Where(m => m.SourceId == source.Id && m.Kind == DictionaryMapKinds.Meal && m.TargetId != null)
+            .ToListAsync(cancellationToken);
         var operators = await db.Operators.AsNoTracking().ToDictionaryAsync(o => o.Id, cancellationToken);
-        var meals = await db.MealTypes.AsNoTracking().ToDictionaryAsync(m => m.Code, m => m.Name, StringComparer.OrdinalIgnoreCase);
+        var mealTypes = await db.MealTypes.AsNoTracking().ToListAsync(cancellationToken);
+        var meals = mealTypes.ToDictionary(m => m.Code, m => m.Name, StringComparer.OrdinalIgnoreCase);
+        var mealById = mealTypes.ToDictionary(m => m.Id);
         var existing = await db.SearchOffers.Where(o => o.SessionId == sessionId).ToListAsync(cancellationToken);
 
         foreach (var incoming in offers)
@@ -694,7 +856,7 @@ public sealed class SearchService : ISearchService
             if (operatorMap?.TargetId is not { } operatorId || !operators.TryGetValue(operatorId, out var op))
                 continue;
 
-            var mealCode = incoming.MealCode;
+            var mealCode = ResolveMealCode(incoming.MealCode, mealMaps, mealById);
             var mealName = meals.TryGetValue(mealCode, out var name) ? name : mealCode;
             var price = incoming.PriceRub ?? incoming.Price;
             var mergeKey = OfferMerge.MergeKey(
@@ -704,31 +866,21 @@ public sealed class SearchService : ISearchService
                 hotelId, query.DepartureCityId, incoming.DepartureDate, incoming.Nights,
                 incoming.RoomTypeCode, incoming.RoomName, mealCode, incoming.Adults, incoming.ChildAges, incoming.FlightIncluded);
 
-            var sameMerge = existing.FirstOrDefault(o => o.MergeKey == mergeKey);
-            if (sameMerge is not null)
+            var sameSource = existing.FirstOrDefault(o => o.MergeKey == mergeKey && o.SourceId == source.Id);
+            if (sameSource is not null)
             {
-                if (sameMerge.SourceId == source.Id)
-                {
-                    if (sameMerge.PriceRub <= price)
-                        continue;
-                }
-                else
-                {
-                    var current = await db.Sources.AsNoTracking()
-                        .Where(s => s.Id == sameMerge.SourceId)
-                        .Select(s => s.Priority)
-                        .FirstOrDefaultAsync(cancellationToken);
-                    if (source.Priority > current)
-                        continue;
-                    if (source.Priority == current && sameMerge.PriceRub <= price)
-                        continue;
-                }
-
-                db.SearchOffers.Remove(sameMerge);
-                existing.Remove(sameMerge);
+                if (sameSource.PriceRub <= price)
+                    continue;
+                db.SearchOffers.Remove(sameSource);
+                existing.Remove(sameSource);
+                _metrics.RecordOfferMerged();
+            }
+            else if (existing.Any(o => o.MergeKey == mergeKey))
+            {
                 _metrics.RecordOfferMerged();
             }
 
+            session.NextOfferSeq++;
             var offerId = Guid.NewGuid();
             var availability = AvailabilityText(incoming.Hotel);
             var publicDto = new OfferPublicDto(
@@ -755,22 +907,64 @@ public sealed class SearchService : ISearchService
                 PriceRub = price,
                 PublicJson = JsonSerializer.Serialize(publicDto, Json),
                 StaffJson = JsonSerializer.Serialize(staffDto, Json),
-                ReceivedAt = _clock.GetUtcNow()
+                ReceivedAt = _clock.GetUtcNow(),
+                ArrivalSeq = session.NextOfferSeq
             };
             db.SearchOffers.Add(row);
             existing.Add(row);
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+    }
+
+    private List<SearchOffer> SelectVisible(List<SearchOffer> offers, IReadOnlyDictionary<Guid, int> priorities)
+    {
+        var now = _clock.GetUtcNow();
+        var freshness = TimeSpan.FromMinutes(Math.Max(1, _options.OfferFreshnessMinutes));
+        return offers
+            .GroupBy(o => o.MergeKey)
+            .Select(g => OfferChoice.Pick(g.ToList(), priorities, now, freshness))
+            .ToList();
     }
 
     private static List<SearchOffer> FoldClient(List<SearchOffer> offers)
         => offers
             .GroupBy(o => o.FoldKey)
             .Select(g => g.OrderBy(o => o.PriceRub).ThenBy(o => o.OfferId).First())
-            .OrderBy(o => o.ReceivedAt)
+            .OrderBy(o => o.ArrivalSeq)
             .ThenBy(o => o.OfferId)
             .ToList();
+
+    private static (long Seq, Guid OfferId) ParseCursor(string after, List<SearchOffer> offers)
+    {
+        var parts = after.Split('_');
+        if (parts.Length != 2
+            || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var first)
+            || !Guid.TryParse(parts[1], out var afterId))
+            throw new AppValidationException("Некорректный курсор поиска.");
+
+        if (first > 1_000_000_000_000_000)
+        {
+            var previous = offers.FirstOrDefault(o => o.OfferId == afterId);
+            return (previous?.ArrivalSeq ?? 0, afterId);
+        }
+
+        return (first, afterId);
+    }
+
+    private static string ResolveMealCode(
+        string sourceMeal,
+        List<SourceDictionaryMap> mealMaps,
+        Dictionary<Guid, MealType> meals)
+    {
+        var map = mealMaps.FirstOrDefault(m => string.Equals(m.SourceCode, sourceMeal, StringComparison.OrdinalIgnoreCase));
+        if (map?.TargetId is { } target && meals.TryGetValue(target, out var mapped))
+            return mapped.Code;
+        if (meals.Values.Any(m => string.Equals(m.Code, sourceMeal, StringComparison.OrdinalIgnoreCase)))
+            return sourceMeal.Trim().ToUpperInvariant();
+        return MealCodes.Other;
+    }
 
     private async Task<SearchSession?> FindLiveAsync(string queryKey, CancellationToken cancellationToken)
     {

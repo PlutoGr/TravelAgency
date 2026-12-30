@@ -10,4 +10,5 @@ public sealed class SearchSession
     public string SourceStates { get; set; } = "{}";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
+    public long NextOfferSeq { get; set; }
 }

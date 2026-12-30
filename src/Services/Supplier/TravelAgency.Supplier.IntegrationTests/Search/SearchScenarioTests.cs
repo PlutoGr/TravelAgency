@@ -300,9 +300,9 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
 
             cursorOffer.PriceRub = original.PriceRub;
             AddReplacement(db, cursorOffer, original, replacedId, cursorOffer.FoldKey,
-                original.PriceRub - 1, cursorOffer.ReceivedAt.AddSeconds(1));
+                original.PriceRub - 1, cursorOffer.ReceivedAt.AddSeconds(1), cursorOffer.ArrivalSeq + 1);
             AddReplacement(db, cursorOffer, original, cheaperId, "another-fold-key",
-                1, cursorOffer.ReceivedAt.AddSeconds(2));
+                1, cursorOffer.ReceivedAt.AddSeconds(2), cursorOffer.ArrivalSeq + 2);
             db.SearchOffers.Remove(cursorOffer);
             await db.SaveChangesAsync();
         }
@@ -323,7 +323,8 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
         Guid id,
         string foldKey,
         decimal price,
-        DateTimeOffset receivedAt)
+        DateTimeOffset receivedAt,
+        long arrivalSeq)
     {
         db.SearchOffers.Add(new TravelAgency.Supplier.Domain.Entities.SearchOffer
         {
@@ -337,7 +338,8 @@ public sealed class SearchScenarioTests : IClassFixture<SearchScenarioApiFactory
             PriceRub = price,
             PublicJson = JsonSerializer.Serialize(original with { OfferId = id, PriceRub = price }, Json),
             StaffJson = source.StaffJson,
-            ReceivedAt = receivedAt
+            ReceivedAt = receivedAt,
+            ArrivalSeq = arrivalSeq
         });
     }
 

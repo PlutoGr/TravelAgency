@@ -15,4 +15,5 @@ public sealed class SearchOffer
     public string? ActualizedJson { get; set; }
     public DateTimeOffset? ActualizedUntil { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
+    public long ArrivalSeq { get; set; }
 }

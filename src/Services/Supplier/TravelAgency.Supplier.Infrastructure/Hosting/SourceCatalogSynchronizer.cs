@@ -110,6 +110,10 @@ public sealed class SourceCatalogSynchronizer(
                 AddDefaultSchedules(existing);
                 logger.LogInformation("Источник {Source} зарегистрирован из конфигурации", code);
             }
+            else
+            {
+                ApplyHistoricalDemoDefaults(existing, section);
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -117,6 +121,21 @@ public sealed class SourceCatalogSynchronizer(
         var host = scope.ServiceProvider.GetRequiredService<ISourceHost>();
         await host.ReloadAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Строки демо-источников, оставшиеся с прежними умолчаниями kind=demo и priority=90,
+    /// получают Kind и Priority из конфигурации. Выбор администратора не перезаписывается.
+    /// </summary>
+    private static void ApplyHistoricalDemoDefaults(Source existing, IConfigurationSection section)
+    {
+        if (!string.Equals(existing.Kind, "demo", StringComparison.OrdinalIgnoreCase) || existing.Priority != 90)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(section["Kind"]))
+            existing.Kind = section["Kind"]!;
+        if (int.TryParse(section["Priority"], out var priority))
+            existing.Priority = priority;
     }
 
     private static string SafeTimeZone(string? timeZoneId)

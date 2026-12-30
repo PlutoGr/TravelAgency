@@ -18,6 +18,7 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SourceGates = new();
     private const int DeadlockAttempts = 3;
+    private const long CrossSourceLockKey = 451_000_447;
 
     public async Task ExecuteExclusiveAsync(Guid sourceId, Func<CancellationToken, Task> work, CancellationToken cancellationToken)
     {
@@ -25,10 +26,13 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         await gate.WaitAsync(cancellationToken);
         var opened = false;
         var locked = false;
+        var crossLocked = false;
         try
         {
             await db.Database.OpenConnectionAsync(cancellationToken);
             opened = true;
+            await ExecuteAdvisoryAsync("SELECT pg_advisory_lock(@key)", CrossSourceLockKey, cancellationToken);
+            crossLocked = true;
             var key = BitConverter.ToInt64(sourceId.ToByteArray(), 0);
             await ExecuteAdvisoryAsync("SELECT pg_advisory_lock(@key)", key, cancellationToken);
             locked = true;
@@ -42,11 +46,22 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
                 {
                     try
                     {
-                        await ExecuteAdvisoryAsync("SELECT pg_advisory_unlock(@key)", key, CancellationToken.None);
+                        await ExecuteAdvisoryAsync("SELECT pg_advisory_unlock(@key)", BitConverter.ToInt64(sourceId.ToByteArray(), 0), CancellationToken.None);
                     }
                     catch (Exception)
                     {
                         // Сбой unlock не должен скрыть ошибку загрузки и не должен пометить успешную загрузку как failed: закрытие соединения снимает сессионную блокировку.
+                    }
+                }
+
+                if (crossLocked)
+                {
+                    try
+                    {
+                        await ExecuteAdvisoryAsync("SELECT pg_advisory_unlock(@key)", CrossSourceLockKey, CancellationToken.None);
+                    }
+                    catch (Exception)
+                    {
                     }
                 }
             }
