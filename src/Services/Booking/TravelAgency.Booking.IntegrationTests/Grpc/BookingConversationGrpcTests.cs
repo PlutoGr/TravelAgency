@@ -131,7 +131,8 @@ public class BookingConversationGrpcTests
         var limited = new BookingGrpcService(
             guard,
             scope.ServiceProvider.GetRequiredService<IIdentityGrpcClient>(),
-            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
+            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>(),
+            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore>());
         var rejected = new GetClientBookingsRequest();
         rejected.ClientIds.AddRange(Enumerable.Range(0, 101).Select(_ => Guid.NewGuid().ToString()));
         var act = async () => await limited.GetClientBookings(rejected, new TestServerCallContext());
@@ -209,7 +210,8 @@ public class BookingConversationGrpcTests
     private static BookingGrpcService CreateGrpc(IServiceProvider services) =>
         new(services.GetRequiredService<TravelAgency.Booking.Domain.Interfaces.IBookingRepository>(),
             services.GetRequiredService<IIdentityGrpcClient>(),
-            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
+            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>(),
+            services.GetRequiredService<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore>());
 
     private static async Task<IReadOnlyList<Guid>> ClientIds(
         BookingGrpcService grpc,

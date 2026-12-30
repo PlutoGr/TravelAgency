@@ -22,6 +22,42 @@ namespace TravelAgency.Catalog.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TravelAgency.Catalog.Domain.Entities.CatalogCleanupState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AbortReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("abort_reason");
+
+                    b.Property<string>("DeletedTourIdsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_tour_ids_json");
+
+                    b.Property<string>("ReportJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("report_json");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("catalog_cleanup_state", (string)null);
+                });
+
             modelBuilder.Entity("TravelAgency.Catalog.Domain.Entities.Direction", b =>
                 {
                     b.Property<Guid>("Id")

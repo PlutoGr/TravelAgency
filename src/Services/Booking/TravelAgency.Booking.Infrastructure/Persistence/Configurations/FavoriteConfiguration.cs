@@ -15,9 +15,11 @@ public class FavoriteConfiguration : IEntityTypeConfiguration<Favorite>
         builder.Property(f => f.Id).ValueGeneratedNever();
 
         builder.Property(f => f.UserId).IsRequired();
-        builder.Property(f => f.TourId).IsRequired();
+        builder.Property(f => f.TourId);
+        builder.Property(f => f.HotelId);
         builder.Property(f => f.AddedAt).IsRequired();
 
         builder.HasIndex(f => new { f.UserId, f.TourId }).IsUnique();
+        builder.HasIndex(f => new { f.UserId, f.HotelId }).IsUnique();
     }
 }

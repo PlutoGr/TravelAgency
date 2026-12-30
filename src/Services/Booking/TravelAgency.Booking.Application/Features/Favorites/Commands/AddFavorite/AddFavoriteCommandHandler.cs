@@ -12,24 +12,46 @@ namespace TravelAgency.Booking.Application.Features.Favorites.Commands.AddFavori
 public sealed class AddFavoriteCommandHandler(
     ICurrentUserService currentUser,
     IFavoriteRepository favoriteRepository,
-    ICatalogGrpcClient catalogGrpcClient,
+    ISupplierGrpcClient supplierGrpcClient,
     IUnitOfWork unitOfWork)
     : IRequestHandler<AddFavoriteCommand, FavoriteDto>
 {
     public async Task<FavoriteDto> Handle(AddFavoriteCommand command, CancellationToken cancellationToken)
     {
-        _ = await catalogGrpcClient.GetTourSnapshotAsync(command.TourId, cancellationToken);
+        var hotels = await supplierGrpcClient.GetHotelSummariesAsync([command.HotelId], cancellationToken);
+        if (hotels.All(hotel => hotel.HotelId != command.HotelId))
+            throw new NotFoundException($"Hotel '{command.HotelId}' was not found.");
 
-        var existing = await favoriteRepository.GetAsync(currentUser.UserId, command.TourId, cancellationToken);
-
+        var existing = await favoriteRepository.GetByHotelAsync(currentUser.UserId, command.HotelId, cancellationToken);
         if (existing is not null)
-            throw new ConflictException($"Tour '{command.TourId}' is already in favorites.");
+            throw new ConflictException($"Hotel '{command.HotelId}' is already in favorites.");
 
-        var favorite = Favorite.Create(currentUser.UserId, command.TourId);
-
+        var favorite = Favorite.CreateForHotel(currentUser.UserId, command.HotelId);
         favoriteRepository.Stage(favorite);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (IsUniqueViolation(ex))
+        {
+            throw new ConflictException($"Hotel '{command.HotelId}' is already in favorites.");
+        }
 
         return favorite.ToDto();
+    }
+
+    private static bool IsUniqueViolation(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            var text = current.Message;
+            if (text.Contains("unique", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("duplicate", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("23505", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 }

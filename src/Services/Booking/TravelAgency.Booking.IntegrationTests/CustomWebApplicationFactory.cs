@@ -39,9 +39,22 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         CatalogGrpcClientMock
             .Setup(c => c.GetTourSnapshotForExistingBookingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid tourId, CancellationToken _) => new BookingTourSnapshotDto(
-                tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow));
+                tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow,
+                "Турция", new DateOnly(2026, 4, 10), new DateOnly(2026, 4, 17), 7));
+
+        CatalogGrpcClientMock
+            .Setup(c => c.GetTourSnapshotsForExistingBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Select(tourId => new BookingTourSnapshotDto(
+                    tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow,
+                    "Турция", new DateOnly(2026, 4, 10), new DateOnly(2026, 4, 17), 7)).ToList());
 
         // Default: return null for Identity (client details not enriched in tests unless explicitly set up)
+        SupplierGrpcClientMock
+            .Setup(s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Select(id => new OfferHotelData(id, "Отель", "Турция", "Анталья", 5)).ToList());
+
         IdentityGrpcClientMock
             .Setup(c => c.GetUserSummaryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserSummary?)null);
@@ -87,7 +100,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<BookingDbContext>());
 
             // Replace gRPC client adapters with mocks so no real gRPC calls are made
-            foreach (var hosted in services.Where(d => d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
+            foreach (var hosted in services.Where(d =>
+                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)
+                         || d.ImplementationType == typeof(TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker)).ToList())
                 services.Remove(hosted);
 
             services.RemoveAll<ICatalogGrpcClient>();

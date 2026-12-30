@@ -12,52 +12,51 @@ public class AddFavoriteCommandHandlerTests
 {
     private readonly Mock<ICurrentUserService> _currentUserMock = new();
     private readonly Mock<IFavoriteRepository> _favoriteRepoMock = new();
-    private readonly Mock<ICatalogGrpcClient> _catalogGrpcMock = new();
+    private readonly Mock<ISupplierGrpcClient> _supplierMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly AddFavoriteCommandHandler _handler;
 
     private static readonly Guid UserId = Guid.NewGuid();
-    private static readonly Guid TourId = Guid.NewGuid();
+    private static readonly Guid HotelId = Guid.NewGuid();
 
     public AddFavoriteCommandHandlerTests()
     {
         _currentUserMock.Setup(u => u.UserId).Returns(UserId);
-
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(TourId, "Tour", "Desc", 100m, "USD", 7, DateTime.UtcNow));
+        _supplierMock
+            .Setup(s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new OfferHotelData(HotelId, "Отель", "Турция", "Анталья", 5)]);
 
         _handler = new AddFavoriteCommandHandler(
             _currentUserMock.Object,
             _favoriteRepoMock.Object,
-            _catalogGrpcMock.Object,
+            _supplierMock.Object,
             _unitOfWorkMock.Object);
     }
 
     [Fact]
     public async Task Handle_NewFavorite_ShouldStageFavorite()
     {
-        _favoriteRepoMock.Setup(r => r.GetAsync(UserId, TourId, It.IsAny<CancellationToken>()))
+        _favoriteRepoMock.Setup(r => r.GetByHotelAsync(UserId, HotelId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Favorite?)null);
 
-        var result = await _handler.Handle(new AddFavoriteCommand(TourId), CancellationToken.None);
+        var result = await _handler.Handle(new AddFavoriteCommand(HotelId), CancellationToken.None);
 
         result.Should().NotBeNull();
         result.UserId.Should().Be(UserId);
-        result.TourId.Should().Be(TourId);
+        result.HotelId.Should().Be(HotelId);
 
         _favoriteRepoMock.Verify(r => r.Stage(It.IsAny<Favorite>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Handle_WhenTourNotFound_ShouldPropagateNotFoundException()
+    public async Task Handle_WhenHotelNotFound_ShouldThrowNotFoundException()
     {
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new NotFoundException("Tour not found"));
+        _supplierMock
+            .Setup(s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
-        var act = async () => await _handler.Handle(new AddFavoriteCommand(TourId), CancellationToken.None);
+        var act = async () => await _handler.Handle(new AddFavoriteCommand(HotelId), CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>();
     }
@@ -65,12 +64,12 @@ public class AddFavoriteCommandHandlerTests
     [Fact]
     public async Task Handle_DuplicateFavorite_ShouldThrowConflictException()
     {
-        var existingFavorite = Favorite.Create(UserId, TourId);
+        var existingFavorite = Favorite.CreateForHotel(UserId, HotelId);
 
-        _favoriteRepoMock.Setup(r => r.GetAsync(UserId, TourId, It.IsAny<CancellationToken>()))
+        _favoriteRepoMock.Setup(r => r.GetByHotelAsync(UserId, HotelId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingFavorite);
 
-        var act = async () => await _handler.Handle(new AddFavoriteCommand(TourId), CancellationToken.None);
+        var act = async () => await _handler.Handle(new AddFavoriteCommand(HotelId), CancellationToken.None);
 
         await act.Should().ThrowAsync<ConflictException>()
             .WithMessage("*already in favorites*");

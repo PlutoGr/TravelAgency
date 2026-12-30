@@ -172,6 +172,68 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                     b.ToTable("BookingStatusHistories", (string)null);
                 });
 
+            modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingSubjectSnapshot", b =>
+                {
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("country");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_days");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<int?>("Nights")
+                        .HasColumnType("integer")
+                        .HasColumnName("nights");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("price");
+
+                    b.Property<DateOnly?>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<bool>("TourRemoved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tour_removed");
+
+                    b.HasKey("BookingId");
+
+                    b.ToTable("booking_subject_snapshots", (string)null);
+                });
+
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.ClientNote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -206,13 +268,19 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                     b.Property<DateTime>("AddedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("TourId")
+                    b.Property<Guid?>("HotelId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TourId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "HotelId")
+                        .IsUnique();
 
                     b.HasIndex("UserId", "TourId")
                         .IsUnique();
@@ -338,6 +406,15 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.BookingSubjectSnapshot", b =>
+                {
+                    b.HasOne("TravelAgency.Booking.Domain.Entities.Booking", null)
+                        .WithOne("SubjectSnapshot")
+                        .HasForeignKey("TravelAgency.Booking.Domain.Entities.BookingSubjectSnapshot", "BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TravelAgency.Booking.Domain.Entities.Proposal", b =>
                 {
                     b.HasOne("TravelAgency.Booking.Domain.Entities.Booking", null)
@@ -407,6 +484,8 @@ namespace TravelAgency.Booking.Infrastructure.Migrations
                     b.Navigation("Proposals");
 
                     b.Navigation("StatusHistory");
+
+                    b.Navigation("SubjectSnapshot");
                 });
 #pragma warning restore 612, 618
         }

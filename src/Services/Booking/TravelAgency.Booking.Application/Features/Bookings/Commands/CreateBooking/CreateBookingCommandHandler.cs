@@ -54,6 +54,18 @@ public sealed class CreateBookingCommandHandler(
             command.Request.Comment,
             assignedManagerId);
         booking.RememberTourSnapshot(snapshot.Title, snapshot.DurationDays);
+        booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
+            booking.Id,
+            snapshot.Title,
+            snapshot.StartDate,
+            snapshot.EndDate,
+            snapshot.Nights ?? snapshot.DurationDays,
+            snapshot.Country,
+            snapshot.Description,
+            snapshot.Price,
+            snapshot.Currency,
+            snapshot.DurationDays,
+            DateTime.UtcNow));
 
         bookingRepository.Stage(booking);
 

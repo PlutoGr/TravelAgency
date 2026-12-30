@@ -146,6 +146,32 @@ public class CatalogGrpcServiceTests
         existing.Currency.Should().Be("RUB");
         existing.DurationDays.Should().Be(4);
         existing.SnapshotTakenAt.Should().EndWith("Z");
+        existing.Country.Should().Be("Spain");
+        existing.Nights.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task GetTourSnapshotsForExistingBookings_ReturnsPublishedAndUnpublished()
+    {
+        var published = PublishedTourSeed.Create("Пакет 1", "Описание пакета один", 5, 1100m, "EUR", 4);
+        var unpublished = PublishedTourSeed.Create("Пакет 2", "Описание пакета два", 6, 1200m, "EUR", 4);
+        unpublished.Unpublish();
+        _fixture.Factory.UseDbContext(db =>
+        {
+            db.Tours.AddRange(published, unpublished);
+            db.SaveChanges();
+        });
+
+        var client = CreateGrpcClient();
+        var response = await client.GetTourSnapshotsForExistingBookingsAsync(
+            new GetTourSnapshotsForExistingBookingsRequest
+            {
+                TourIds = { published.Id.ToString(), unpublished.Id.ToString() }
+            },
+            CreateCallOptions());
+
+        response.Snapshots.Should().HaveCount(2);
+        response.Snapshots.Should().OnlyContain(item => item.Found && item.Country == "Spain");
     }
 
     [Fact]

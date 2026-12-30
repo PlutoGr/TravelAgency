@@ -13,6 +13,7 @@ public class CatalogDbContext : DbContext, IUnitOfWork
     public DbSet<TourInclusion> TourInclusions => Set<TourInclusion>();
     public DbSet<TourImage> TourImages => Set<TourImage>();
     public DbSet<TourComponent> TourComponents => Set<TourComponent>();
+    public DbSet<CatalogCleanupState> CatalogCleanupStates => Set<CatalogCleanupState>();
 
     public CatalogDbContext(DbContextOptions<CatalogDbContext> options) : base(options) { }
 

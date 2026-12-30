@@ -15,6 +15,7 @@ public class BookingDbContext : DbContext, IUnitOfWork
     public DbSet<ClientNote> ClientNotes => Set<ClientNote>();
     public DbSet<ManagerBookingReturn> ManagerBookingReturns => Set<ManagerBookingReturn>();
     public DbSet<BookingOfferSnapshot> BookingOfferSnapshots => Set<BookingOfferSnapshot>();
+    public DbSet<BookingSubjectSnapshot> BookingSubjectSnapshots => Set<BookingSubjectSnapshot>();
 
     public BookingDbContext(DbContextOptions<BookingDbContext> options) : base(options) { }
 

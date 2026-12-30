@@ -26,8 +26,8 @@ public class GetMyFavoritesQueryHandlerTests
     [Fact]
     public async Task Handle_ShouldReturnCurrentUserFavorites()
     {
-        var favorite1 = Favorite.Create(UserId, Guid.NewGuid());
-        var favorite2 = Favorite.Create(UserId, Guid.NewGuid());
+        var favorite1 = Favorite.CreateForHotel(UserId, Guid.NewGuid());
+        var favorite2 = Favorite.CreateForHotel(UserId, Guid.NewGuid());
 
         _favoriteRepoMock.Setup(r => r.GetByUserIdAsync(UserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Favorite> { favorite1, favorite2 }.AsReadOnly());

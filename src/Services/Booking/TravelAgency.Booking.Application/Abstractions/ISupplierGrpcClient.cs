@@ -8,6 +8,10 @@ public interface ISupplierGrpcClient
         int adults,
         IReadOnlyList<int> childAges,
         CancellationToken ct = default);
+
+    Task<IReadOnlyList<OfferHotelData>> GetHotelSummariesAsync(
+        IReadOnlyCollection<Guid> hotelIds,
+        CancellationToken ct = default);
 }
 
 public enum OfferSnapshotStatus

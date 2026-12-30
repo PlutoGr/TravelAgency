@@ -150,7 +150,9 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
 
         builder.ConfigureTestServices(services =>
         {
-            foreach (var hosted in services.Where(d => d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
+            foreach (var hosted in services.Where(d =>
+                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)
+                         || d.ImplementationType == typeof(TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker)).ToList())
                 services.Remove(hosted);
 
             services.RemoveAll<DbContextOptions<BookingDbContext>>();

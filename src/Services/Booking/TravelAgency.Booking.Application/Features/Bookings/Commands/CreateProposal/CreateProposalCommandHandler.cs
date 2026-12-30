@@ -34,6 +34,10 @@ public sealed class CreateProposalCommandHandler(
         {
             snapshot = SnapshotFromOffer(booking);
         }
+        else if (booking.SubjectSnapshot is { TourRemoved: true } saved)
+        {
+            snapshot = SnapshotFromSavedTour(booking, saved);
+        }
         else
         {
             var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
@@ -59,6 +63,18 @@ public sealed class CreateProposalCommandHandler(
         var proposal = booking.Proposals.Last();
         return proposal.ToDto();
     }
+
+    private static TourSnapshot SnapshotFromSavedTour(
+        Domain.Entities.Booking booking,
+        Domain.Entities.BookingSubjectSnapshot saved) =>
+        new(
+            booking.TourId ?? booking.Id,
+            saved.Title,
+            saved.Description,
+            saved.Price,
+            saved.Currency,
+            saved.DurationDays,
+            saved.CreatedAt);
 
     private static TourSnapshot SnapshotFromOffer(Domain.Entities.Booking booking)
     {
