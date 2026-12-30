@@ -11,6 +11,7 @@ internal sealed class DemoPricelistCatalog
     public const string UnknownMealId = "SPEC";
 
     public required DemoPricelistExport Export { get; init; }
+    public required DemoAggregatorCatalog Aggregator { get; init; }
     public required IReadOnlyDictionary<string, BgHotel> HotelsById { get; init; }
     public required IReadOnlyDictionary<string, string> CountryNames { get; init; }
     public required IReadOnlyDictionary<string, string> CityCountry { get; init; }
@@ -106,6 +107,7 @@ internal sealed class DemoPricelistCatalog
         return new DemoPricelistCatalog
         {
             Export = export,
+            Aggregator = aggregator,
             HotelsById = hotels.ToDictionary(h => h.Id, StringComparer.Ordinal),
             CountryNames = countries.ToDictionary(c => c.Id, c => c.Name, StringComparer.Ordinal),
             CityCountry = cities.ToDictionary(c => c.Id, c => c.CountryId, StringComparer.Ordinal)
@@ -187,7 +189,7 @@ internal sealed class DemoPricelistCatalog
     private IEnumerable<BgPriceRow> SharedOffers(
         int seed, BgHotel hotel, string aggregatorCode, string city, DateOnly from, DateOnly to, DateOnly today)
     {
-        var aggregator = DemoAggregatorCatalog.Build(AggregatorSeed);
+        var aggregator = Aggregator;
         var sourceHotel = aggregator.HotelsByCode[aggregatorCode];
         var operatorCount = 2 + DemoAggregatorHash.Mod(AggregatorSeed, "ops:" + sourceHotel.Code, 2);
         var queryFrom = today.AddDays(14);

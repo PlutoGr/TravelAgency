@@ -588,14 +588,16 @@ public sealed class SearchService : ISearchService
         {
             // Общий тайм-аут поиска: сессия завершается с уже полученными предложениями.
         }
-
-        timeoutCts.Cancel();
-        try
+        finally
         {
-            await watchdog;
-        }
-        catch (OperationCanceledException)
-        {
+            timeoutCts.Cancel();
+            try
+            {
+                await watchdog;
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
 
         await CompleteAsync(session.Id, 100, "completed", CancellationToken.None);
@@ -761,15 +763,14 @@ public sealed class SearchService : ISearchService
                 return false;
             if (sourceQuery.HotelCodes.Count > 0 && !sourceQuery.HotelCodes.Contains(o.HotelCode))
                 return false;
+            if (o.DepartureCityCode != sourceQuery.DepartureCityCode)
+                return false;
             if (sourceQuery.MealCodes.Count > 0
-                && !sourceQuery.MealCodes.Contains(o.MealCode, StringComparer.OrdinalIgnoreCase)
-                && !sourceQuery.MealCodes.Contains(DemoMealAlias(o.MealCode), StringComparer.OrdinalIgnoreCase))
+                && !sourceQuery.MealCodes.Contains(o.MealCode, StringComparer.OrdinalIgnoreCase))
                 return false;
             return true;
         }).ToList();
     }
-
-    private static string DemoMealAlias(string meal) => meal;
 
     private async Task PublishProgressAsync(
         Guid sessionId, ConcurrentDictionary<Guid, int> progresses, CancellationToken cancellationToken)
@@ -839,6 +840,10 @@ public sealed class SearchService : ISearchService
         var meals = mealTypes.ToDictionary(m => m.Code, m => m.Name, StringComparer.OrdinalIgnoreCase);
         var mealById = mealTypes.ToDictionary(m => m.Id);
         var existing = await db.SearchOffers.Where(o => o.SessionId == sessionId).ToListAsync(cancellationToken);
+        var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
+        var previousOffers = existing.Select(o => o.OfferId).ToHashSet();
+        var previousVisible = FoldClient(SelectVisible(existing, priorities)).ToDictionary(o => o.FoldKey, o => o.OfferId);
+        var removed = new List<SearchOffer>();
 
         foreach (var incoming in offers)
         {
@@ -869,9 +874,11 @@ public sealed class SearchService : ISearchService
             var sameSource = existing.FirstOrDefault(o => o.MergeKey == mergeKey && o.SourceId == source.Id);
             if (sameSource is not null)
             {
-                if (sameSource.PriceRub <= price)
+                var freshness = TimeSpan.FromMinutes(Math.Max(1, _options.OfferFreshnessMinutes));
+                if (sameSource.PriceRub <= price && OfferChoice.IsFresh(sameSource, _clock.GetUtcNow(), freshness))
                     continue;
                 db.SearchOffers.Remove(sameSource);
+                removed.Add(sameSource);
                 existing.Remove(sameSource);
                 _metrics.RecordOfferMerged();
             }
@@ -912,6 +919,32 @@ public sealed class SearchService : ISearchService
             };
             db.SearchOffers.Add(row);
             existing.Add(row);
+        }
+
+        // Скрытый ранее вариант, ставший видимым, должен появиться после уже выданного курсора.
+        foreach (var visible in FoldClient(SelectVisible(existing, priorities)))
+        {
+            if (previousOffers.Contains(visible.OfferId)
+                && (!previousVisible.TryGetValue(visible.FoldKey, out var previousId) || previousId != visible.OfferId))
+            {
+                session.NextOfferSeq++;
+                visible.ArrivalSeq = session.NextOfferSeq;
+            }
+        }
+
+        // Удаление выполняется до вставки замены с тем же уникальным ключом источника.
+        var deletedIds = removed
+            .Where(o => db.Entry(o).State == EntityState.Deleted)
+            .Select(o => o.OfferId)
+            .ToArray();
+        if (deletedIds.Length > 0)
+        {
+            await db.SearchOffers.Where(o => deletedIds.Contains(o.OfferId)).ExecuteDeleteAsync(cancellationToken);
+            foreach (var o in removed)
+            {
+                if (db.Entry(o).State == EntityState.Deleted)
+                    db.Entry(o).State = EntityState.Detached;
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -1006,12 +1039,12 @@ public sealed class SearchService : ISearchService
     {
         await using var scope = _scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        var session = await db.SearchSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
-        if (session is null)
-            return;
-        session.Progress = Math.Max(session.Progress, progress);
-        await db.SaveChangesAsync(cancellationToken);
-        _cache.Put(session);
+        await db.SearchSessions
+            .Where(s => s.Id == sessionId && s.Status == "running" && s.Progress < progress)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Progress, progress), cancellationToken);
+        var session = await db.SearchSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+        if (session is not null)
+            _cache.Put(session);
     }
 
     private async Task CompleteAsync(Guid sessionId, int progress, string status, CancellationToken cancellationToken)

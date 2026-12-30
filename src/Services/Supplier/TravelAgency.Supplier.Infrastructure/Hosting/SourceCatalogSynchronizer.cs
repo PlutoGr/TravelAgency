@@ -100,7 +100,7 @@ public sealed class SourceCatalogSynchronizer(
                     AdapterType = section["AdapterType"] ?? code,
                     Name = section["Name"] ?? code,
                     Enabled = bool.TryParse(section["Enabled"], out var enabled) && enabled,
-                    Priority = int.TryParse(section["Priority"], out var priority) ? priority : 90,
+                    Priority = int.TryParse(section["Priority"], out var priority) ? priority : DefaultPriority(section["Kind"]),
                     PerMinuteLimit = int.TryParse(section["PerMinuteLimit"], out var limit) ? limit : 60,
                     MaxConcurrentSearches = int.TryParse(section["MaxConcurrentSearches"], out var concurrent) ? concurrent : 8,
                     DailyBudget = int.TryParse(section["DailyBudget"], out var budget) ? budget : 3000,
@@ -122,6 +122,13 @@ public sealed class SourceCatalogSynchronizer(
         await host.ReloadAsync(cancellationToken);
         return true;
     }
+
+    private static int DefaultPriority(string? kind) => kind?.ToLowerInvariant() switch
+    {
+        "operator" => 10,
+        "aggregator" => 50,
+        _ => 90
+    };
 
     /// <summary>
     /// Строки демо-источников, оставшиеся с прежними умолчаниями kind=demo и priority=90,

@@ -70,22 +70,14 @@ public sealed class DemoPricelistAdapter : ISourceAdapter
         if (!Catalog().HotelsById.ContainsKey(parsed.HotelCode))
             return new ActualizeResult(ActualizeStatus.NotAvailable, null, [], [], null, null);
 
-        var row = new BgPriceRow(
-            parsed.HotelCode, parsed.OperatorCode, parsed.City, parsed.Departure, parsed.Nights,
-            parsed.Adults, parsed.ChildAges, "STD", "STD", parsed.Meal, 0, false, false, true, true);
-        var rebuilt = Catalog().PriceRows(_options.Seed, new PriceListScope(parsed.City, Catalog().HotelsById[parsed.HotelCode].CountryId, parsed.Departure, parsed.Departure), today)
-            .Select(r => Catalog().ToOffer(r, today))
-            .FirstOrDefault(o => o.SourceOfferRef == offer.Value);
+        var catalog = Catalog();
+        var rebuilt = catalog.PriceRows(_options.Seed, new PriceListScope(parsed.City, catalog.HotelsById[parsed.HotelCode].CountryId, parsed.Departure, parsed.Departure), today)
+            .Select(r => catalog.ToOffer(r, today))
+            .Where(o => o.SourceOfferRef == offer.Value)
+            .OrderBy(o => o.Price)
+            .FirstOrDefault();
         if (rebuilt is null)
-        {
-            var fallback = Catalog().ToOffer(row with { Price = 40_000 }, today);
-            if (!string.Equals(fallback.SourceOfferRef, offer.Value, StringComparison.Ordinal)
-                && Catalog().ToOffer(row with { Room = "FAM", RoomCode = "FAM", Price = 40_000 }, today).SourceOfferRef != offer.Value)
-                return new ActualizeResult(ActualizeStatus.NotAvailable, null, [], [], null, null);
-            rebuilt = string.Equals(fallback.SourceOfferRef, offer.Value, StringComparison.Ordinal)
-                ? fallback
-                : Catalog().ToOffer(row with { Room = "FAM", RoomCode = "FAM", Price = 40_000 }, today);
-        }
+            return new ActualizeResult(ActualizeStatus.NotAvailable, null, [], [], null, null);
 
         var bucket = StableHash.Mod(_options.Seed, "act:" + today.DayNumber + ":" + offer.Value, 100);
         if (bucket < 70)

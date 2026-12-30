@@ -161,6 +161,53 @@ public sealed class ParallelMergeScenarioTests : IClassFixture<ParallelMergeApiF
         stored.Select(o => (o.MergeKey, o.SourceId)).Should().OnlyHaveUniqueItems();
     }
 
+    [Fact]
+    public async Task Cursor_ReturnsEarlierHiddenOffer_WhenPrioritySourceChangesTheVisibleOffer()
+    {
+        await PrepareAsync();
+        _factory.Priority.HoldStart = true;
+        _factory.Other.CustomOffers = [
+            _factory.Other.Offer("OP1", 70_000, "other-1"),
+            _factory.Other.Offer("OP2", 50_000, "other-2")];
+        _factory.Priority.CustomOffers = [
+            _factory.Priority.Offer("OP2", 100_000, "priority-1")];
+        using var client = _factory.CreateClient();
+        var searchId = await StartSearchAsync(client);
+
+        SearchPageDto? first = null;
+        for (var i = 0; i < 250; i++)
+        {
+            first = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+            if (first is { Offers.Count: > 0 })
+                break;
+            await Task.Delay(20);
+        }
+        first!.Offers.Should().ContainSingle().Which.PriceRub.Should().Be(50_000);
+
+        _factory.Priority.Release.TrySetResult();
+        await WaitCompletedAsync(client, searchId);
+        var next = await client.GetFromJsonAsync<SearchPageDto>(
+            $"/supply/searches/{searchId}?after={Uri.EscapeDataString(first.Cursor!)}", Json);
+        next!.Offers.Should().ContainSingle().Which.PriceRub.Should().Be(70_000);
+    }
+
+    [Fact]
+    public async Task Poll_ReplacesEarlierOfferOfSameSource_WithCheaperOffer()
+    {
+        await PrepareAsync();
+        _factory.Priority.FailStart = true;
+        _factory.Other.CustomOffers = [_factory.Other.Offer("OP1", 90_000, "other-1")];
+        _factory.Other.SecondPollOffers = [_factory.Other.Offer("OP1", 60_000, "other-2")];
+        using var client = _factory.CreateClient();
+        var searchId = await StartSearchAsync(client);
+        var page = await WaitCompletedAsync(client, searchId);
+
+        page.Offers.Should().ContainSingle().Which.PriceRub.Should().Be(60_000);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        (await db.SearchOffers.CountAsync(o => o.SessionId == searchId)).Should().Be(1);
+    }
+
     private async Task PrepareAsync()
     {
         await _factory.ResetAsync();

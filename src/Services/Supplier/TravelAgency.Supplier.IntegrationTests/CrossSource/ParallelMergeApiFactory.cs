@@ -190,6 +190,8 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
     public bool HangPoll { get; set; }
     public decimal Price { get; set; } = 80_000;
     public string OperatorCode { get; set; } = "OP1";
+    public IReadOnlyList<SourceOffer>? CustomOffers { get; set; }
+    public IReadOnlyList<SourceOffer>? SecondPollOffers { get; set; }
     public int StartCalls;
     public int PollCalls;
     private DateOnly _today;
@@ -204,6 +206,8 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
         HangPoll = false;
         Price = 80_000;
         OperatorCode = "OP1";
+        CustomOffers = null;
+        SecondPollOffers = null;
         StartCalls = 0;
         PollCalls = 0;
     }
@@ -241,6 +245,12 @@ public sealed class ControllableSearchAdapter : ISourceAdapter
         Interlocked.Increment(ref PollCalls);
         if (HangPoll)
             await Release.Task.WaitAsync(ct);
+        if (SecondPollOffers is not null)
+            return Volatile.Read(ref PollCalls) == 1
+                ? new SearchPoll(50, false, CustomOffers ?? [], null)
+                : new SearchPoll(100, true, SecondPollOffers, null);
+        if (CustomOffers is not null)
+            return new SearchPoll(100, true, CustomOffers, null);
         var offer = Offer(OperatorCode, Price, AdapterType + "-ref");
         return new SearchPoll(100, true, [offer], null);
     }
