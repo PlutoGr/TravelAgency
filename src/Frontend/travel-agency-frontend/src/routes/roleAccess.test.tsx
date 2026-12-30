@@ -56,6 +56,14 @@ vi.mock('@/pages/ManagerClientCardPage', () => ({
   default: () => createElement('h1', null, 'Карточка клиента'),
 }));
 
+vi.mock('@/pages/ManagerShowcasePage', () => ({
+  default: () => createElement('h1', null, 'Витрина'),
+}));
+
+vi.mock('@/api/showcase', () => ({
+  listShowcaseSuggestions: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('@/api/adminUsers', () => ({
   getAdminUsers: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 }),
   getAdminUser: vi.fn().mockResolvedValue({
@@ -117,6 +125,7 @@ const MANAGER_PAGE_TITLES: Record<string, string> = {
   '/manager/clients/11111111-1111-1111-1111-111111111111': 'Карточка клиента',
   '/manager/managers': 'Нет доступа к этому разделу',
   '/manager/managers/11111111-1111-1111-1111-111111111111': 'Нет доступа к этому разделу',
+  '/manager/showcase': 'Нет доступа к этому разделу',
 };
 
 function person(role: User['role']): User {
@@ -183,7 +192,9 @@ describe('role access', () => {
             ? 'Менеджеры'
             : url.startsWith('/manager/managers/')
               ? 'Анна Орлова'
-              : MANAGER_PAGE_TITLES[url];
+              : url === '/manager/showcase'
+                ? 'Витрина'
+                : MANAGER_PAGE_TITLES[url];
         expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       });
       expect(screen.getByTestId('location')).toHaveTextContent(url);

@@ -11,7 +11,8 @@ import { usePublicSiteSettings } from '@/store/siteSettingsStore';
 import { Button, Avatar } from '@/components/ui';
 import { useChatUnread } from '@/components/chat/useChatUnread';
 import { useUnreadStore } from '@/components/chat/unreadStore';
-import { cabinetChrome, withMessageBadges } from './cabinetNav';
+import { cabinetChrome, withMessageBadges, withShowcaseBadge } from './cabinetNav';
+import { useShowcaseCounter } from '@/components/showcase/useShowcaseCounter';
 
 const NAV_LINKS = [
   { label: 'Туры', href: '/tours' },
@@ -32,7 +33,8 @@ export default function Header() {
   useChatUnread(user?.role);
   const unread = useUnreadStore();
   const chrome = cabinetChrome(pathname, user?.role, user?.rights);
-  const cabinetItems = withMessageBadges(chrome.items, user?.role, unread);
+  const showcaseCount = useShowcaseCounter();
+  const cabinetItems = withShowcaseBadge(withMessageBadges(chrome.items, user?.role, unread), showcaseCount);
   const menuHasUnread = cabinetItems.some((item) => (item.badge ?? 0) > 0);
   const { isMobileMenuOpen, toggleMobileMenu, closeMobileMenu, openAuthModal } =
     useUIStore();

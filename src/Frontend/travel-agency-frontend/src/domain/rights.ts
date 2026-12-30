@@ -110,6 +110,13 @@ export function canOpenManagers(
   return hasRight(role, rights, RIGHT.manageManagerRights);
 }
 
+export function canOpenShowcase(
+  role: string | null | undefined,
+  rights: readonly string[] | null | undefined,
+): boolean {
+  return hasRight(role, rights, RIGHT.showcase);
+}
+
 export function managerHasNoRights(
   role: string | null | undefined,
   rights: readonly string[] | null | undefined,

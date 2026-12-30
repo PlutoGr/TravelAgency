@@ -17,6 +17,8 @@ interface ModalProps {
   dialogLabel?: string;
   /** Профили: сплошная заливка. Размытие остаётся у остальных окон сайта. */
   overlay?: ModalOverlay;
+  /** Длинная форма: окно не выше экрана, тело прокручивается. */
+  scrollable?: boolean;
 }
 
 const sizeStyles: Record<ModalSize, string> = {
@@ -33,6 +35,7 @@ export default function Modal({
   size = "md",
   dialogLabel,
   overlay = "blur",
+  scrollable = false,
 }: ModalProps) {
   useEffect(() => {
     if (isOpen) {
@@ -82,6 +85,7 @@ export default function Modal({
             className={clsx(
               "relative w-full rounded-[20px] bg-white shadow-modal",
               sizeStyles[size],
+              scrollable && "flex max-h-[calc(100dvh-2rem)] flex-col",
             )}
           >
             {title && (
@@ -97,7 +101,7 @@ export default function Modal({
                 (вкладки с relative): при z-index: auto они рисуются поверх крестика. */}
             {!title && <CloseButton floating onClick={onClose} />}
 
-            <div className={title ? "p-6" : "px-6 pb-6 pt-14"}>{children}</div>
+            <div className={clsx(title ? "p-6" : "px-6 pb-6 pt-14", scrollable && "min-h-0 overflow-y-auto")}>{children}</div>
           </motion.div>
         </div>
       )}

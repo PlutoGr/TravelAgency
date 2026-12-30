@@ -6,6 +6,7 @@ import { RIGHTS_GRANT_HINT } from '@/domain/rights';
 
 const SECTION_BY_PREFIX: { prefix: string; title: string }[] = [
   { prefix: '/manager/managers', title: 'Менеджеры' },
+  { prefix: '/manager/showcase', title: 'Витрина' },
   { prefix: '/admin/users', title: 'Пользователи' },
   { prefix: '/admin/settings', title: 'Настройки сайта' },
   { prefix: '/admin/messages', title: 'Сообщения' },
