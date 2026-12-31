@@ -20,7 +20,7 @@ import { getClientCard } from '@/api/clientCards';
 import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { getSupplyHotel, listSupplyHotels } from '@/api/supplyHotels';
 import { startSupplySearch, readSupplySearch, actualizeSupplyOffer } from '@/api/supplySearch';
-import { getDestinations, getTours } from '@/api/catalog';
+import { expectNoCatalogRequests, watchApiClient } from '@/test/noCatalogRequests';
 import { useAuthStore } from '@/store/authStore';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { useUIStore } from '@/store/uiStore';
@@ -52,12 +52,6 @@ vi.mock('@/api/supplySearch', () => ({
   startSupplySearch: vi.fn(),
   readSupplySearch: vi.fn(),
   actualizeSupplyOffer: vi.fn(),
-}));
-vi.mock('@/api/catalog', () => ({
-  getTours: vi.fn(),
-  getDestinations: vi.fn(),
-  getTourById: vi.fn(),
-  getTourCards: vi.fn(),
 }));
 vi.mock('@/api/clientCards', async () => {
   const actual = await vi.importActual<typeof import('@/api/clientCards')>('@/api/clientCards');
@@ -158,8 +152,7 @@ describe('избранное, заявки, главная и кабинет м�
     vi.mocked(getFavorites).mockReset();
     vi.mocked(addFavorite).mockReset();
     vi.mocked(removeFavorite).mockReset();
-    vi.mocked(getTours).mockReset();
-    vi.mocked(getDestinations).mockReset();
+    watchApiClient();
     useAuthStore.setState({
       isAuthenticated: true,
       isLoading: false,
@@ -198,7 +191,7 @@ describe('избранное, заявки, главная и кабинет м�
     vi.mocked(addFavorite).mockResolvedValue(undefined);
     wrap(<FavoritesPage />, '/dashboard/favorites');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(getTours).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
 
     vi.mocked(removeFavorite).mockRejectedValueOnce(new Error('fail'));
     vi.mocked(removeFavorite).mockResolvedValue(undefined);
@@ -337,8 +330,8 @@ describe('избранное, заявки, главная и кабинет м�
     wrap(<ManagerClientCardPage />, '/manager/clients/anna');
     expect(await screen.findByText('Солнечная Греция — Санторини')).toBeInTheDocument();
     expect(screen.getByText('тур снят с продажи')).toBeInTheDocument();
-    expect(getTours).not.toHaveBeenCalled();
-    expect(getDestinations).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
+    expectNoCatalogRequests();
   });
 
   it('ТК-13: пустые заявки на главной кабинета и в списке', async () => {
@@ -416,8 +409,8 @@ describe('избранное, заявки, главная и кабинет м�
       'href',
       `/tours?countryId=${COUNTRY_TR}`,
     );
-    expect(getDestinations).not.toHaveBeenCalled();
-    expect(getTours).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
+    expectNoCatalogRequests();
     expect(getSupplyDictionary).toHaveBeenCalledWith('countries');
 
     vi.mocked(listSupplyHotels).mockResolvedValue({

@@ -11,7 +11,6 @@ export default function HomePage() {
     <PageTransition>
       <HeroSection />
       <WhyUsSection />
-      {/* Горящие предложения скрыты, пока нет выдачи: https://github.com/PlutoGr/TravelAgency/issues/74 */}
       <DestinationsGrid />
       <ReviewsSlider />
     </PageTransition>

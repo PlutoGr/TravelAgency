@@ -40,7 +40,6 @@ public sealed class BookingGrpcKestrelFixture : IAsyncLifetime
             ["JwtSettings:SigningKey"] = "TestSigningKeyWithAtLeast32CharactersForHMAC",
             ["JwtSettings:AccessTokenExpirationMinutes"] = "15",
             ["JwtSettings:ValidateLifetime"] = "false",
-            ["GrpcClients:CatalogServiceUrl"] = "http://127.0.0.1:1",
             ["GrpcClients:IdentityServiceUrl"] = "http://127.0.0.1:1",
             ["GrpcSettings:InternalServiceToken"] = ServiceToken,
             ["ASPNETCORE_RUN_MIGRATIONS"] = "false"

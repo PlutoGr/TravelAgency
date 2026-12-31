@@ -17,7 +17,6 @@ namespace TravelAgency.Booking.Application.Features.Bookings.Commands.CreateBook
 public sealed class CreateBookingCommandHandler(
     ICurrentUserService currentUser,
     IBookingRepository bookingRepository,
-    ICatalogGrpcClient catalogGrpcClient,
     ISupplierGrpcClient supplierGrpcClient,
     IOutboxMessageRepository outboxRepository,
     IUnitOfWork unitOfWork,
@@ -33,58 +32,14 @@ public sealed class CreateBookingCommandHandler(
 
     public async Task<BookingDto> Handle(CreateBookingCommand command, CancellationToken cancellationToken)
     {
-        if (command.Request.OfferId is Guid offerId && offerId != Guid.Empty)
+        var hasTour = command.Request.TourId is Guid tourId && tourId != Guid.Empty;
+        if (command.Request.OfferId is Guid offerId && offerId != Guid.Empty && !hasTour)
             return await CreateOfferBookingAsync(command, offerId, cancellationToken);
 
-        return await CreateTourBookingAsync(command, cancellationToken);
-    }
-
-    private async Task<BookingDto> CreateTourBookingAsync(CreateBookingCommand command, CancellationToken cancellationToken)
-    {
-        var tourId = command.Request.TourId!.Value;
-        var snapshot = await catalogGrpcClient.GetTourSnapshotAsync(tourId, cancellationToken);
-
-        var preferredManagerId = await bookingRepository.GetPreferredManagerIdAsync(
-            currentUser.UserId, cancellationToken);
-        var assignedManagerId = await ConfirmManagerRoleAsync(preferredManagerId, cancellationToken);
-
-        var booking = Domain.Entities.Booking.Create(
-            currentUser.UserId,
-            tourId,
-            command.Request.Comment,
-            assignedManagerId);
-        booking.RememberTourSnapshot(snapshot.Title, snapshot.DurationDays);
-        booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
-            booking.Id,
-            snapshot.Title,
-            snapshot.StartDate,
-            snapshot.EndDate,
-            snapshot.Nights ?? snapshot.DurationDays,
-            snapshot.Country,
-            snapshot.Description,
-            snapshot.Price,
-            snapshot.Currency,
-            snapshot.DurationDays,
-            DateTime.UtcNow));
-
-        bookingRepository.Stage(booking);
-
-        outboxRepository.Stage(OutboxMessage.Create(
-            BookingCreatedPayload.EventType,
-            BookingCreatedPayload.Serialize(booking)));
-
-        if (booking.AssignedManagerId is Guid managerId)
+        throw new AppValidationException(new Dictionary<string, string[]>
         {
-            outboxRepository.Stage(BookingManagerAssigned.CreateMessage(
-                booking.Id, null, managerId, currentUser.UserId));
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        var managerName = await BookingView.ResolveManagerNameAsync(
-            booking.AssignedManagerId, identityGrpcClient, cancellationToken);
-
-        return booking.ToDto(assignedManagerName: managerName);
+            ["offerId"] = ["Нужно указать OfferId."]
+        });
     }
 
     private async Task<BookingDto> CreateOfferBookingAsync(

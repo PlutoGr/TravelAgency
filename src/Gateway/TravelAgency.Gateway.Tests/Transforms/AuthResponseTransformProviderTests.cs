@@ -196,13 +196,13 @@ public class AuthResponseTransformProviderTests
         // Arrange
         var routeConfig = new Yarp.ReverseProxy.Configuration.RouteConfig
         {
-            RouteId = "catalog-route",
-            ClusterId = "catalog-cluster",
-            Match = new Yarp.ReverseProxy.Configuration.RouteMatch { Path = "/api/v1/catalog/{**catch-all}" }
+            RouteId = "booking-route",
+            ClusterId = "booking-cluster",
+            Match = new Yarp.ReverseProxy.Configuration.RouteMatch { Path = "/api/v1/bookings/{**catch-all}" }
         };
         var clusterConfig = new Yarp.ReverseProxy.Configuration.ClusterConfig
         {
-            ClusterId = "catalog-cluster",
+            ClusterId = "booking-cluster",
             Destinations = new Dictionary<string, Yarp.ReverseProxy.Configuration.DestinationConfig>
             {
                 ["d1"] = new() { Address = "http://localhost" }

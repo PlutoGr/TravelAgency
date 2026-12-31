@@ -217,12 +217,15 @@ public class BookingAssignmentPostgresTests
         new(
             services.GetRequiredService<IBookingRepository>(),
             services.GetRequiredService<IIdentityGrpcClient>(),
-            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>(),
-            services.GetRequiredService<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore>());
+            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
 
     private static async Task<BookingDto> CreateBookingAsync(HttpClient client)
     {
-        var created = await client.PostAsJsonAsync("/bookings", new CreateBookingRequest(Guid.NewGuid(), null));
+        var created = await client.PostAsJsonAsync("/bookings", new
+        {
+            offerId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            party = new { adults = 2, childAges = Array.Empty<int>() }
+        });
         var body = await created.Content.ReadAsStringAsync();
         created.StatusCode.Should().Be(HttpStatusCode.Created, body);
         var booking = JsonSerializer.Deserialize<BookingDto>(body, JsonOptions);

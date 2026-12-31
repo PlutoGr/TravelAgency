@@ -1,7 +1,5 @@
 using System.Data;
 using System.Text;
-using Grpc.Core;
-using Grpc.Net.Client;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -10,28 +8,23 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.PostgreSql;
 using TravelAgency.Booking.Application.Abstractions;
+using TravelAgency.Booking.Domain.Entities;
 using TravelAgency.Booking.Infrastructure.Outbox;
 using TravelAgency.Booking.Infrastructure.Persistence;
-using TravelAgency.Contracts.Grpc.Catalog;
+using BookingEntity = TravelAgency.Booking.Domain.Entities.Booking;
 
 namespace TravelAgency.Booking.IntegrationTests.Bookings;
 
 /// <summary>
-/// Booking API on real Postgres. Catalog is a gRPC stub reached through the real
-/// <c>CatalogGrpcClient</c>; only the transport client is replaced.
+/// Booking API on real Postgres without Catalog. Old tour bookings are seeded with a saved snapshot.
 /// </summary>
 public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    /// <summary>
-    /// Same instant Catalog would send: <c>DateTimeKind.Utc</c> formatted with <c>"O"</c>, which ends in Z.
-    /// </summary>
     public static readonly DateTime CatalogSnapshotTakenAtUtc = new(2026, 4, 4, 10, 15, 30, DateTimeKind.Utc);
-
-    public static string CatalogSnapshotTakenAtWire => CatalogSnapshotTakenAtUtc.ToString("O");
+    public static readonly Guid DefaultOfferId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
         .WithDatabase("travel_booking_proposal_utc")
@@ -39,26 +32,30 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
         .WithPassword("postgres")
         .Build();
 
-    private IHost? _catalogHost;
-    private HttpClient? _catalogHttpClient;
-    private GrpcChannel? _catalogChannel;
-
     public Mock<IIdentityGrpcClient> IdentityGrpcClientMock { get; } = new();
+    public Mock<ISupplierGrpcClient> SupplierGrpcClientMock { get; } = new();
 
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
     public async Task InitializeAsync()
     {
         await _postgres.StartAsync();
-        _catalogHost = await StartCatalogStubAsync();
-        var server = _catalogHost.GetTestServer();
-        _catalogHttpClient = server.CreateClient();
-        var baseAddress = _catalogHttpClient.BaseAddress ?? new Uri("http://localhost");
-        _catalogChannel = GrpcChannel.ForAddress(baseAddress, new GrpcChannelOptions
-        {
-            HttpClient = _catalogHttpClient,
-            DisposeHttpClient = false
-        });
+
+        SupplierGrpcClientMock
+            .Setup(s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Select(id => new OfferHotelData(id, "Отель", "Турция", "Анталья", 5)).ToList());
+        SupplierGrpcClientMock
+            .Setup(s => s.GetOfferSnapshotAsync(
+                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid offerId, bool _, int adults, IReadOnlyList<int> childAges, CancellationToken _) =>
+                OfferSnapshotResult.Ok(new OfferSnapshotData(
+                    1, offerId,
+                    new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+                    "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, adults, childAges,
+                    "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+                    "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+                    new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null))));
 
         using var client = CreateClient();
         using var scope = Services.CreateScope();
@@ -69,15 +66,30 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
-        _catalogChannel?.Dispose();
-        _catalogHttpClient?.Dispose();
-        if (_catalogHost is not null)
-        {
-            await _catalogHost.StopAsync();
-            _catalogHost.Dispose();
-        }
-
         await _postgres.DisposeAsync();
+    }
+
+    public Guid SeedTourBooking(Guid clientId, Guid? assignedManagerId = null)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        var booking = BookingEntity.Create(clientId, Guid.NewGuid(), null, assignedManagerId);
+        booking.RememberTourSnapshot("Мальдивы", 7);
+        booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
+            booking.Id,
+            "Мальдивы",
+            null,
+            null,
+            7,
+            "Мальдивы",
+            "Снимок каталога",
+            289000m,
+            "RUB",
+            7,
+            CatalogSnapshotTakenAtUtc));
+        db.Bookings.Add(booking);
+        db.SaveChanges();
+        return booking.Id;
     }
 
     public async Task<DateTime> ReadSnapshotTakenAtAsync(Guid bookingId)
@@ -141,7 +153,6 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
                 ["JwtSettings:AccessTokenExpirationMinutes"] = "15",
                 ["JwtSettings:ValidateLifetime"] = "true",
                 ["ConnectionStrings:BookingDb"] = "Host=localhost;Database=travel_booking_placeholder",
-                ["GrpcClients:CatalogServiceUrl"] = "http://127.0.0.1:1",
                 ["GrpcClients:IdentityServiceUrl"] = "http://127.0.0.1:1",
                 ["GrpcSettings:InternalServiceToken"] = "test-internal-token",
                 ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
@@ -151,8 +162,7 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
         builder.ConfigureTestServices(services =>
         {
             foreach (var hosted in services.Where(d =>
-                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)
-                         || d.ImplementationType == typeof(TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker)).ToList())
+                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
                 services.Remove(hosted);
 
             services.RemoveAll<DbContextOptions<BookingDbContext>>();
@@ -178,10 +188,8 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
                         id.ToString(), "manager@example.com", "Test", "Manager", "Manager")).ToList()));
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
-
-            // Keep CatalogGrpcClient. Replace only the generated transport so the string parse still runs.
-            services.RemoveAll<CatalogService.CatalogServiceClient>();
-            services.AddSingleton(_ => new CatalogService.CatalogServiceClient(_catalogChannel!));
+            services.RemoveAll<ISupplierGrpcClient>();
+            services.AddSingleton<ISupplierGrpcClient>(_ => SupplierGrpcClientMock.Object);
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwt =>
             {
@@ -200,49 +208,5 @@ public sealed class ProposalUtcWebApplicationFactory : WebApplicationFactory<Pro
                 };
             });
         });
-    }
-
-    private static async Task<IHost> StartCatalogStubAsync()
-    {
-        var host = Host.CreateDefaultBuilder()
-            .ConfigureWebHostDefaults(web =>
-            {
-                web.UseTestServer();
-                web.ConfigureServices(services => services.AddGrpc());
-                web.Configure(app =>
-                {
-                    app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapGrpcService<CatalogSnapshotStub>());
-                });
-            })
-            .Build();
-
-        await host.StartAsync();
-        return host;
-    }
-
-    private sealed class CatalogSnapshotStub : CatalogService.CatalogServiceBase
-    {
-        public override Task<TourSnapshotResponse> GetTourSnapshot(
-            GetTourSnapshotRequest request,
-            ServerCallContext context)
-        {
-            return Task.FromResult(new TourSnapshotResponse
-            {
-                TourId = request.TourId,
-                Title = "Мальдивы",
-                Description = "Снимок каталога",
-                Price = 289000,
-                Currency = "RUB",
-                DurationDays = 7,
-                SnapshotTakenAt = CatalogSnapshotTakenAtWire,
-                Found = true
-            });
-        }
-
-        public override Task<TourSnapshotResponse> GetTourSnapshotForExistingBooking(
-            GetTourSnapshotRequest request,
-            ServerCallContext context) =>
-            GetTourSnapshot(request, context);
     }
 }

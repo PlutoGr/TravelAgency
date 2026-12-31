@@ -8,7 +8,7 @@ import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { getSupplyHotel } from '@/api/supplyHotels';
 import { actualizeSupplyOffer, readSupplySearch, startSupplySearch } from '@/api/supplySearch';
 import { createBooking } from '@/api/bookings';
-import { getTourById, getTours } from '@/api/catalog';
+import { expectNoCatalogRequests, watchApiClient } from '@/test/noCatalogRequests';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
 import {
@@ -45,11 +45,6 @@ vi.mock('@/api/bookings', async () => {
   const actual = await vi.importActual<typeof import('@/api/bookings')>('@/api/bookings');
   return { ...actual, createBooking: vi.fn() };
 });
-vi.mock('@/api/catalog', () => ({
-  getTourById: vi.fn(),
-  getTours: vi.fn(),
-  getDestinations: vi.fn(),
-}));
 vi.mock('@/api/favorites', () => ({
   getFavorites: vi.fn().mockResolvedValue([]),
   addFavorite: vi.fn(),
@@ -102,8 +97,7 @@ describe('страница отеля', () => {
     vi.mocked(readSupplySearch).mockReset();
     vi.mocked(actualizeSupplyOffer).mockReset();
     vi.mocked(createBooking).mockReset();
-    vi.mocked(getTourById).mockReset();
-    vi.mocked(getTours).mockReset();
+    watchApiClient();
     useAuthStore.setState({
       isAuthenticated: true,
       isLoading: false,
@@ -131,11 +125,11 @@ describe('страница отеля', () => {
     expect(screen.getByText(/Анталья/)).toBeInTheDocument();
     expect(screen.getAllByText(/89/).length).toBeGreaterThan(0);
     expect(getSupplyHotel).toHaveBeenCalledWith(HOTEL_WITH_PRICE, CITY_MOW);
-    expect(getTourById).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
 
     renderHotel('/tours/not-a-guid');
     expect(await screen.findByRole('heading', { name: 'Отель не найден' })).toBeInTheDocument();
-    expect(getTourById).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
   });
 
   it('ТК-4 и ТК-5: поиск уходит с отелем и составом, ошибки полей не отправляют запрос', async () => {

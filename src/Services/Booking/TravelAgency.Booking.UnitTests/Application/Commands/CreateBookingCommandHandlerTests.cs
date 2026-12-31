@@ -17,7 +17,6 @@ public class CreateBookingCommandHandlerTests
 {
     private readonly Mock<ICurrentUserService> _currentUserMock = new();
     private readonly Mock<IBookingRepository> _bookingRepoMock = new();
-    private readonly Mock<ICatalogGrpcClient> _catalogGrpcMock = new();
     private readonly Mock<ISupplierGrpcClient> _supplierGrpcMock = new();
     private readonly Mock<IOutboxMessageRepository> _outboxRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
@@ -25,37 +24,50 @@ public class CreateBookingCommandHandlerTests
     private readonly CreateBookingCommandHandler _handler;
 
     private static readonly Guid ClientId = Guid.NewGuid();
-    private static readonly Guid TourId = Guid.NewGuid();
+    private static readonly Guid OfferId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
     public CreateBookingCommandHandlerTests()
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ClientId);
         _currentUserMock.Setup(u => u.Role).Returns("Client");
 
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(TourId, "Tour", "Desc", 100m, "USD", 7, DateTime.UtcNow));
+        _supplierGrpcMock
+            .Setup(s => s.GetOfferSnapshotAsync(
+                It.IsAny<Guid>(), true, It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid offerId, bool _, int adults, IReadOnlyList<int> childAges, CancellationToken _) =>
+                OfferSnapshotResult.Ok(Snapshot(offerId, adults, childAges)));
 
         _handler = new CreateBookingCommandHandler(
             _currentUserMock.Object,
             _bookingRepoMock.Object,
-            _catalogGrpcMock.Object,
             _supplierGrpcMock.Object,
             _outboxRepoMock.Object,
             _unitOfWorkMock.Object,
             _identityGrpcMock.Object);
     }
 
+    private static CreateBookingRequest OfferRequest(string? comment = "comment") =>
+        new(Comment: comment, OfferId: OfferId, Party: new BookingPartyRequest(2, []));
+
+    private static OfferSnapshotData Snapshot(Guid offerId, int adults, IReadOnlyList<int> childAges) =>
+        new(
+            1, offerId,
+            new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+            "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, adults, childAges,
+            "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+            "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+            new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null));
+
     [Fact]
     public async Task Handle_WithValidRequest_ShouldCreateAndStageBooking()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(TourId, "comment"));
-
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(new CreateBookingCommand(OfferRequest()), CancellationToken.None);
 
         result.Should().NotBeNull();
-        result.TourId.Should().Be(TourId);
+        result.TourId.Should().BeNull();
         result.ClientId.Should().Be(ClientId);
+        result.Subject!.Kind.Should().Be("offer");
+        result.Subject.Title.Should().Be("Отель TR 1");
 
         _bookingRepoMock.Verify(r => r.Stage(It.IsAny<BookingEntity>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -64,24 +76,22 @@ public class CreateBookingCommandHandlerTests
     [Fact]
     public async Task Handle_WithValidRequest_ShouldReturnBookingDtoWithNewStatus()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(TourId, null));
-
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(new CreateBookingCommand(OfferRequest(null)), CancellationToken.None);
 
         result.Status.Should().Be(BookingStatus.New);
     }
 
     [Fact]
-    public async Task Handle_WhenTourNotFound_ShouldPropagateNotFoundException()
+    public async Task Handle_WhenOfferExpired_ShouldThrowConflict()
     {
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new NotFoundException("Tour not found"));
+        _supplierGrpcMock
+            .Setup(s => s.GetOfferSnapshotAsync(
+                OfferId, true, It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OfferSnapshotResult.Expired());
 
-        var command = new CreateBookingCommand(new CreateBookingRequest(TourId, null));
-        var act = async () => await _handler.Handle(command, CancellationToken.None);
+        var act = async () => await _handler.Handle(new CreateBookingCommand(OfferRequest(null)), CancellationToken.None);
 
-        await act.Should().ThrowAsync<NotFoundException>();
+        await act.Should().ThrowAsync<ConflictException>();
     }
 
     [Fact]
@@ -90,8 +100,7 @@ public class CreateBookingCommandHandlerTests
         _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB failure"));
 
-        var command = new CreateBookingCommand(new CreateBookingRequest(TourId, null));
-        var act = async () => await _handler.Handle(command, CancellationToken.None);
+        var act = async () => await _handler.Handle(new CreateBookingCommand(OfferRequest(null)), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("DB failure");
@@ -117,7 +126,7 @@ public class CreateBookingCommandHandlerTests
             .Callback<BookingEntity>(booking => staged = booking);
 
         var result = await _handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(TourId, null)),
+            new CreateBookingCommand(OfferRequest(null)),
             CancellationToken.None);
 
         staged.Should().NotBeNull();
@@ -147,7 +156,7 @@ public class CreateBookingCommandHandlerTests
             .Callback<BookingEntity>(booking => staged = booking);
 
         var result = await _handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(TourId, null)),
+            new CreateBookingCommand(OfferRequest(null)),
             CancellationToken.None);
 
         staged.Should().NotBeNull();
@@ -178,7 +187,7 @@ public class CreateBookingCommandHandlerTests
             .Callback<BookingEntity>(booking => staged = booking);
 
         var result = await _handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(TourId, null)),
+            new CreateBookingCommand(OfferRequest(null)),
             CancellationToken.None);
 
         staged.Should().NotBeNull();
@@ -208,7 +217,7 @@ public class CreateBookingCommandHandlerTests
             .Callback<BookingEntity>(booking => staged = booking);
 
         var result = await _handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(TourId, null)),
+            new CreateBookingCommand(OfferRequest(null)),
             CancellationToken.None);
 
         staged!.AssignedManagerId.Should().BeNull();
@@ -234,7 +243,7 @@ public class CreateBookingCommandHandlerTests
             .ThrowsAsync(new RpcException(new Status(statusCode, "identity down")));
 
         var act = async () => await _handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(TourId, null)),
+            new CreateBookingCommand(OfferRequest(null)),
             CancellationToken.None);
 
         var exception = await act.Should().ThrowAsync<RpcException>();
@@ -245,14 +254,8 @@ public class CreateBookingCommandHandlerTests
     }
 
     [Fact]
-    public async Task Tk1_Create_StoresTourSnapshotAndBookingCreatedPayload()
+    public async Task Tk1_Create_StoresOfferSnapshotAndBookingCreatedPayload()
     {
-        var takenAt = new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc);
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(
-                TourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, takenAt));
-
         BookingEntity? staged = null;
         OutboxMessage? created = null;
         _bookingRepoMock
@@ -262,55 +265,38 @@ public class CreateBookingCommandHandlerTests
             .Setup(r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)))
             .Callback<OutboxMessage>(message => created = message);
 
-        await _handler.Handle(new CreateBookingCommand(new CreateBookingRequest(TourId, null)), CancellationToken.None);
+        await _handler.Handle(new CreateBookingCommand(OfferRequest(null)), CancellationToken.None);
 
         staged.Should().NotBeNull();
-        staged!.TourTitleSnapshot.Should().Be("Анталья, 7 ночей");
-        staged.TourDurationDaysSnapshot.Should().Be(7);
+        staged!.OfferSnapshot.Should().NotBeNull();
+        staged.OfferSnapshot!.Title.Should().Be("Отель TR 1");
+        staged.SubjectKind.Should().Be(SubjectKinds.Offer);
 
         created.Should().NotBeNull();
         created!.Status.Should().Be(OutboxMessageStatus.Pending);
         var body = BookingCreatedPayload.Read(created.Payload);
         body.BookingId.Should().Be(staged.Id);
         body.ClientId.Should().Be(ClientId);
-        body.TourId.Should().Be(TourId);
-        body.TourTitle.Should().Be("Анталья, 7 ночей");
-        body.DurationDays.Should().Be(7);
+        body.TourTitle.Should().Be("Отель TR 1");
         body.CreatedAt.Should().Be(staged.CreatedAt);
 
         _outboxRepoMock.Verify(
             r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)),
             Times.Once);
+        _supplierGrpcMock.Verify(
+            s => s.GetOfferSnapshotAsync(OfferId, true, 2, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
-    public async Task Tk2_LaterCatalogChange_DoesNotRewriteStoredSnapshot()
+    public async Task Handle_TourIdOnly_DoesNotCreateBooking()
     {
-        var takenAt = new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc);
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(
-                TourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, takenAt));
+        var act = async () => await _handler.Handle(
+            new CreateBookingCommand(new CreateBookingRequest(Guid.NewGuid(), null)),
+            CancellationToken.None);
 
-        BookingEntity? staged = null;
-        OutboxMessage? created = null;
-        _bookingRepoMock
-            .Setup(r => r.Stage(It.IsAny<BookingEntity>()))
-            .Callback<BookingEntity>(booking => staged = booking);
-        _outboxRepoMock
-            .Setup(r => r.Stage(It.Is<OutboxMessage>(m => m.EventType == BookingCreatedPayload.EventType)))
-            .Callback<OutboxMessage>(message => created = message);
-
-        await _handler.Handle(new CreateBookingCommand(new CreateBookingRequest(TourId, null)), CancellationToken.None);
-
-        _catalogGrpcMock
-            .Setup(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(
-                TourId, "Новое название", "Море", 100m, "USD", 10, takenAt));
-
-        staged!.TourTitleSnapshot.Should().Be("Анталья, 7 ночей");
-        staged.TourDurationDaysSnapshot.Should().Be(7);
-        BookingCreatedPayload.Read(created!.Payload).TourTitle.Should().Be("Анталья, 7 ночей");
-        _catalogGrpcMock.Verify(c => c.GetTourSnapshotAsync(TourId, It.IsAny<CancellationToken>()), Times.Once);
+        await act.Should().ThrowAsync<AppValidationException>();
+        _bookingRepoMock.Verify(r => r.Stage(It.IsAny<BookingEntity>()), Times.Never);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

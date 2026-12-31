@@ -29,7 +29,11 @@ public class BookingStatusAndConfirmPostgresTests
     {
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", JwtTokenHelper.GenerateToken(_clientId, AppRoles.Client));
-        var created = await _client.PostAsJsonAsync("/bookings", new CreateBookingRequest(Guid.NewGuid(), null));
+        var created = await _client.PostAsJsonAsync("/bookings", new
+        {
+            offerId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            party = new { adults = 2, childAges = Array.Empty<int>() }
+        });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var booking = await created.Content.ReadFromJsonAsync<BookingDto>();
         booking.Should().NotBeNull();

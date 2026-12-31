@@ -13,15 +13,19 @@ using TravelAgency.Booking.Infrastructure.Outbox;
 using Microsoft.IdentityModel.Tokens;
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Booking.Application.DTOs;
+using TravelAgency.Booking.Domain.Entities;
 using TravelAgency.Booking.Infrastructure.Persistence;
+using BookingEntity = TravelAgency.Booking.Domain.Entities.Booking;
 
 namespace TravelAgency.Booking.IntegrationTests;
 
 public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
+    public static readonly Guid DefaultOfferId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    public static readonly DateTime SnapshotAt = new(2026, 3, 10, 10, 0, 0, DateTimeKind.Utc);
+
     private readonly SqliteConnection _connection;
 
-    public Mock<ICatalogGrpcClient> CatalogGrpcClientMock { get; } = new();
     public Mock<IIdentityGrpcClient> IdentityGrpcClientMock { get; } = new();
     public Mock<ISupplierGrpcClient> SupplierGrpcClientMock { get; } = new();
 
@@ -30,30 +34,16 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
-        // Default: return a sensible tour snapshot so CreateBooking doesn't need extra setup
-        CatalogGrpcClientMock
-            .Setup(c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid tourId, CancellationToken _) => new BookingTourSnapshotDto(
-                tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow));
-
-        CatalogGrpcClientMock
-            .Setup(c => c.GetTourSnapshotForExistingBookingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid tourId, CancellationToken _) => new BookingTourSnapshotDto(
-                tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow,
-                "Турция", new DateOnly(2026, 4, 10), new DateOnly(2026, 4, 17), 7));
-
-        CatalogGrpcClientMock
-            .Setup(c => c.GetTourSnapshotsForExistingBookingsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                ids.Select(tourId => new BookingTourSnapshotDto(
-                    tourId, "Test Tour", "A great tour", 999.99m, "USD", 7, DateTime.UtcNow,
-                    "Турция", new DateOnly(2026, 4, 10), new DateOnly(2026, 4, 17), 7)).ToList());
-
-        // Default: return null for Identity (client details not enriched in tests unless explicitly set up)
         SupplierGrpcClientMock
             .Setup(s => s.GetHotelSummariesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 ids.Select(id => new OfferHotelData(id, "Отель", "Турция", "Анталья", 5)).ToList());
+
+        SupplierGrpcClientMock
+            .Setup(s => s.GetOfferSnapshotAsync(
+                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid offerId, bool _, int adults, IReadOnlyList<int> childAges, CancellationToken _) =>
+                OfferSnapshotResult.Ok(DefaultOfferSnapshot(offerId, adults, childAges)));
 
         IdentityGrpcClientMock
             .Setup(c => c.GetUserSummaryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -63,6 +53,55 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 IdentityUsersRead.Ok(ids.Select(id => new UserSummary(
                     id.ToString(), "manager@example.com", "Test", "Manager", "Manager")).ToList()));
+    }
+
+    public static OfferSnapshotData DefaultOfferSnapshot(
+        Guid offerId,
+        int adults = 2,
+        IReadOnlyList<int>? childAges = null) =>
+        new(
+            1, offerId,
+            new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+            "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, adults, childAges ?? [],
+            "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+            "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+            new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null));
+
+    public Guid SeedTourBooking(
+        Guid clientId,
+        Guid? tourId = null,
+        string title = "Test Tour",
+        bool removed = false,
+        Guid? assignedManagerId = null,
+        bool withSnapshot = true)
+    {
+        var booking = BookingEntity.Create(clientId, tourId ?? Guid.NewGuid(), "снимок", assignedManagerId);
+        booking.RememberTourSnapshot(title, 7);
+        if (withSnapshot)
+        {
+            var snapshot = BookingSubjectSnapshot.Create(
+                booking.Id,
+                title,
+                new DateOnly(2026, 4, 10),
+                new DateOnly(2026, 4, 17),
+                7,
+                "Турция",
+                "Описание",
+                120000m,
+                "RUB",
+                7,
+                SnapshotAt);
+            if (removed)
+                snapshot.MarkTourRemoved();
+            booking.AttachSubjectSnapshot(snapshot);
+        }
+
+        UseDbContext(db =>
+        {
+            db.Bookings.Add(booking);
+            db.SaveChanges();
+        });
+        return booking.Id;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -81,10 +120,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
-            // Replace BookingDbContext with SQLite in-memory.
-            // Build options directly via DbContextOptionsBuilder instead of AddDbContext.
-            // AddDbContext registers provider infrastructure into the main DI container,
-            // which causes a "two database providers registered" conflict with Npgsql.
             services.RemoveAll<DbContextOptions<BookingDbContext>>();
             services.RemoveAll<BookingDbContext>();
 
@@ -95,26 +130,18 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddScoped<BookingDbContext>(_ => new BookingDbContext(sqliteOptions));
             services.AddScoped<DbContextOptions<BookingDbContext>>(_ => sqliteOptions);
 
-            // Re-register IUnitOfWork to resolve from the replaced BookingDbContext
             services.RemoveAll<IUnitOfWork>();
             services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<BookingDbContext>());
 
-            // Replace gRPC client adapters with mocks so no real gRPC calls are made
             foreach (var hosted in services.Where(d =>
-                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)
-                         || d.ImplementationType == typeof(TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker)).ToList())
+                         d.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
                 services.Remove(hosted);
 
-            services.RemoveAll<ICatalogGrpcClient>();
-            services.AddSingleton<ICatalogGrpcClient>(_ => CatalogGrpcClientMock.Object);
             services.RemoveAll<IIdentityGrpcClient>();
             services.AddSingleton<IIdentityGrpcClient>(_ => IdentityGrpcClientMock.Object);
             services.RemoveAll<ISupplierGrpcClient>();
             services.AddSingleton<ISupplierGrpcClient>(_ => SupplierGrpcClientMock.Object);
 
-            // Override JWT validation parameters after all service configuration runs.
-            // AddBookingAuthentication reads config values eagerly, so PostConfigure is
-            // the reliable way to ensure test tokens are accepted.
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
                 options.TokenValidationParameters = new TokenValidationParameters
@@ -143,7 +170,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["JwtSettings:AccessTokenExpirationMinutes"] = "15",
                 ["JwtSettings:ValidateLifetime"] = "true",
                 ["ConnectionStrings:BookingDb"] = "Server=localhost;Database=TestDb;",
-                ["GrpcClients:CatalogServiceUrl"] = "http://localhost:5000",
                 ["GrpcSettings:InternalServiceToken"] = "test-internal-token",
                 ["ASPNETCORE_RUN_MIGRATIONS"] = "false",
             };
@@ -158,9 +184,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         action(db);
     }
 
-    /// <summary>
-    /// Creates the SQLite schema. Safe to call multiple times — EnsureCreated is idempotent.
-    /// </summary>
     public void EnsureDbCreated()
     {
         using var scope = Services.CreateScope();
