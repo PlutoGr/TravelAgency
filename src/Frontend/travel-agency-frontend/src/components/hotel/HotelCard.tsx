@@ -15,6 +15,7 @@ interface HotelCardProps {
   hotel: HotelListItem | FavoriteHotel;
   priceFrom?: HotelListItem['priceFrom'];
   countryName?: string;
+  href?: string;
 }
 
 function hotelHref(hotelId: string, search: URLSearchParams): string {
@@ -27,14 +28,14 @@ function hotelHref(hotelId: string, search: URLSearchParams): string {
   return query ? `/tours/${hotelId}?${query}` : `/tours/${hotelId}`;
 }
 
-export default function HotelCard({ hotel, priceFrom, countryName }: HotelCardProps) {
+export default function HotelCard({ hotel, priceFrom, countryName, href: hrefProp }: HotelCardProps) {
   const [searchParams] = useSearchParams();
   const { toggleFavorite, isFavorite } = useFavoritesStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const openAuthModal = useUIStore((s) => s.openAuthModal);
   const favorite = isFavorite(hotel.hotelId);
   const missing = 'missing' in hotel && hotel.missing;
-  const href = hotelHref(hotel.hotelId, searchParams);
+  const href = hrefProp ?? hotelHref(hotel.hotelId, searchParams);
   const snapshot: FavoriteHotel = {
     hotelId: hotel.hotelId,
     name: hotel.name,

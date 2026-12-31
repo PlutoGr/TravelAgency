@@ -18,11 +18,13 @@ import clsx from 'clsx';
 import { DEPARTURE_DATE_MAX } from '@/utils/catalogQuery';
 import {
   WEEKDAY_LABELS,
+  addCalendarDays,
   dayAccessibleName,
   monthTitle,
   moscowToday,
   parseCalendarIso,
   shiftCalendarMonth,
+  weekStartMonday,
 } from '@/utils/homeCalendar';
 import { useCalendarFit } from './calendarFit';
 import { calendarChrome } from './searchPopupLayout';
@@ -37,8 +39,8 @@ interface DateRangeCalendarProps {
   value: DateRange;
   onChange: (value: DateRange) => void;
   onClose: () => void;
-  /** Одна дата или диапазон. По умолчанию диапазон, как на главной. */
-  mode?: 'single' | 'range';
+  /** Одна дата, диапазон или целая неделя. По умолчанию диапазон, как на главной. */
+  mode?: 'single' | 'range' | 'week';
   /** Включительно. Для диапазона по умолчанию сегодня по календарю Europe/Moscow. */
   minDate?: string;
   /** Включительно. Для диапазона по умолчанию 2100-12-31. */
@@ -236,6 +238,12 @@ export default function DateRangeCalendar({
       onClose();
       return;
     }
+    if (mode === 'week') {
+      const monday = weekStartMonday(iso);
+      onChange({ from: monday, to: addCalendarDays(monday, 6) });
+      onClose();
+      return;
+    }
     const start = value.from;
     const end = value.to;
     if (!start || end) {
@@ -274,6 +282,15 @@ export default function DateRangeCalendar({
     <div onKeyDown={onKeyDown}>
       {mode === 'single' ? (
         <DayPicker mode="single" selected={value.from ? isoToDate(value.from) : undefined} {...shared} />
+      ) : mode === 'week' ? (
+        <DayPicker
+          mode="range"
+          selected={{
+            from: value.from ? isoToDate(value.from) : undefined,
+            to: value.to ? isoToDate(value.to) : undefined,
+          }}
+          {...shared}
+        />
       ) : (
         <DayPicker
           mode="range"

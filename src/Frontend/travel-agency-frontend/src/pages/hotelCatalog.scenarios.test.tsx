@@ -104,7 +104,8 @@ describe('каталог отелей', () => {
     renderCatalog();
 
     expect(await screen.findByRole('heading', { name: 'Каталог отелей' })).toBeInTheDocument();
-    await choose(user, 'Страна', 'Турция');
+    expect(await screen.findByRole('button', { name: 'Турция' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Турция' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Курорт' })).toBeEnabled();
     });
@@ -112,10 +113,13 @@ describe('каталог отелей', () => {
     expect(screen.getByRole('button', { name: 'Анталья' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Хургада' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Анталья' }));
-    await choose(user, 'Город вылета', 'Москва');
-    await user.click(screen.getByLabelText('Неделя вылета'));
+    await choose(user, 'Откуда', 'Москва');
+    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
-    await choose(user, 'Продолжительность', '6–8 ночей');
+    if (!screen.queryByRole('button', { name: '6–8 ночей' })) {
+      await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+    }
+    await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
 
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(
@@ -164,7 +168,7 @@ describe('каталог отелей', () => {
     renderCatalog(`/tours?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     expect(await screen.findByText('Загрузка отелей')).toBeInTheDocument();
 
-    await choose(user, 'Страна', 'Египет');
+    await user.click(screen.getByRole('button', { name: 'Египет' }));
     expect(await screen.findByRole('heading', { name: 'Nile Palace' })).toBeInTheDocument();
 
     resolveFirst({
@@ -184,11 +188,11 @@ describe('каталог отелей', () => {
       page: 1,
       pageSize: 20,
     });
-    await choose(user, 'Город вылета', 'Санкт-Петербург');
+    await choose(user, 'Откуда', 'Санкт-Петербург');
     expect(await screen.findByText('По выбранным условиям отелей не нашлось')).toBeInTheDocument();
 
     vi.mocked(listSupplyHotels).mockRejectedValueOnce(new Error('network'));
-    await choose(user, 'Город вылета', 'Москва');
+    await choose(user, 'Откуда', 'Москва');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Не удалось загрузить каталог');
     expect(within(alert).getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
@@ -208,7 +212,7 @@ describe('каталог отелей', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await choose(user, 'Страна', 'Египет');
+    await user.click(screen.getByRole('button', { name: 'Египет' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenLastCalledWith(
         expect.objectContaining({

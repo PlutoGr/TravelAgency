@@ -14,7 +14,7 @@ export default function NotFoundPage() {
           transition={{ type: 'spring', stiffness: 100, damping: 15 }}
           className="relative"
         >
-          <span className="font-heading text-[10rem] leading-none font-black text-primary/10 md:text-[14rem]">
+          <span className="font-heading text-[6.5rem] leading-none font-black text-primary/10 sm:text-[10rem] md:text-[14rem]">
             404
           </span>
           <motion.div
