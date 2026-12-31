@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Heart, MapPin } from 'lucide-react';
 import clsx from 'clsx';
-import { PageTransition, DateField } from '@/components/common';
-import { Button, Input, Modal, Select, Skeleton, StarRating } from '@/components/ui';
+import { PageTransition } from '@/components/common';
+import { Button, Modal, Skeleton, StarRating } from '@/components/ui';
+import HotelSearchPanel from '@/components/hotel/HotelSearchPanel';
 import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { getSupplyHotel } from '@/api/supplyHotels';
 import {
@@ -21,13 +22,16 @@ import { useFavoritesStore } from '@/store/favoritesStore';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
 import { formatDate, formatFromMoney, formatMoney } from '@/utils/format';
+import { availabilityLabel, daysBetween, nightsBucketLabel } from '@/utils/supplyLabels';
+import { moscowToday } from '@/utils/homeCalendar';
 import {
-  availabilityLabel,
-  daysBetween,
-  nightsBucketLabel,
-  normalizePlace,
-  todayIso,
-} from '@/utils/supplyLabels';
+  catalogHrefFromHotel,
+  hotelStateToParams,
+  resetHotelSearch,
+  resolveHotelState,
+  weekRangeFromDate,
+  type HotelSearchState,
+} from '@/utils/hotelSearchQuery';
 
 const POLL_MS = 1500;
 
@@ -37,10 +41,24 @@ function DetailSkeleton() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <Skeleton className="mb-6 h-4 w-48" />
-      <Skeleton variant="rectangular" className="aspect-[16/9] w-full" />
+      <Skeleton variant="rectangular" className="h-40 w-full md:h-64" />
       <Skeleton className="mt-6 h-8 w-3/4" />
     </div>
   );
+}
+
+function queryKey(state: HotelSearchState): string {
+  return JSON.stringify({
+    departureCityId: state.departureCityId,
+    countryId: state.countryId,
+    dateFrom: state.dateFrom,
+    dateTo: state.dateTo,
+    nightsFrom: state.nightsFrom,
+    nightsTo: state.nightsTo,
+    adults: state.adults,
+    childAges: state.childAges,
+    meals: state.meals,
+  });
 }
 
 export default function TourDetailPage() {
@@ -54,14 +72,14 @@ export default function TourDetailPage() {
   const clearAuthIntent = useUIStore((s) => s.clearAuthIntent);
   const pendingGuestAction = useRef<{ kind: 'actualize' | 'book'; offerId: string } | null>(null);
   const { toggleFavorite, isFavorite } = useFavoritesStore();
-
-  const queryCountryId = searchParams.get('countryId') ?? '';
-  const queryCityId = searchParams.get('departureCityId') ?? '';
+  const today = moscowToday();
 
   const hotelQuery = useQuery({
-    queryKey: ['supply', 'hotel', id, queryCityId],
-    queryFn: () => getSupplyHotel(id, queryCityId || undefined),
+    queryKey: ['supply', 'hotel', id, searchParams.get('departureCityId')],
+    queryFn: () => getSupplyHotel(id, searchParams.get('departureCityId') || undefined),
     enabled: isGuid(id),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === id ? previous : undefined,
   });
   const countriesQuery = useQuery({
     queryKey: ['supply', 'dictionaries', 'countries'],
@@ -75,42 +93,59 @@ export default function TourDetailPage() {
     queryKey: ['supply', 'dictionaries', 'meals'],
     queryFn: () => getSupplyDictionary('meals'),
   });
+  const resortsQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'resorts'],
+    queryFn: () => getSupplyDictionary('resorts'),
+  });
 
-  const matchedCountryId = useMemo(() => {
-    if (queryCountryId) return queryCountryId;
-    const name = hotelQuery.data?.country;
-    if (!name) return '';
-    return countriesQuery.data?.find((item) => normalizePlace(item.name) === normalizePlace(name))?.id ?? '';
-  }, [queryCountryId, hotelQuery.data?.country, countriesQuery.data]);
+  const dictionariesReady =
+    countriesQuery.isSuccess && citiesQuery.isSuccess && mealsQuery.isSuccess && resortsQuery.isSuccess;
 
-  const [countryOverride, setCountryOverride] = useState('');
-  const [cityOverride, setCityOverride] = useState('');
-  const countryId = countryOverride || matchedCountryId;
-  const departureCityId = cityOverride || queryCityId || citiesQuery.data?.[0]?.id || '';
-  const setCountryId = setCountryOverride;
-  const setDepartureCityId = setCityOverride;
-  const today = todayIso();
-  const [dateFrom, setDateFrom] = useState(today);
-  const [dateTo, setDateTo] = useState(today);
-  const [nightsFrom, setNightsFrom] = useState('7');
-  const [nightsTo, setNightsTo] = useState('7');
-  const [adults, setAdults] = useState('2');
-  const [childAges, setChildAges] = useState<string[]>([]);
-  const [mealIds, setMealIds] = useState<string[]>([]);
+  const state = useMemo(
+    () =>
+      resolveHotelState(
+        searchParams,
+        {
+          countries: countriesQuery.data ?? [],
+          cities: citiesQuery.data ?? [],
+          resorts: resortsQuery.data ?? [],
+          meals: mealsQuery.data ?? [],
+        },
+        hotelQuery.data?.country,
+        today,
+      ),
+    [
+      searchParams,
+      countriesQuery.data,
+      citiesQuery.data,
+      resortsQuery.data,
+      mealsQuery.data,
+      hotelQuery.data?.country,
+      today,
+    ],
+  );
+
+  useEffect(() => {
+    if (!dictionariesReady || !hotelQuery.data) return;
+    const next = hotelStateToParams(state);
+    if (next.toString() === searchParams.toString()) return;
+    setSearchParams(next, { replace: true });
+  }, [dictionariesReady, hotelQuery.data, searchParams, state, setSearchParams]);
+
   const [errors, setErrors] = useState<FieldErrors>({});
-
   const [offers, setOffers] = useState<SearchOffer[]>([]);
   const [progress, setProgress] = useState(0);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [emptySearch, setEmptySearch] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
   const submittedParty = useRef<{ adults: number; childAges: number[] } | null>(null);
+  const [submittedKey, setSubmittedKey] = useState<string | null>(null);
   const searchGen = useRef(0);
   const actualizeGen = useRef(0);
   const cursorRef = useRef<string | undefined>(undefined);
   const completedRef = useRef(false);
   const [actualizingId, setActualizingId] = useState<string | null>(null);
-
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [actualize, setActualize] = useState<ActualizeResult | null>(null);
   const [actualizeError, setActualizeError] = useState<string | null>(null);
@@ -123,6 +158,7 @@ export default function TourDetailPage() {
   const [createdBookingId, setCreatedBookingId] = useState<string | null>(null);
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const submitting = useRef(false);
+  const [weeksOpen, setWeeksOpen] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -133,44 +169,48 @@ export default function TourDetailPage() {
   const hotel = hotelQuery.data;
   const favorite = hotel ? isFavorite(hotel.hotelId) : false;
   const selectedOffer = offers.find((offer) => offer.offerId === selectedOfferId) ?? null;
+  const stale = Boolean(submittedKey && submittedKey !== queryKey(state) && (offers.length > 0 || searchDone));
 
-  function validate(): SearchQuery | null {
+  function applyState(next: HotelSearchState, replace = false) {
+    setSearchParams(hotelStateToParams(next), { replace });
+  }
+
+  function validate(current: HotelSearchState): SearchQuery | null {
     const next: FieldErrors = {};
-    const nightsA = Number(nightsFrom);
-    const nightsB = Number(nightsTo);
-    const adultsN = Number(adults);
-    if (!countryId) next.country = 'Выберите страну';
-    if (!departureCityId) next.city = 'Выберите город вылета';
-    if (!dateFrom || dateFrom < today) next.dateFrom = 'Дата вылета не раньше сегодняшнего дня';
-    if (!dateTo || dateTo < dateFrom) next.dateTo = 'Дата «по» должна быть не раньше даты «с»';
-    if (dateFrom && daysBetween(today, dateFrom) > 365) next.dateFrom = 'Дата не дальше 365 дней';
-    if (dateTo && daysBetween(today, dateTo) > 365) next.dateTo = 'Дата не дальше 365 дней';
-    if (!Number.isInteger(nightsA) || !Number.isInteger(nightsB) || nightsA < 1 || nightsB > 30 || nightsA > nightsB) {
+    if (!current.countryId) next.country = 'Выберите страну';
+    if (!current.departureCityId) next.city = 'Выберите город вылета';
+    if (!current.dateFrom || current.dateFrom < today) next.dateFrom = 'Дата вылета не раньше сегодняшнего дня';
+    if (!current.dateTo || current.dateTo < current.dateFrom) next.dateTo = 'Дата «по» должна быть не раньше даты «с»';
+    if (current.dateFrom && daysBetween(today, current.dateFrom) > 365) next.dateFrom = 'Дата не дальше 365 дней';
+    if (current.dateTo && daysBetween(today, current.dateTo) > 365) next.dateTo = 'Дата не дальше 365 дней';
+    if (
+      !Number.isInteger(current.nightsFrom) ||
+      !Number.isInteger(current.nightsTo) ||
+      current.nightsFrom < 1 ||
+      current.nightsTo > 30 ||
+      current.nightsFrom > current.nightsTo
+    ) {
       next.nights = 'Число ночей от 1 до 30';
     }
-    if (!Number.isInteger(adultsN) || adultsN < 1 || adultsN > 6) next.adults = 'Взрослых от 1 до 6';
-    if (childAges.some((value) => value.trim() === '')) {
-      next.children = 'Укажите возраст ребёнка';
-    }
-    const ages = childAges.map((value) => Number(value));
-    if (ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) {
+    if (!Number.isInteger(current.adults) || current.adults < 1 || current.adults > 6) next.adults = 'Взрослых от 1 до 6';
+    if (current.childAges.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) {
       next.children = 'Возраст ребёнка от 0 до 17';
     }
-    if (childAges.length > 3) next.children = 'Не больше трёх детей';
+    if (current.childAges.length > 3) next.children = 'Не больше трёх детей';
     setErrors(next);
     if (Object.keys(next).length > 0) return null;
     return {
-      departureCityId,
-      countryId,
+      departureCityId: current.departureCityId,
+      countryId: current.countryId,
       resortIds: [],
       hotelIds: [id],
-      dateFrom,
-      dateTo,
-      nightsFrom: nightsA,
-      nightsTo: nightsB,
-      adults: adultsN,
-      childAges: ages,
-      meals: mealIds,
+      dateFrom: current.dateFrom,
+      dateTo: current.dateTo,
+      nightsFrom: current.nightsFrom,
+      nightsTo: current.nightsTo,
+      adults: current.adults,
+      childAges: current.childAges,
+      meals: current.meals,
     };
   }
 
@@ -188,9 +228,10 @@ export default function TourDetailPage() {
             return extra.length === 0 ? current : [...current, ...extra];
           });
         }
-        if (page.completed) completedRef.current = true;
-        if (page.completed && page.offers.length === 0) {
+        if (page.completed) {
+          completedRef.current = true;
           setSearching(false);
+          setSearchDone(true);
           setOffers((current) => {
             setEmptySearch(current.length === 0);
             return current;
@@ -211,15 +252,17 @@ export default function TourDetailPage() {
     }
   }
 
-  async function runSearch() {
-    const query = validate();
+  async function runSearch(current = state) {
+    const query = validate(current);
     if (!query) return;
     const gen = ++searchGen.current;
     submittedParty.current = { adults: query.adults, childAges: query.childAges };
+    setSubmittedKey(queryKey(current));
     setOffers([]);
     setProgress(0);
     setSearchError(null);
     setEmptySearch(false);
+    setSearchDone(false);
     actualizeGen.current += 1;
     setActualizingId(null);
     setActualize(null);
@@ -230,15 +273,7 @@ export default function TourDetailPage() {
     setSearching(true);
     cursorRef.current = undefined;
     completedRef.current = false;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.set('countryId', query.countryId);
-        next.set('departureCityId', query.departureCityId);
-        return next;
-      },
-      { replace: true },
-    );
+    applyState(current, true);
     try {
       const started = await startSupplySearch(query);
       if (searchGen.current !== gen) return;
@@ -250,7 +285,19 @@ export default function TourDetailPage() {
     }
   }
 
+  function onReset() {
+    searchGen.current += 1;
+    setOffers([]);
+    setEmptySearch(false);
+    setSearchError(null);
+    setSearchDone(false);
+    setSearching(false);
+    setSubmittedKey(null);
+    applyState(resetHotelSearch(state, today));
+  }
+
   async function onActualize(offer: SearchOffer) {
+    if (stale) return;
     if (!isAuthenticated) {
       pendingGuestAction.current = { kind: 'actualize', offerId: offer.offerId };
       openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
@@ -282,6 +329,7 @@ export default function TourDetailPage() {
   }
 
   function offerBlocked(offer: SearchOffer): boolean {
+    if (stale) return true;
     if (offer.availability === 'none') return true;
     if (actualizingId === offer.offerId) return true;
     if (selectedOfferId !== offer.offerId || !actualize) return false;
@@ -289,6 +337,7 @@ export default function TourDetailPage() {
   }
 
   function onBook(offer: SearchOffer) {
+    if (stale) return;
     if (!isAuthenticated) {
       pendingGuestAction.current = { kind: 'book', offerId: offer.offerId };
       openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
@@ -368,7 +417,7 @@ export default function TourDetailPage() {
       <PageTransition>
         <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
           <h1 className="font-heading text-2xl font-bold text-dark">Отель не найден</h1>
-          <Link to="/tours">
+          <Link to={catalogHrefFromHotel(searchParams)}>
             <Button variant="primary">Вернуться в каталог</Button>
           </Link>
         </div>
@@ -396,20 +445,25 @@ export default function TourDetailPage() {
     return min;
   }, null);
 
+  const sortedOffers = [...offers].sort((left, right) => {
+    if (state.sort === 'date') return left.departureDate.localeCompare(right.departureDate) || left.priceRub - right.priceRub;
+    return left.priceRub - right.priceRub || left.departureDate.localeCompare(right.departureDate);
+  });
+
+  const catalogBack = catalogHrefFromHotel(searchParams);
+
   return (
     <PageTransition>
-      <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
-        <nav className="mb-6 flex flex-wrap items-center gap-2 text-sm text-warm-gray">
+      <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-6 sm:px-6 lg:px-8">
+        <nav className="mb-4 flex flex-wrap items-center gap-2 text-sm text-warm-gray">
           <Link to="/" className="hover:text-primary">Главная</Link>
           <ChevronRight size={14} />
-          <Link to="/tours" className="hover:text-primary">Каталог</Link>
+          <Link to={catalogBack} className="hover:text-primary">Каталог</Link>
           <ChevronRight size={14} />
           <span className="text-dark">{hotel.name}</span>
         </nav>
 
-        <div className="aspect-[16/9] w-full rounded-[16px] bg-sand" aria-hidden="true" />
-
-        <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             {hotel.stars != null && hotel.stars > 0 && <StarRating rating={hotel.stars} />}
             <h1 className="mt-2 font-heading text-2xl font-bold text-dark sm:text-3xl">{hotel.name}</h1>
@@ -439,7 +493,7 @@ export default function TourDetailPage() {
             }}
             aria-label={favorite ? 'Убрать из избранного' : 'Добавить в избранное'}
             className={clsx(
-              'flex items-center gap-2 rounded-[12px] px-4 py-2.5 text-sm font-medium',
+              'flex min-h-11 items-center gap-2 rounded-[12px] px-4 py-2.5 text-sm font-medium',
               favorite ? 'bg-red-50 text-red-500' : 'text-warm-gray hover:bg-sand',
             )}
           >
@@ -448,125 +502,71 @@ export default function TourDetailPage() {
           </button>
         </div>
 
-        <section className="mt-8">
-          <h2 className="mb-3 font-heading text-xl font-bold text-dark">Цены «от» по неделям</h2>
-          {hotel.weeks.length === 0 ? (
-            <p className="text-sm text-warm-gray">Сохранённых цен пока нет. Запустите поиск на свои даты.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead>
-                  <tr className="text-warm-gray">
-                    <th className="py-2 pr-4 font-medium">Неделя</th>
-                    <th className="py-2 pr-4 font-medium">Ночи</th>
-                    <th className="py-2 pr-4 font-medium">Питание</th>
-                    <th className="py-2 font-medium">Цена</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {hotel.weeks.map((week) => (
-                    <tr key={`${week.week}-${week.nightsBucket}-${week.departureCityId}`} className="border-t border-sand">
-                      <td className="py-2 pr-4">{formatDate(week.week)}</td>
-                      <td className="py-2 pr-4">{nightsBucketLabel(week.nightsBucket)}</td>
-                      <td className="py-2 pr-4">{week.meal}</td>
-                      <td className="py-2">{formatFromMoney(week.amountRub, 'RUB')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <section className="mt-8 rounded-[16px] bg-white p-5 shadow-card">
-          <h2 className="mb-4 font-heading text-xl font-bold text-dark">Поиск предложений</h2>
-          {!matchedCountryId && (
-            <div className="mb-4">
-              <Select
-                label="Страна"
-                placeholder="Выберите страну"
-                value={countryId}
-                onChange={setCountryId}
-                options={(countriesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
-              />
-              {errors.country && <p className="mt-1 text-sm text-terracotta">{errors.country}</p>}
-            </div>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Select
-              label="Город вылета"
-              placeholder="Выберите город вылета"
-              value={departureCityId}
-              onChange={setDepartureCityId}
-              options={(citiesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
-            />
-            {errors.city && <p className="text-sm text-terracotta sm:col-span-2">{errors.city}</p>}
-            <div>
-              <p className="mb-1.5 text-xs font-medium text-primary">Дата вылета с</p>
-              <DateField id="date-from" ariaLabel="Дата вылета с" value={dateFrom} minDate={today} onChange={(value) => setDateFrom(value ?? today)} />
-              {errors.dateFrom && <p className="mt-1 text-sm text-terracotta">{errors.dateFrom}</p>}
-            </div>
-            <div>
-              <p className="mb-1.5 text-xs font-medium text-primary">Дата вылета по</p>
-              <DateField id="date-to" ariaLabel="Дата вылета по" value={dateTo} minDate={today} onChange={(value) => setDateTo(value ?? today)} />
-              {errors.dateTo && <p className="mt-1 text-sm text-terracotta">{errors.dateTo}</p>}
-            </div>
-            <Input label="Ночей от" value={nightsFrom} onChange={(event) => setNightsFrom(event.target.value)} />
-            <Input label="Ночей до" value={nightsTo} onChange={(event) => setNightsTo(event.target.value)} />
-            {errors.nights && <p className="text-sm text-terracotta sm:col-span-2">{errors.nights}</p>}
-            <Input label="Взрослые" value={adults} onChange={(event) => setAdults(event.target.value)} />
-            {errors.adults && <p className="text-sm text-terracotta">{errors.adults}</p>}
-          </div>
-          <div className="mt-4 space-y-2">
-            {childAges.map((age, index) => (
-              <Input
-                key={index}
-                label={`Возраст ребёнка ${index + 1}`}
-                value={age}
-                onChange={(event) =>
-                  setChildAges((current) => current.map((item, i) => (i === index ? event.target.value : item)))
-                }
-              />
-            ))}
-            {childAges.length < 4 && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => setChildAges((current) => [...current, ''])}>
-                Добавить ребёнка
+        <section className="mt-4">
+          <h2 className="mb-3 font-heading text-xl font-bold text-dark">Поиск предложений</h2>
+          {(countriesQuery.isError || citiesQuery.isError || mealsQuery.isError) && (
+            <div role="alert" className="mb-3 rounded-[16px] border border-terracotta/30 bg-terracotta/5 px-4 py-3 text-sm">
+              <p>Не удалось загрузить справочники</p>
+              <Button
+                className="mt-3"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  void countriesQuery.refetch();
+                  void citiesQuery.refetch();
+                  void mealsQuery.refetch();
+                }}
+              >
+                Повторить
               </Button>
-            )}
-            {errors.children && <p className="text-sm text-terracotta">{errors.children}</p>}
-          </div>
-          {(mealsQuery.data?.length ?? 0) > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {mealsQuery.data!.map((meal) => {
-                const checked = mealIds.includes(meal.id);
-                return (
-                  <button
-                    key={meal.id}
-                    type="button"
-                    onClick={() =>
-                      setMealIds((current) =>
-                        checked ? current.filter((item) => item !== meal.id) : [...current, meal.id],
-                      )
-                    }
-                    className={clsx(
-                      'rounded-[12px] border px-3 py-1.5 text-sm',
-                      checked ? 'border-primary bg-primary/5 text-primary' : 'border-sand text-dark',
-                    )}
-                  >
-                    {meal.name}
-                  </button>
-                );
-              })}
             </div>
           )}
-          <Button className="mt-4" onClick={() => void runSearch()}>
-            Найти предложения
-          </Button>
+          <HotelSearchPanel
+            value={state}
+            cities={citiesQuery.data ?? []}
+            meals={mealsQuery.data ?? []}
+            countryName={hotel.country}
+            onChange={(next) => applyState(next)}
+            onSearch={(next) => void runSearch(next && 'countryId' in next ? next : state)}
+            onReset={onReset}
+          />
+          {errors.city && <p className="mt-2 text-sm text-terracotta">{errors.city}</p>}
+          {errors.country && <p className="mt-2 text-sm text-terracotta">{errors.country}</p>}
+          {errors.dateFrom && <p className="mt-2 text-sm text-terracotta">{errors.dateFrom}</p>}
+          {errors.dateTo && <p className="mt-2 text-sm text-terracotta">{errors.dateTo}</p>}
+          {errors.nights && <p className="mt-2 text-sm text-terracotta">{errors.nights}</p>}
+          {errors.children && <p className="mt-2 text-sm text-terracotta">{errors.children}</p>}
         </section>
 
+        <div className="mt-4 h-40 w-full rounded-[16px] bg-sand md:h-64" aria-hidden="true" />
+
         <section className="mt-8">
-          <h2 className="mb-3 font-heading text-xl font-bold text-dark">Предложения</h2>
-          {searching && <p className="text-sm text-warm-gray">Идёт поиск: {progress}%</p>}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-heading text-xl font-bold text-dark">Предложения</h2>
+            {offers.length > 0 && (
+              <label className="text-sm text-dark">
+                Сортировка предложений
+                <select
+                  aria-label="Сортировка предложений"
+                  className="ml-2 min-h-11 rounded-[12px] border border-sand px-3"
+                  value={state.sort}
+                  onChange={(event) => applyState({ ...state, sort: event.target.value === 'date' ? 'date' : 'price' })}
+                >
+                  <option value="price">Сначала дешевле</option>
+                  <option value="date">Сначала ранний вылет</option>
+                </select>
+              </label>
+            )}
+          </div>
+          {searching && (
+            <p className="text-sm text-warm-gray">
+              Идёт поиск: {progress}%. Уже получено предложений: {offers.length}
+            </p>
+          )}
+          {searchDone && !searching && !searchError && <p className="text-sm text-warm-gray">Найдено предложений: {offers.length}</p>}
+          {stale && (
+            <p className="mt-2 text-sm text-terracotta">Условия изменены. Нажмите «Найти предложения»</p>
+          )}
           {searchError && (
             <div role="alert" className="rounded-[16px] border border-terracotta/30 bg-terracotta/5 px-4 py-3 text-sm">
               <p>{searchError}</p>
@@ -576,10 +576,15 @@ export default function TourDetailPage() {
             </div>
           )}
           {emptySearch && !searching && !searchError && (
-            <p className="text-sm text-warm-gray">На выбранные даты предложений не нашлось</p>
+            <div className="space-y-3">
+              <p className="text-sm text-warm-gray">На выбранные даты предложений не нашлось. Измените условия или сбросьте их.</p>
+              <Button variant="secondary" onClick={onReset}>
+                Сбросить
+              </Button>
+            </div>
           )}
           <div className="mt-4 space-y-3">
-            {offers.map((offer) => (
+            {sortedOffers.map((offer) => (
               <div key={offer.offerId} className="rounded-[16px] bg-white p-4 shadow-card">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
@@ -593,14 +598,10 @@ export default function TourDetailPage() {
                     <p className="mt-1 font-heading text-lg font-bold text-primary">{formatMoney(offer.priceRub, 'RUB')}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" onClick={() => void onActualize(offer)}>
+                    <Button variant="secondary" disabled={stale} onClick={() => void onActualize(offer)}>
                       Уточнить цену
                     </Button>
-                    <Button
-                      variant="terracotta"
-                      disabled={offerBlocked(offer)}
-                      onClick={() => onBook(offer)}
-                    >
+                    <Button variant="terracotta" disabled={offerBlocked(offer)} onClick={() => onBook(offer)}>
                       Оставить заявку
                     </Button>
                   </div>
@@ -611,7 +612,7 @@ export default function TourDetailPage() {
                     {actualize.status === 'PriceChanged' && (
                       <p>
                         прежняя цена {formatMoney(offer.priceRub, 'RUB')}, новая цена{' '}
-                        {actualize.priceRub != null ? formatMoney(actualize.priceRub, 'RUB') : '—'}
+                        {actualize.priceRub != null ? formatMoney(actualize.priceRub, 'RUB') : 'нет данных'}
                       </p>
                     )}
                     {actualize.status === 'PriceChanged' && !priceConfirm && (
@@ -619,9 +620,7 @@ export default function TourDetailPage() {
                         Подтвердить новую цену
                       </Button>
                     )}
-                    {actualize.status === 'PriceChanged' && priceConfirm && (
-                      <p>Новая цена подтверждена</p>
-                    )}
+                    {actualize.status === 'PriceChanged' && priceConfirm && <p>Новая цена подтверждена</p>}
                     <p>{availabilityLabel(actualize.availability)}</p>
                     {actualize.flights.map((flight) => (
                       <p key={flight.flightNumber}>
@@ -644,11 +643,77 @@ export default function TourDetailPage() {
           </div>
         </section>
 
-        <Modal
-          isOpen={bookingOpen && bookingOffer != null}
-          onClose={() => setBookingOpen(false)}
-          title="Заявка на предложение"
-        >
+        <section className="mt-8">
+          <button
+            type="button"
+            className="flex min-h-11 w-full items-center justify-between rounded-[16px] bg-white px-4 py-3 text-left shadow-card"
+            aria-expanded={weeksOpen}
+            onClick={() => setWeeksOpen((open) => !open)}
+          >
+            <span className="font-heading text-lg font-bold text-dark">Цены «от» по неделям</span>
+            <span className="text-sm text-warm-gray">{weeksOpen ? 'Свернуть' : 'Показать'}</span>
+          </button>
+          {weeksOpen && (
+            <div className="mt-3">
+              {hotel.weeks.length === 0 ? (
+                <p className="text-sm text-warm-gray">Сохранённых цен пока нет. Запустите поиск на свои даты.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full text-left text-sm">
+                    <thead>
+                      <tr className="text-warm-gray">
+                        <th className="py-2 pr-4 font-medium">Неделя</th>
+                        <th className="py-2 pr-4 font-medium">Ночи</th>
+                        <th className="py-2 pr-4 font-medium">Питание</th>
+                        <th className="py-2 font-medium">Цена</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hotel.weeks.map((week) => (
+                        <tr key={`${week.week}-${week.nightsBucket}-${week.departureCityId}`} className="border-t border-sand">
+                          <td className="py-2 pr-4">
+                            <button
+                              type="button"
+                              className="text-left text-primary"
+                              onClick={() => {
+                                const meal = (mealsQuery.data ?? []).find((item) => item.name === week.meal);
+                                const nights =
+                                  week.nightsBucket === 1
+                                    ? { from: 6, to: 8 }
+                                    : week.nightsBucket === 2
+                                      ? { from: 9, to: 11 }
+                                      : { from: 12, to: 14 };
+                                const range = weekRangeFromDate(week.week);
+                                const dateFrom = range.monday < today ? today : range.monday;
+                                const dateTo = range.sunday < dateFrom ? dateFrom : range.sunday;
+                                applyState({
+                                  ...state,
+                                  weekFrom: range.monday,
+                                  dateFrom,
+                                  dateTo,
+                                  nightsFrom: nights.from,
+                                  nightsTo: nights.to,
+                                  meals: meal ? [meal.id] : state.meals,
+                                });
+                              }}
+                            >
+                              {formatDate(week.week)}
+                            </button>
+                          </td>
+                          <td className="py-2 pr-4">{nightsBucketLabel(week.nightsBucket)}</td>
+                          <td className="py-2 pr-4">{week.meal}</td>
+                          <td className="py-2">{formatFromMoney(week.amountRub, 'RUB')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <Modal isOpen={bookingOpen && bookingOffer != null} onClose={() => setBookingOpen(false)} title="Заявка на предложение">
           {bookingOffer && (
             <>
               <p className="text-sm text-warm-gray">

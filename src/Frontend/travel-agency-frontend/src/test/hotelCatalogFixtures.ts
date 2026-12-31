@@ -11,6 +11,7 @@ export const HOTEL_NO_PRICE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 export const OFFER_1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 export const OFFER_2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 export const MEAL_AI = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+export const MEAL_BB = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2';
 export const SEARCH_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 export const BOOKING_OFFER = '12121212-1212-4121-8121-121212121212';
 export const BOOKING_REMOVED = '13131313-1313-4131-8131-131313131313';
@@ -30,7 +31,10 @@ export const resorts = [
   { id: RESORT_HURGHADA, name: 'Хургада', parentId: COUNTRY_EG },
 ];
 
-export const meals = [{ id: MEAL_AI, name: 'Всё включено', parentId: null }];
+export const meals = [
+  { id: MEAL_AI, name: 'Всё включено', parentId: null },
+  { id: MEAL_BB, name: 'Завтрак', parentId: null },
+];
 
 export function hotelListItem(overrides: Record<string, unknown> = {}) {
   return {

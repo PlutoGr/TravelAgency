@@ -18,11 +18,13 @@ import clsx from 'clsx';
 import { DEPARTURE_DATE_MAX } from '@/utils/catalogQuery';
 import {
   WEEKDAY_LABELS,
+  addCalendarDays,
   dayAccessibleName,
   monthTitle,
   moscowToday,
   parseCalendarIso,
   shiftCalendarMonth,
+  weekStartMonday,
 } from '@/utils/homeCalendar';
 import { useCalendarFit } from './calendarFit';
 import { calendarChrome } from './searchPopupLayout';
@@ -37,12 +39,14 @@ interface DateRangeCalendarProps {
   value: DateRange;
   onChange: (value: DateRange) => void;
   onClose: () => void;
-  /** Одна дата или диапазон. По умолчанию диапазон, как на главной. */
-  mode?: 'single' | 'range';
+  /** Одна дата, диапазон или целая неделя. По умолчанию диапазон, как на главной. */
+  mode?: 'single' | 'range' | 'week';
   /** Включительно. Для диапазона по умолчанию сегодня по календарю Europe/Moscow. */
   minDate?: string;
   /** Включительно. Для диапазона по умолчанию 2100-12-31. */
   maxDate?: string;
+  /** Кнопка очистки внутри календаря. В окнах каталога и отеля её нет: сброс один на форме. */
+  showReset?: boolean;
 }
 
 function isoToDate(iso: string): Date | undefined {
@@ -119,8 +123,12 @@ function CalendarDayButton(props: DayButtonProps) {
   const { modifiers, className } = props;
   const buttonProps = omitKeys(props, ['day', 'modifiers']);
   const ref = useRef<HTMLButtonElement>(null);
-  const edge = Boolean(modifiers.range_start || modifiers.range_end || (modifiers.selected && !modifiers.range_middle));
-  const middle = Boolean(modifiers.range_middle);
+  const week = Boolean(modifiers.week_selected);
+  const weekEdge = Boolean(modifiers.week_start || modifiers.week_end);
+  const edge = week
+    ? weekEdge
+    : Boolean(modifiers.range_start || modifiers.range_end || (modifiers.selected && !modifiers.range_middle));
+  const middle = week ? week && !weekEdge : Boolean(modifiers.range_middle);
 
   useEffect(() => {
     if (modifiers.focused) ref.current?.focus();
@@ -133,10 +141,11 @@ function CalendarDayButton(props: DayButtonProps) {
       role="gridcell"
       className={clsx(
         edge && 'rounded-full bg-primary text-white',
-        middle && !edge && 'bg-transparent text-dark',
+        middle && !edge && 'bg-primary/15 text-dark',
         !edge && !middle && !modifiers.disabled && 'rounded-full text-dark hover:bg-sand',
         modifiers.today && !edge && 'rounded-full ring-2 ring-inset ring-primary',
-        modifiers.disabled && 'rounded-full text-[#4B5563] opacity-40',
+        modifiers.disabled && !week && 'rounded-full text-[#4B5563] opacity-40',
+        modifiers.disabled && week && 'opacity-80',
         className,
       )}
     />
@@ -171,6 +180,7 @@ export default function DateRangeCalendar({
   mode = 'range',
   minDate,
   maxDate,
+  showReset = true,
 }: DateRangeCalendarProps) {
   const wide = useWideScreen();
   const fit = useCalendarFit();
@@ -236,6 +246,12 @@ export default function DateRangeCalendar({
       onClose();
       return;
     }
+    if (mode === 'week') {
+      const monday = weekStartMonday(iso);
+      onChange({ from: monday, to: addCalendarDays(monday, 6) });
+      onClose();
+      return;
+    }
     const start = value.from;
     const end = value.to;
     if (!start || end) {
@@ -268,12 +284,32 @@ export default function DateRangeCalendar({
     onSelect: (_selected: unknown, triggerDate: Date) => {
       choose(dateToIso(triggerDate));
     },
+    modifiers:
+      mode === 'week' && value.from && value.to
+        ? {
+            week_selected: (date: Date) => {
+              const iso = dateToIso(date);
+              return iso >= value.from! && iso <= value.to!;
+            },
+            week_start: (date: Date) => dateToIso(date) === value.from,
+            week_end: (date: Date) => dateToIso(date) === value.to,
+          }
+        : undefined,
   };
 
   return (
     <div onKeyDown={onKeyDown}>
       {mode === 'single' ? (
         <DayPicker mode="single" selected={value.from ? isoToDate(value.from) : undefined} {...shared} />
+      ) : mode === 'week' ? (
+        <DayPicker
+          mode="range"
+          selected={{
+            from: value.from ? isoToDate(value.from) : undefined,
+            to: value.to ? isoToDate(value.to) : undefined,
+          }}
+          {...shared}
+        />
       ) : (
         <DayPicker
           mode="range"
@@ -284,13 +320,15 @@ export default function DateRangeCalendar({
           {...shared}
         />
       )}
-      <button
-        type="button"
-        onClick={() => onChange({})}
-        className={chrome.reset}
-      >
-        Сбросить
-      </button>
+      {showReset ? (
+        <button
+          type="button"
+          onClick={() => onChange({})}
+          className={chrome.reset}
+        >
+          Сбросить
+        </button>
+      ) : null}
     </div>
   );
 }

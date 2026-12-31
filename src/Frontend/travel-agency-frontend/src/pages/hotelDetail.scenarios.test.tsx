@@ -69,16 +69,11 @@ function renderHotel(path: string) {
 }
 
 async function fillSearch(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByLabelText('Дата вылета с'));
+  await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
   await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
-  await user.click(screen.getByLabelText('Дата вылета по'));
   await user.click(screen.getByRole('gridcell', { name: '24 июня 2026' }));
-  await user.clear(screen.getByLabelText('Ночей от'));
-  await user.type(screen.getByLabelText('Ночей от'), '7');
-  await user.clear(screen.getByLabelText('Ночей до'));
-  await user.type(screen.getByLabelText('Ночей до'), '7');
-  await user.clear(screen.getByLabelText('Взрослые'));
-  await user.type(screen.getByLabelText('Взрослые'), '2');
+  expect(screen.getByLabelText('Ночей от')).toHaveValue(7);
+  expect(screen.getByLabelText('Ночей до')).toHaveValue(7);
 }
 
 describe('страница отеля', () => {
@@ -166,21 +161,18 @@ describe('страница отеля', () => {
     });
 
     vi.mocked(startSupplySearch).mockClear();
-    await user.click(screen.getByLabelText('Дата вылета по'));
-    await user.click(screen.getByRole('gridcell', { name: '20 июня 2026' }));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Дата «по» должна быть не раньше даты «с»')).toBeInTheDocument();
-    expect(startSupplySearch).not.toHaveBeenCalled();
-
+    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
     await user.clear(screen.getByLabelText('Ночей от'));
     await user.type(screen.getByLabelText('Ночей от'), '0');
     await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
     expect(await screen.findByText('Число ночей от 1 до 30')).toBeInTheDocument();
+    expect(startSupplySearch).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText('Взрослые'));
-    await user.type(screen.getByLabelText('Взрослые'), '7');
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Взрослых от 1 до 6')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Туристы' }));
+    for (let step = 0; step < 5; step += 1) {
+      await user.click(screen.getByRole('button', { name: 'Добавить взрослого' }));
+    }
+    expect(screen.getByRole('button', { name: 'Добавить взрослого' })).toBeDisabled();
   });
 
   it('ТК-6: опрос порций, без повторов, поля предложения', async () => {
@@ -223,7 +215,7 @@ describe('страница отеля', () => {
     expect(screen.getAllByText(/перелёт включён/i).length).toBeGreaterThan(0);
 
     await waitFor(() => {
-      expect(readSupplySearch).toHaveBeenCalledTimes(3);
+      expect(readSupplySearch).toHaveBeenCalledTimes(2);
     }, { timeout: 4000 });
     const callsAfterDone = vi.mocked(readSupplySearch).mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 1800));
@@ -290,15 +282,13 @@ describe('страница отеля', () => {
     });
     const emptyView = renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findAllByRole('heading', { name: 'Sunrise Resort' });
-    const dateFromButtons = screen.getAllByLabelText('Дата вылета с');
-    await user.click(dateFromButtons[dateFromButtons.length - 1]!);
+    const dateButtons = screen.getAllByRole('button', { name: 'Даты и ночи' });
+    await user.click(dateButtons[dateButtons.length - 1]!);
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
-    const dateToButtons = screen.getAllByLabelText('Дата вылета по');
-    await user.click(dateToButtons[dateToButtons.length - 1]!);
     await user.click(screen.getByRole('gridcell', { name: '24 июня 2026' }));
     const searchButtons = screen.getAllByRole('button', { name: 'Найти предложения' });
     await user.click(searchButtons[searchButtons.length - 1]!);
-    expect(await screen.findByText('На выбранные даты предложений не нашлось')).toBeInTheDocument();
+    expect(await screen.findByText(/На выбранные даты предложений не нашлось/)).toBeInTheDocument();
     emptyView.unmount();
   });
 
@@ -526,28 +516,18 @@ describe('страница отеля', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
+    await user.click(screen.getByRole('button', { name: 'Туристы' }));
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
-    await user.clear(screen.getByLabelText('Возраст ребёнка 1'));
-    await user.type(screen.getByLabelText('Возраст ребёнка 1'), '18');
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Возраст ребёнка от 0 до 17')).toBeInTheDocument();
-    expect(startSupplySearch).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText('Возраст ребёнка 1'), '17');
+    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
+    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
+    expect(screen.queryByRole('button', { name: 'Добавить ребёнка' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
-    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
-    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Не больше трёх детей')).toBeInTheDocument();
-    expect(startSupplySearch).not.toHaveBeenCalled();
-
-    await user.click(screen.getByLabelText('Дата вылета с'));
+    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
     for (let step = 0; step < 13; step += 1) {
       await user.click(screen.getByRole('button', { name: 'Следующий месяц' }));
     }
-    await user.click(screen.getByRole('gridcell', { name: '16 июля 2027' }));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Дата не дальше 365 дней')).toBeInTheDocument();
-    expect(startSupplySearch).not.toHaveBeenCalled();
+    expect(screen.getByRole('gridcell', { name: '16 июля 2027' })).toBeDisabled();
     expect(addDaysIso('2026-06-15', 366)).toBe('2027-06-16');
     expect(MEAL_AI).toBeTruthy();
   });
@@ -556,10 +536,9 @@ describe('страница отеля', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
+    await user.click(screen.getByRole('button', { name: 'Туристы' }));
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
-    expect(await screen.findByText('Укажите возраст ребёнка')).toBeInTheDocument();
-    expect(startSupplySearch).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Возраст ребёнка 1')).toHaveValue('7');
   });
 
   it('без города вылета поиск не уходит и показывает ошибку поля', async () => {

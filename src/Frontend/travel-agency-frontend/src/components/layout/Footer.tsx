@@ -65,8 +65,8 @@ export default function Footer() {
 
   return (
     <footer id="contacts" className="bg-dark text-white/80">
-      <div className="mx-auto max-w-7xl px-4 py-16 lg:px-8">
-        <div className="grid gap-12 md:grid-cols-2 lg:grid-cols-3">
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-8 lg:py-8">
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 lg:gap-6">
           {/* Brand */}
           <div className="lg:col-span-1">
             <Link
@@ -75,7 +75,7 @@ export default function Footer() {
             >
               {settings.siteName}
             </Link>
-            <p className="mt-4 text-sm leading-relaxed text-white/60">
+            <p className="mt-2 text-sm leading-relaxed text-white/60">
               Откройте мир незабываемых путешествий. Мы создаём уникальные туры,
               которые превращают мечты в реальность.
             </p>
@@ -83,10 +83,10 @@ export default function Footer() {
 
           {/* For Tourists */}
           <div>
-            <h3 className="mb-4 font-heading text-sm font-semibold uppercase tracking-wider text-white">
+            <h3 className="mb-2 font-heading text-sm font-semibold uppercase tracking-wider text-white">
               Туристам
             </h3>
-            <ul className="space-y-3">
+            <ul className="space-y-2">
               {TOURIST_LINKS.map((link) => (
                 <li key={link.href}>
                   <Link
@@ -102,10 +102,10 @@ export default function Footer() {
 
           {/* Contacts */}
           <div>
-            <h3 className="mb-4 font-heading text-sm font-semibold uppercase tracking-wider text-white">
+            <h3 className="mb-2 font-heading text-sm font-semibold uppercase tracking-wider text-white">
               Контакты
             </h3>
-            <ul className="space-y-3">
+            <ul className="space-y-2">
               {contacts.map(({ id, icon: Icon, text, withLater, href }) => (
                 <li key={id} className="flex items-center gap-3 text-sm text-white/60">
                   <Icon size={16} className="shrink-0 text-terracotta" />
@@ -138,8 +138,8 @@ export default function Footer() {
         </div>
 
         {/* Newsletter */}
-        <div className="mt-12 rounded-2xl bg-dark-light p-6 md:flex md:items-center md:justify-between md:p-8">
-          <div className="mb-4 md:mb-0">
+        <div className="mt-5 rounded-2xl bg-dark-light p-4 md:flex md:items-center md:justify-between md:p-5 lg:mt-6">
+          <div className="mb-3 md:mb-0">
             <h3 className="font-heading text-lg font-semibold text-white">
               Подпишитесь на рассылку
             </h3>
@@ -172,7 +172,7 @@ export default function Footer() {
         </div>
 
         {/* Bottom */}
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 md:flex-row">
+        <div className="mt-5 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-4 md:flex-row lg:mt-6">
           <p className="text-sm text-white/40">
             © {new Date().getFullYear()} {settings.siteName}. Все права защищены.
           </p>
