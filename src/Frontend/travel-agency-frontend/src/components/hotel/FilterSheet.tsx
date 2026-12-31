@@ -98,10 +98,19 @@ export default function FilterSheet({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
         <div className="flex gap-3 border-t border-sand px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Button type="button" variant="secondary" className="min-h-11 flex-1" onClick={onReset}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11 min-w-0 flex-1 whitespace-normal px-3 text-center text-sm leading-tight"
+            onClick={onReset}
+          >
             Сбросить
           </Button>
-          <Button type="button" className="min-h-11 flex-1 whitespace-nowrap px-3 text-sm sm:px-6 sm:text-base" onClick={onApply}>
+          <Button
+            type="button"
+            className="min-h-11 min-w-0 flex-1 whitespace-normal px-3 text-center text-sm leading-tight"
+            onClick={onApply}
+          >
             {applyLabel}
           </Button>
         </div>

@@ -317,6 +317,33 @@ describe('компактный поиск отелей', () => {
     expect(screen.getByRole('button', { name: /Фильтры/ })).toHaveFocus();
   });
 
+  it('кнопки нижней панели сжимаются и переносят длинную надпись', async () => {
+    setViewport(320);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const catalog = renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
+    const catalogSheet = await screen.findByRole('dialog', { name: 'Фильтры' });
+    for (const name of ['Сбросить', 'Показать отели']) {
+      const button = within(catalogSheet).getByRole('button', { name });
+      expect(button.className).toMatch(/min-w-0/);
+      expect(button.className).not.toMatch(/whitespace-nowrap/);
+      expect(button.className).toMatch(/min-h-11/);
+    }
+    catalog.unmount();
+
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
+    const hotelSheet = await screen.findByRole('dialog', { name: 'Фильтры' });
+    for (const name of ['Сбросить', 'Найти предложения']) {
+      const button = within(hotelSheet).getByRole('button', { name });
+      expect(button.className).toMatch(/min-w-0/);
+      expect(button.className).not.toMatch(/whitespace-nowrap/);
+      expect(button.className).toMatch(/min-h-11/);
+    }
+  });
+
   it('сводка на телефоне показывает даты каталога и русские даты отеля', async () => {
     setViewport(390);
     const catalog = renderApp('/tours');
