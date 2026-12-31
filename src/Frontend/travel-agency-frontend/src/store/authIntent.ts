@@ -3,7 +3,7 @@ import { useFavoritesStore } from '@/store/favoritesStore';
 import { useUIStore } from '@/store/uiStore';
 
 export const favoriteIntentErrorToast =
-  'Не удалось добавить тур в избранное. Попробуйте ещё раз';
+  'Не удалось добавить отель в избранное. Попробуйте ещё раз';
 
 /**
  * Сессия уже есть: вход прошёл или стартовый refresh вернул пользователя.
@@ -45,5 +45,5 @@ export function resumeFavoriteIntent(): void {
     return;
   }
   if (favorites.isFavorite(intent.tourId)) return;
-  favorites.toggleFavorite(intent.tourId, intent.tour);
+  favorites.toggleFavorite(intent.tourId);
 }

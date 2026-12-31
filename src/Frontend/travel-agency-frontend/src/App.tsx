@@ -49,8 +49,6 @@ const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const ManagerDashboardPage = lazy(() => import('@/pages/ManagerDashboardPage'));
 const ManagerBookingsPage = lazy(() => import('@/pages/ManagerBookingsPage'));
 const ManagerBookingDetailPage = lazy(() => import('@/pages/ManagerBookingDetailPage'));
-const ManagerToursPage = lazy(() => import('@/pages/ManagerToursPage'));
-const TourWizardPage = lazy(() => import('@/pages/TourWizardPage'));
 const ManagerClientsPage = lazy(() => import('@/pages/ManagerClientsPage'));
 const ManagerClientCardPage = lazy(() => import('@/pages/ManagerClientCardPage'));
 const ManagerTeamPage = lazy(() => import('@/pages/ManagerTeamPage'));
@@ -82,11 +80,6 @@ function managerRouteElement(path: string): ReactElement | null {
       return <MessagesPage />;
     case 'manager/bookings/:id':
       return <ManagerBookingDetailPage />;
-    case 'manager/tours/new':
-    case 'manager/tours/:tourId':
-      return <TourWizardPage />;
-    case 'manager/tours':
-      return <ManagerToursPage />;
     case 'manager/clients':
       return <ManagerClientsPage />;
     case 'manager/clients/:id':

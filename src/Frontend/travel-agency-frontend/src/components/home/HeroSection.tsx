@@ -4,9 +4,9 @@ import { motion } from 'framer-motion';
 import { BadgeCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SearchBar, type SearchBarValues } from '@/components/common';
-import { getDestinations } from '@/api/catalog';
+import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import type { Destination } from '@/types';
-import { catalogPath, resolveHomeSearch } from '@/utils/catalogQuery';
+import { normalizePlace } from '@/utils/supplyLabels';
 
 // Здесь только то, что сайт уже выполняет. Цены, поддержка и отмена вернутся отдельными задачами.
 const advantages: { icon: LucideIcon; label: string }[] = [
@@ -28,24 +28,41 @@ const childVariants = {
 export default function HeroSection() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: destinations = [] } = useQuery({
-    queryKey: ['destinations'],
-    queryFn: getDestinations,
+  const { data: countries = [] } = useQuery({
+    queryKey: ['supply', 'dictionaries', 'countries'],
+    queryFn: () => getSupplyDictionary('countries'),
   });
+  const destinations: Destination[] = countries.map((country) => ({
+    id: country.id,
+    name: country.name,
+    country: country.name,
+    photo: '',
+    tourCount: 0,
+    description: '',
+  }));
 
   async function handleSearch(values: SearchBarValues) {
-    let known: Destination[] = destinations;
+    let known = countries;
     if (known.length === 0) {
       try {
         known = await queryClient.fetchQuery({
-          queryKey: ['destinations'],
-          queryFn: getDestinations,
+          queryKey: ['supply', 'dictionaries', 'countries'],
+          queryFn: () => getSupplyDictionary('countries'),
         });
       } catch {
         known = [];
       }
     }
-    navigate(catalogPath(resolveHomeSearch(values, known)));
+    const params = new URLSearchParams();
+    const query = values.destination.trim();
+    if (query) {
+      const match = known.find((item) => normalizePlace(item.name) === normalizePlace(query))
+        ?? known.find((item) => normalizePlace(item.name).includes(normalizePlace(query)));
+      if (match) params.set('countryId', match.id);
+    }
+    if (values.date) params.set('weekFrom', values.date);
+    const search = params.toString();
+    navigate(search ? `/tours?${search}` : '/tours');
   }
 
   return (

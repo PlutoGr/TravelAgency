@@ -72,7 +72,7 @@ describe('auth session refresh', () => {
     });
     useFavoritesStore.setState({
       favoriteIds: [],
-      favoriteTours: [],
+      favoriteHotels: [],
       isLoading: false,
       error: null,
       count: 0,

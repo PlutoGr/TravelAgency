@@ -13,7 +13,8 @@ vi.mock('@/api/clientCards', () => ({
 
 vi.mock('@/api/bookings', () => ({
   getAllBookings: vi.fn(),
-  bookingTourTitle: (booking: { tour?: { title?: string } }) => booking.tour?.title || 'Тур недоступен',
+  bookingTourTitle: (booking: { subject?: { title?: string } | null }) => booking.subject?.title || 'Заявка',
+  bookingRemovedText: () => null,
 }));
 
 function LocationProbe() {
@@ -35,7 +36,7 @@ const booking = {
   clientPhone: null,
   assignedManagerId: null,
   assignedManagerName: null,
-  tour: { id: 't1', title: 'Солнечная Греция' },
+  subject: { kind: 'tour', title: 'Солнечная Греция', startDate: null, endDate: null, nights: null, removed: false },
 } as unknown as Booking;
 
 function renderPage() {

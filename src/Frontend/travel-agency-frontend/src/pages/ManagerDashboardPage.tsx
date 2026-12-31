@@ -13,7 +13,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { BookingStatus } from '@/types';
-import { getAllBookings, bookingTourTitle } from '@/api/bookings';
+import { getAllBookings, bookingRemovedText, bookingTourTitle } from '@/api/bookings';
 import { useAuthStore } from '@/store/authStore';
 import { Card, Button, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
@@ -302,6 +302,7 @@ export default function ManagerDashboardPage() {
                         <span className="flex items-center gap-1.5">
                           <MapPin size={14} className="text-warm-gray" />
                           {bookingTourTitle(booking)}
+                          {bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-warm-gray">
@@ -354,6 +355,7 @@ export default function ManagerDashboardPage() {
                         </p>
                         <p className="mt-0.5 text-sm text-warm-gray">
                           {bookingTourTitle(booking)}
+                          {bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}
                         </p>
                       </div>
                       <BookingStatusBadge status={booking.status} size="sm" />

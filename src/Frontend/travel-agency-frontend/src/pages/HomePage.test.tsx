@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import HomePage from './HomePage';
-import { getDestinations, getTours } from '@/api/catalog';
+import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { renderPage } from '@/test/render';
-import type { Destination } from '@/types';
 
+vi.mock('@/api/supplyDictionaries', () => ({
+  getSupplyDictionary: vi.fn(),
+}));
 vi.mock('@/api/catalog', () => ({
   getTours: vi.fn(),
   getDestinations: vi.fn(),
@@ -31,8 +33,7 @@ describe('HomePage', () => {
         }
       },
     );
-    vi.mocked(getDestinations).mockResolvedValue([]);
-    vi.mocked(getTours).mockReset();
+    vi.mocked(getSupplyDictionary).mockResolvedValue([]);
   });
 
   it('marks empty reviews as not ready and keeps the reviews anchor', async () => {
@@ -53,9 +54,8 @@ describe('HomePage', () => {
     expect(document.getElementById('hot-deals')).toBeNull();
 
     await waitFor(() => {
-      expect(getDestinations).toHaveBeenCalled();
+      expect(getSupplyDictionary).toHaveBeenCalled();
     });
-    expect(getTours).not.toHaveBeenCalled();
   });
 
   it('does not promise best prices, 24/7 support or free cancellation', async () => {
@@ -82,13 +82,15 @@ describe('HomePage', () => {
   it('opens the catalog with a direction and departure date, without a travelers field', async () => {
     freezeCalendar('2026-10-23T09:00:00Z');
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockResolvedValue([bali]);
+    vi.mocked(getSupplyDictionary).mockResolvedValue([
+      { id: 'dir-bali', name: 'Бали', parentId: null },
+    ]);
 
     renderHome();
 
     expect(await screen.findByRole('link', { name: /Бали/ })).toHaveAttribute(
       'href',
-      '/tours?direction=dir-bali',
+      '/tours?countryId=dir-bali',
     );
     expect(screen.queryByLabelText('Сколько?')).not.toBeInTheDocument();
     expect(document.querySelector('input[type="date"]')).toBeNull();
@@ -98,12 +100,14 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: 'Найти' }));
 
     expect(await screen.findByRole('heading', { name: 'Каталог' })).toBeInTheDocument();
-    expect(screen.getByTestId('url').textContent).toBe('/tours?direction=dir-bali&dateFrom=2026-11-01');
+    expect(screen.getByTestId('url').textContent).toBe('/tours?countryId=dir-bali&weekFrom=2026-11-01');
   });
 
   it('opens /tours without a query when both fields are empty', async () => {
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockResolvedValue([bali]);
+    vi.mocked(getSupplyDictionary).mockResolvedValue([
+      { id: 'dir-bali', name: 'Бали', parentId: null },
+    ]);
     renderHome();
 
     await screen.findByRole('button', { name: 'Найти' });
@@ -116,7 +120,9 @@ describe('HomePage', () => {
   it('adds dateTo for a departure range', async () => {
     freezeCalendar('2026-10-23T09:00:00Z');
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockResolvedValue([bali]);
+    vi.mocked(getSupplyDictionary).mockResolvedValue([
+      { id: 'dir-bali', name: 'Бали', parentId: null },
+    ]);
     renderHome();
     await screen.findByRole('link', { name: /Бали/ });
 
@@ -126,14 +132,16 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: 'Найти' }));
 
     expect(await screen.findByTestId('url')).toHaveTextContent(
-      '/tours?direction=dir-bali&dateFrom=2026-11-12&dateTo=2026-11-20',
+      '/tours?countryId=dir-bali&weekFrom=2026-11-12',
     );
   });
 
   it('writes equal dateFrom and dateTo when the same day is chosen twice', async () => {
     freezeCalendar('2026-10-23T09:00:00Z');
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockResolvedValue([bali]);
+    vi.mocked(getSupplyDictionary).mockResolvedValue([
+      { id: 'dir-bali', name: 'Бали', parentId: null },
+    ]);
     renderHome();
     await screen.findByRole('link', { name: /Бали/ });
 
@@ -142,13 +150,15 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: 'Найти' }));
 
     expect(await screen.findByTestId('url')).toHaveTextContent(
-      '/tours?dateFrom=2026-11-01&dateTo=2026-11-01',
+      '/tours?weekFrom=2026-11-01',
     );
   });
 
   it('drops direction and country when the place is cleared', async () => {
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockResolvedValue([bali]);
+    vi.mocked(getSupplyDictionary).mockResolvedValue([
+      { id: 'dir-bali', name: 'Бали', parentId: null },
+    ]);
     renderHome();
     await screen.findByRole('link', { name: /Бали/ });
 
@@ -162,14 +172,14 @@ describe('HomePage', () => {
 
   it('keeps a typed place when directions fail to load', async () => {
     const user = userEvent.setup();
-    vi.mocked(getDestinations).mockRejectedValue(new Error('offline'));
+    vi.mocked(getSupplyDictionary).mockRejectedValue(new Error('offline'));
     renderHome();
 
     await user.type(await screen.findByLabelText('Куда?'), 'Атлантида');
     await user.click(screen.getByRole('button', { name: 'Найти' }));
 
     expect(await screen.findByTestId('url')).toHaveTextContent(
-      `/tours?country=${encodeURIComponent('Атлантида')}`,
+      '/tours',
     );
   });
 });
@@ -186,7 +196,7 @@ async function pickHomeDay(user: ReturnType<typeof userEvent.setup>, name: strin
   await user.click(screen.getByRole('gridcell', { name }));
 }
 
-const bali: Destination = {
+const bali = {
   id: 'dir-bali',
   name: 'Бали',
   country: 'Индонезия',

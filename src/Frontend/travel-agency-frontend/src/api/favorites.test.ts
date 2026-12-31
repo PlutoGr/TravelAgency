@@ -16,35 +16,68 @@ describe('getFavorites', () => {
     vi.clearAllMocks();
   });
 
-  it('keeps favorite order and marks a missing card as unavailable', async () => {
-    mockApiClient.get
-      .mockResolvedValueOnce({
-        data: [
-          { id: 'f1', userId: 'u', tourId: 'tour-published', addedAt: '2026-01-01' },
-          { id: 'f2', userId: 'u', tourId: 'tour-gone', addedAt: '2026-01-02' },
-        ],
-      })
-      .mockResolvedValueOnce({
-        data: [
-          {
-            id: 'tour-published',
-            title: 'Пхукет',
-            available: true,
-            priceFrom: 124000,
-            currency: 'RUB',
+  it('keeps favorite order and marks a missing hotel as unavailable', async () => {
+    mockApiClient.get.mockImplementation((url: string) => {
+      if (url === '/favorites') {
+        return Promise.resolve({
+          data: [
+            { id: 'f1', userId: 'u', hotelId: 'hotel-published', tourId: null, addedAt: '2026-01-01' },
+            { id: 'f2', userId: 'u', hotelId: 'hotel-gone', tourId: null, addedAt: '2026-01-02' },
+          ],
+        });
+      }
+      if (url === '/supply/hotels/hotel-published') {
+        return Promise.resolve({
+          data: {
+            hotelId: 'hotel-published',
+            name: 'Пхукет Резорт',
             country: 'Таиланд',
-            durationDays: 11,
+            resort: 'Пхукет',
+            stars: 5,
+            weeks: [],
           },
-        ],
-      });
+        });
+      }
+      return Promise.reject({ response: { status: 404 } });
+    });
 
     const result = await getFavorites();
 
-    expect(mockApiClient.get).toHaveBeenNthCalledWith(2, '/catalog/tours/cards?ids=tour-published&ids=tour-gone');
-    expect(result.map((tour) => tour.id)).toEqual(['tour-published', 'tour-gone']);
-    expect(result[0]?.available).toBe(true);
-    expect(result[0]?.priceFrom).toBe(124000);
-    expect(result[1]?.available).toBe(false);
-    expect(result[1]?.title).toBe('Тур недоступен');
+    expect(mockApiClient.get).toHaveBeenCalledWith('/favorites');
+    expect(result.map((hotel) => hotel.hotelId)).toEqual(['hotel-published', 'hotel-gone']);
+    expect(result[0]?.name).toBe('Пхукет Резорт');
+    expect(result[1]?.missing).toBe(true);
+    expect(result[1]?.name).toBe('Отель недоступен');
+  });
+
+  it('keeps loaded hotels when one card fails with a non-404 error', async () => {
+    mockApiClient.get.mockImplementation((url: string) => {
+      if (url === '/favorites') {
+        return Promise.resolve({
+          data: [
+            { id: 'f1', userId: 'u', hotelId: 'hotel-published', tourId: null, addedAt: '2026-01-01' },
+            { id: 'f2', userId: 'u', hotelId: 'hotel-broken', tourId: null, addedAt: '2026-01-02' },
+          ],
+        });
+      }
+      if (url === '/supply/hotels/hotel-published') {
+        return Promise.resolve({
+          data: {
+            hotelId: 'hotel-published',
+            name: 'Пхукет Резорт',
+            country: 'Таиланд',
+            resort: 'Пхукет',
+            stars: 5,
+            weeks: [],
+          },
+        });
+      }
+      return Promise.reject({ response: { status: 500 } });
+    });
+
+    const result = await getFavorites();
+    expect(result).toHaveLength(2);
+    expect(result[0]?.name).toBe('Пхукет Резорт');
+    expect(result[1]?.missing).toBe(true);
   });
 });

@@ -3,7 +3,6 @@ import { screen } from '@testing-library/react';
 import FavoritesPage from './FavoritesPage';
 import { getFavorites } from '@/api/favorites';
 import { useFavoritesStore } from '@/store/favoritesStore';
-import { sampleTour } from '@/test/sampleTour';
 import { renderPage } from '@/test/render';
 
 vi.mock('@/api/favorites', () => ({
@@ -16,7 +15,7 @@ describe('FavoritesPage', () => {
   beforeEach(() => {
     useFavoritesStore.setState({
       favoriteIds: [],
-      favoriteTours: [],
+      favoriteHotels: [],
       isLoading: false,
       error: null,
       count: 0,
@@ -24,23 +23,21 @@ describe('FavoritesPage', () => {
     vi.mocked(getFavorites).mockReset();
   });
 
-  it('keeps an unpublished tour and hides the request action', async () => {
+  it('keeps a missing hotel with a fallback card', async () => {
     vi.mocked(getFavorites).mockResolvedValue([
-      sampleTour({
-        available: false,
-        title: 'Снятый тур',
-        price: 0,
-        priceFrom: null,
-        offers: [],
-      }),
+      {
+        hotelId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Отель недоступен',
+        country: '',
+        resort: '',
+        stars: null,
+        missing: true,
+      },
     ]);
 
     renderPage(<FavoritesPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Снятый тур' })).toBeInTheDocument();
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /заявк/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Подробнее/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Отель недоступен' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Убрать из избранного' })).toBeInTheDocument();
   });
 

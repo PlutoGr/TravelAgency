@@ -36,14 +36,6 @@ vi.mock('@/pages/ManagerBookingDetailPage', () => ({
   default: () => createElement('h1', null, 'Заявка менеджера'),
 }));
 
-vi.mock('@/pages/ManagerToursPage', () => ({
-  default: () => createElement('h1', null, 'Туры менеджера'),
-}));
-
-vi.mock('@/pages/TourWizardPage', () => ({
-  default: () => createElement('h1', null, 'Мастер тура'),
-}));
-
 vi.mock('@/pages/ManagerClientsPage', () => ({
   default: () => createElement('h1', null, 'Клиенты менеджера'),
 }));
@@ -118,9 +110,6 @@ const MANAGER_PAGE_TITLES: Record<string, string> = {
   '/manager/bookings': 'Бронирования менеджера',
   '/manager/messages': 'Сообщения',
   '/manager/bookings/1': 'Заявка менеджера',
-  '/manager/tours': 'Туры менеджера',
-  '/manager/tours/new': 'Мастер тура',
-  '/manager/tours/tour-1': 'Мастер тура',
   '/manager/clients': 'Клиенты менеджера',
   '/manager/clients/11111111-1111-1111-1111-111111111111': 'Карточка клиента',
   '/manager/managers': 'Нет доступа к этому разделу',

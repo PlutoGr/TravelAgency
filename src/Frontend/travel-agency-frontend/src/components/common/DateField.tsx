@@ -67,7 +67,7 @@ export default function DateField({
         aria-controls={open ? popupId : undefined}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
-        aria-label={ariaLabel ? (value ? `${ariaLabel}, ${text}` : ariaLabel) : undefined}
+        aria-label={ariaLabel}
         {...bounds}
         onClick={() => setOpen((current) => !current)}
         className={clsx(controlClass, value ? 'text-dark' : 'text-[#4B5563]', className)}

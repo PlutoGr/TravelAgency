@@ -4,14 +4,13 @@ import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 
 import { FadeInOnScroll } from '@/components/common';
-import { getDestinations } from '@/api/catalog';
+import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { Skeleton } from '@/components/ui';
-import { catalogPath } from '@/utils/catalogQuery';
 
 export default function DestinationsGrid() {
-  const { data: destinations = [], isLoading } = useQuery({
-    queryKey: ['destinations'],
-    queryFn: getDestinations,
+  const { data: countries = [], isLoading } = useQuery({
+    queryKey: ['supply', 'dictionaries', 'countries'],
+    queryFn: () => getSupplyDictionary('countries'),
   });
 
   if (isLoading) {
@@ -32,7 +31,7 @@ export default function DestinationsGrid() {
     );
   }
 
-  if (destinations.length === 0) return null;
+  if (countries.length === 0) return null;
 
   return (
     <section id="destinations" className="bg-sand py-16 md:py-24">
@@ -47,45 +46,27 @@ export default function DestinationsGrid() {
         </FadeInOnScroll>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {destinations.map((dest, idx) => {
+          {countries.map((country, idx) => {
             const isLarge = idx < 2;
-            const photo = dest.photo.trim();
-
             return (
               <FadeInOnScroll
-                key={dest.id}
+                key={country.id}
                 delay={idx * 0.08}
                 className={clsx(isLarge && 'sm:col-span-2 lg:col-span-2')}
               >
                 <Link
-                  to={catalogPath({ directionId: dest.id })}
+                  to={`/tours?countryId=${country.id}`}
                   className={clsx(
                     'group relative block overflow-hidden rounded-2xl',
                     isLarge ? 'aspect-[16/9]' : 'aspect-[4/3]',
                   )}
                 >
-                  {photo ? (
-                    <img
-                      src={photo}
-                      alt={dest.name}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="h-full w-full bg-sand" aria-hidden="true" />
-                  )}
-                  <div
-                    className={
-                      photo
-                        ? 'absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent'
-                        : 'absolute inset-0 bg-gradient-to-t from-dark/80 via-dark/35 to-transparent'
-                    }
-                  />
-
+                  <div className="h-full w-full bg-sand" aria-hidden="true" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-dark/80 via-dark/35 to-transparent" />
                   <div className="absolute inset-x-0 bottom-0 p-5">
                     <div className="flex items-center gap-1.5 text-white/70">
                       <MapPin size={14} />
-                      <span className="text-sm">{dest.country}</span>
+                      <span className="text-sm">{country.name}</span>
                     </div>
                     <h3
                       className={clsx(
@@ -93,13 +74,8 @@ export default function DestinationsGrid() {
                         isLarge ? 'text-2xl' : 'text-lg',
                       )}
                     >
-                      {dest.name}
+                      {country.name}
                     </h3>
-                    {dest.tourCount > 0 && (
-                      <span className="mt-2 inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
-                        {dest.tourCount} туров
-                      </span>
-                    )}
                   </div>
                 </Link>
               </FadeInOnScroll>

@@ -137,7 +137,7 @@ function resetStores() {
   });
   useFavoritesStore.setState({
     favoriteIds: [],
-    favoriteTours: [],
+    favoriteHotels: [],
     isLoading: false,
     count: 0,
   });

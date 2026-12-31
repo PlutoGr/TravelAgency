@@ -127,10 +127,10 @@ export default function HotDealsCarousel() {
                       onClick={(e) => {
                         e.preventDefault();
                         if (!isAuthenticated) {
-                          openAuthModal('login', { type: 'favorite', tourId: tour.id, tour });
+                          openAuthModal('login', { type: 'favorite', tourId: tour.id });
                           return;
                         }
-                        toggleFavorite(tour.id, tour);
+                        toggleFavorite(tour.id);
                       }}
                       className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/80 backdrop-blur-sm transition-colors hover:bg-white"
                       aria-label="Добавить в избранное"

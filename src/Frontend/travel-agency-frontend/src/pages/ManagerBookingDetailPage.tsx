@@ -10,14 +10,11 @@ import {
   Send,
   FileText,
   X,
-  Star,
 } from 'lucide-react';
 import {
   formatDateFull,
-  formatMoney,
   formatBookingId,
 } from '@/utils/format';
-import { mediaImageUrl } from '@/utils/media';
 import type { Booking, BookingStatus } from '@/types';
 import {
   getBookingById,
@@ -29,6 +26,8 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
 import { Card, Button, Select, Skeleton } from '@/components/ui';
 import { BookingStatusBadge } from '@/components/booking';
+import BookingSubjectBlock from '@/components/booking/BookingSubjectBlock';
+import { bookingRemovedText } from '@/api/bookings';
 import BookingThread from '@/components/chat/BookingThread';
 import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
@@ -206,7 +205,7 @@ export default function ManagerBookingDetailPage() {
                 <InfoRow
                   icon={MapPin}
                   label="Тур"
-                  value={bookingTourTitle(booking)}
+                  value={`${bookingTourTitle(booking)}${bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}`}
                 />
                 <InfoRow
                   icon={StickyNote}
@@ -358,47 +357,9 @@ export default function ManagerBookingDetailPage() {
                 </Button>
               ) : null}
 
-              {booking.tour && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  className="mt-3 overflow-hidden rounded-[12px] border border-sand"
-                >
-                  {booking.tour.coverMediaFileId && (
-                    <img
-                      src={mediaImageUrl(booking.tour.coverMediaFileId, 'w800')}
-                      alt={booking.tour.title}
-                      className="h-28 w-full object-cover"
-                    />
-                  )}
-                  <div className="p-3">
-                    <p className="text-xs font-semibold text-dark">
-                      {booking.tour.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-warm-gray">
-                      {booking.tour.country || booking.tour.city
-                        ? `${booking.tour.country}, ${booking.tour.city}`
-                        : booking.tour.duration + ' дн.'}
-                    </p>
-                    {booking.tour.rating > 0 ? (
-                      <div className="mt-1 flex items-center gap-1">
-                        <Star
-                          size={12}
-                          className="fill-amber-400 text-amber-400"
-                        />
-                        <span className="text-xs text-warm-gray">
-                          {booking.tour.rating}
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-xs text-warm-gray">Появится позже</p>
-                    )}
-                    <p className="mt-1 text-sm font-bold text-primary">
-                      {formatMoney(booking.tour.price, booking.tour.currency)}
-                    </p>
-                  </div>
-                </motion.div>
-              )}
+              <div className="mt-3">
+                <BookingSubjectBlock booking={booking} showStaff />
+              </div>
 
               <div className="my-4 border-t border-sand" />
 

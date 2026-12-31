@@ -120,14 +120,81 @@ export type BookingProposal = {
   createdAt: string;
 };
 
+export type BookingSubject = {
+  kind: 'tour' | 'offer' | string;
+  title: string;
+  startDate: string | null;
+  endDate: string | null;
+  nights: number | null;
+  removed: boolean;
+  removedText?: string;
+};
+
+export type BookingOfferFlight = {
+  direction: string;
+  carrier: string;
+  number: string;
+  fromAirport: string;
+  toAirport: string;
+  departsAtLocal: string;
+  arrivesAtLocal: string;
+};
+
+export type BookingOfferSurcharge = {
+  name: string;
+  amountRub: string;
+};
+
+export type BookingOfferSnapshot = {
+  schemaVersion: number;
+  offerId: string;
+  hotel: {
+    hotelId: string;
+    name: string;
+    country: string;
+    resort: string;
+    stars: number | null;
+  };
+  departureCity: string;
+  departureDate: string;
+  returnDate: string;
+  nights: number;
+  adults: number;
+  childAges: number[];
+  roomName: string;
+  mealCode: string;
+  mealName: string;
+  flightIncluded: boolean;
+  flights: BookingOfferFlight[];
+  priceRub: string;
+  priceOriginal: string | null;
+  currencyOriginal: string | null;
+  surcharges: BookingOfferSurcharge[];
+  hotelAvailability: string;
+  flightAvailability: string;
+  instantConfirm: boolean;
+  priceConfirmed: boolean;
+  receivedAt: string;
+  actualizedAt: string | null;
+};
+
+export type BookingStaffInfo = {
+  sourceCode: string;
+  sourceName: string;
+  operatorCode: string;
+  operatorName: string;
+  sourceOfferRef: string;
+  sourceTourUrl: string | null;
+};
+
 /**
  * Бронь как её отдаёт BookingDto.
- * Название тура в ответе нет: карточка каталога подставляется отдельно, по tourId.
+ * Название предмета берётся из subject, без Catalog.
  */
 export type Booking = {
   id: string;
   clientId: string;
-  tourId: string;
+  tourId: string | null;
   comment: string | null;
   status: BookingStatus;
   createdAt: string;
@@ -139,8 +206,10 @@ export type Booking = {
   /** Уже приходит в BookingDto. Пустое значение — менеджер не назначен. */
   assignedManagerId: string | null;
   assignedManagerName: string | null;
-  /** Карточка публичного каталога. В BookingDto её нет. */
-  tour?: Tour;
+  subject: BookingSubject | null;
+  offer: BookingOfferSnapshot | null;
+  /** Только Manager и Admin. Клиентские экраны это поле не показывают. */
+  staff: BookingStaffInfo | null;
 };
 
 export type AuthTokens = {

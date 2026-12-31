@@ -1,12 +1,13 @@
 import type {
   Booking,
+  BookingOfferSnapshot,
   BookingProposal,
+  BookingStaffInfo,
   BookingStatus,
+  BookingSubject,
   BookingTourSnapshot,
-  Tour,
 } from '@/types';
 import { apiClient } from './client';
-import { getTourCards, unavailableTour } from './catalog';
 
 /** Backend BookingStatus enum: New=0, InProgress=1, ProposalSent=2, Confirmed=3, Closed=4, Cancelled=5 */
 type BackendBookingStatus = 0 | 1 | 2 | 3 | 4 | 5;
@@ -54,6 +55,12 @@ function asNumber(value: unknown): number {
   return 0;
 }
 
+function asNullableNumber(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return null;
+}
+
 function mapStatus(value: unknown): BookingStatus {
   if (typeof value !== 'number' || !Number.isInteger(value)) return 'new';
   return BACKEND_TO_FRONTEND_STATUS[value as BackendBookingStatus] ?? 'new';
@@ -85,10 +92,94 @@ function mapProposal(raw: unknown): BookingProposal {
   };
 }
 
+export function mapBookingSubject(raw: unknown): BookingSubject | null {
+  const dto = asRecord(raw);
+  if (!dto) return null;
+  const removedText = asNullableString(dto.removedText);
+  return {
+    kind: asString(dto.kind) || 'tour',
+    title: asString(dto.title),
+    startDate: asNullableString(dto.startDate),
+    endDate: asNullableString(dto.endDate),
+    nights: asNullableNumber(dto.nights),
+    removed: dto.removed === true,
+    ...(removedText ? { removedText } : {}),
+  };
+}
+
+function mapOffer(raw: unknown): BookingOfferSnapshot | null {
+  const dto = asRecord(raw);
+  if (!dto) return null;
+  const hotel = asRecord(dto.hotel) ?? {};
+  const flights = Array.isArray(dto.flights) ? dto.flights : [];
+  const surcharges = Array.isArray(dto.surcharges) ? dto.surcharges : [];
+  const childAges = Array.isArray(dto.childAges)
+    ? dto.childAges.filter((age): age is number => typeof age === 'number')
+    : [];
+  return {
+    schemaVersion: asNumber(dto.schemaVersion),
+    offerId: asString(dto.offerId),
+    hotel: {
+      hotelId: asString(hotel.hotelId),
+      name: asString(hotel.name),
+      country: asString(hotel.country),
+      resort: asString(hotel.resort),
+      stars: asNullableNumber(hotel.stars),
+    },
+    departureCity: asString(dto.departureCity),
+    departureDate: asString(dto.departureDate),
+    returnDate: asString(dto.returnDate),
+    nights: asNumber(dto.nights),
+    adults: asNumber(dto.adults),
+    childAges,
+    roomName: asString(dto.roomName),
+    mealCode: asString(dto.mealCode),
+    mealName: asString(dto.mealName),
+    flightIncluded: dto.flightIncluded === true,
+    flights: flights.map((flight) => {
+      const row = asRecord(flight) ?? {};
+      return {
+        direction: asString(row.direction),
+        carrier: asString(row.carrier),
+        number: asString(row.number),
+        fromAirport: asString(row.fromAirport),
+        toAirport: asString(row.toAirport),
+        departsAtLocal: asString(row.departsAtLocal),
+        arrivesAtLocal: asString(row.arrivesAtLocal),
+      };
+    }),
+    priceRub: typeof dto.priceRub === 'string' ? dto.priceRub : String(dto.priceRub ?? ''),
+    priceOriginal: asNullableString(dto.priceOriginal),
+    currencyOriginal: asNullableString(dto.currencyOriginal),
+    surcharges: surcharges.map((item) => {
+      const row = asRecord(item) ?? {};
+      return { name: asString(row.name), amountRub: asString(row.amountRub) };
+    }),
+    hotelAvailability: asString(dto.hotelAvailability),
+    flightAvailability: asString(dto.flightAvailability),
+    instantConfirm: dto.instantConfirm === true,
+    priceConfirmed: dto.priceConfirmed === true,
+    receivedAt: asString(dto.receivedAt),
+    actualizedAt: asNullableString(dto.actualizedAt),
+  };
+}
+
+function mapStaff(raw: unknown): BookingStaffInfo | null {
+  const dto = asRecord(raw);
+  if (!dto) return null;
+  return {
+    sourceCode: asString(dto.sourceCode),
+    sourceName: asString(dto.sourceName),
+    operatorCode: asString(dto.operatorCode),
+    operatorName: asString(dto.operatorName),
+    sourceOfferRef: asString(dto.sourceOfferRef),
+    sourceTourUrl: asNullableString(dto.sourceTourUrl),
+  };
+}
+
 /**
  * Единственная точка, где сырой JSON брони становится моделью экрана.
  * Ожидается camelCase-тело BookingDto (System.Text.Json в ASP.NET Core).
- * Полей дат поездки, направления, числа туристов и бюджета в контракте нет — они не читаются.
  */
 export function mapBookingDto(raw: unknown): Booking {
   const dto = asRecord(raw);
@@ -97,11 +188,12 @@ export function mapBookingDto(raw: unknown): Booking {
   }
 
   const proposals = Array.isArray(dto.proposals) ? dto.proposals.map(mapProposal) : [];
+  const tourId = asNullableString(dto.tourId);
 
   return {
     id: asString(dto.id),
     clientId: asString(dto.clientId),
-    tourId: asString(dto.tourId),
+    tourId: tourId && tourId.length > 0 ? tourId : null,
     comment: asNullableString(dto.comment),
     status: mapStatus(dto.status),
     createdAt: asString(dto.createdAt),
@@ -112,6 +204,9 @@ export function mapBookingDto(raw: unknown): Booking {
     clientPhone: asNullableString(dto.clientPhone),
     assignedManagerId: blankToNull(dto.assignedManagerId),
     assignedManagerName: asNullableString(dto.assignedManagerName),
+    subject: mapBookingSubject(dto.subject),
+    offer: mapOffer(dto.offer),
+    staff: mapStaff(dto.staff),
   };
 }
 
@@ -121,46 +216,15 @@ function blankToNull(value: unknown): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-/** Название тура для экрана: из каталога, как у избранного. */
-export function bookingTourTitle(booking: Pick<Booking, 'tour'>): string {
-  const title = booking.tour?.title?.trim();
-  return title || 'Тур недоступен';
+/** Название предмета заявки: сохранённый subject, без Catalog. */
+export function bookingTourTitle(booking: Pick<Booking, 'subject'>): string {
+  const title = booking.subject?.title?.trim();
+  return title || 'Заявка';
 }
 
-async function withCatalogTour(booking: Booking): Promise<Booking> {
-  const [withTour] = await withCatalogTours([booking]);
-  return withTour ?? { ...booking, tour: unavailableTour(booking.tourId || 'unknown') };
-}
-
-function withUnavailableTours(bookings: Booking[]): Booking[] {
-  return bookings.map((booking) => ({
-    ...booking,
-    tour: unavailableTour(booking.tourId || 'unknown'),
-  }));
-}
-
-/** Тот же разбор каталога, что у списка заявок: отказ каталога не прячет уже загруженные строки. */
-export async function catalogToursById(ids: string[]): Promise<Map<string, Tour>> {
-  const unique = ids.filter(Boolean);
-  if (unique.length === 0) return new Map();
-
-  try {
-    const cards = await getTourCards(unique);
-    return new Map(cards.map((tour) => [tour.id, tour]));
-  } catch {
-    return new Map();
-  }
-}
-
-async function withCatalogTours(bookings: Booking[]): Promise<Booking[]> {
-  const ids = bookings.map((booking) => booking.tourId).filter(Boolean);
-  if (ids.length === 0) return withUnavailableTours(bookings);
-
-  const byId = await catalogToursById(ids);
-  return bookings.map((booking) => ({
-    ...booking,
-    tour: byId.get(booking.tourId) ?? unavailableTour(booking.tourId || 'unknown'),
-  }));
+export function bookingRemovedText(booking: Pick<Booking, 'subject'>): string | null {
+  if (!booking.subject?.removed) return null;
+  return booking.subject.removedText?.trim() || 'тур снят с продажи';
 }
 
 function mapList(data: unknown): Booking[] {
@@ -169,21 +233,22 @@ function mapList(data: unknown): Booking[] {
 }
 
 export interface CreateBookingParams {
-  tourId: string;
+  offerId: string;
+  party?: { adults: number; childAges: number[] };
   comment?: string;
 }
 
 export async function createBooking(params: CreateBookingParams): Promise<Booking> {
-  const { data } = await apiClient.post<unknown>('/bookings', {
-    tourId: params.tourId,
-    comment: params.comment,
-  });
-  return withCatalogTour(mapBookingDto(data));
+  const body: Record<string, unknown> = { offerId: params.offerId };
+  if (params.party) body.party = params.party;
+  if (params.comment) body.comment = params.comment;
+  const { data } = await apiClient.post<unknown>('/bookings', body);
+  return mapBookingDto(data);
 }
 
 export async function getMyBookings(status?: BookingStatus): Promise<Booking[]> {
   const { data } = await apiClient.get<unknown>('/bookings/my');
-  let bookings = await withCatalogTours(mapList(data));
+  let bookings = mapList(data);
   if (status) {
     bookings = bookings.filter((booking) => booking.status === status);
   }
@@ -192,7 +257,7 @@ export async function getMyBookings(status?: BookingStatus): Promise<Booking[]> 
 
 export async function getBookingById(id: string): Promise<Booking> {
   const { data } = await apiClient.get<unknown>(`/bookings/${id}`);
-  return withCatalogTour(mapBookingDto(data));
+  return mapBookingDto(data);
 }
 
 export async function updateBookingStatus(
@@ -203,7 +268,7 @@ export async function updateBookingStatus(
   const { data } = await apiClient.patch<unknown>(`/bookings/${id}/status`, {
     newStatus: backendStatus,
   });
-  return withCatalogTour(mapBookingDto(data));
+  return mapBookingDto(data);
 }
 
 export async function confirmProposal(
@@ -213,7 +278,7 @@ export async function confirmProposal(
   const { data } = await apiClient.post<unknown>(`/bookings/${bookingId}/confirm`, {
     proposalId,
   });
-  return withCatalogTour(mapBookingDto(data));
+  return mapBookingDto(data);
 }
 
 export interface CreateProposalParams {
@@ -241,7 +306,7 @@ export async function getAllBookings(filters?: {
   search?: string;
 }): Promise<Booking[]> {
   const { data } = await apiClient.get<unknown>('/bookings');
-  let bookings = await withCatalogTours(mapList(data));
+  let bookings = mapList(data);
   if (filters?.status) {
     bookings = bookings.filter((booking) => booking.status === filters.status);
   }

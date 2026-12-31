@@ -10,6 +10,7 @@ vi.mock('@/api/clientCards', () => ({
   getClientCard: vi.fn(),
   addClientNote: vi.fn(),
   clientBookingTitles: vi.fn(),
+  clientBookingRemovedText: vi.fn(() => null),
   clientNoteFieldError: (error: unknown) => {
     const response = (error as { response?: { status?: number; data?: { errors?: { text?: string[] } } } }).response;
     if (response?.status !== 400) return null;
@@ -27,12 +28,14 @@ const older: ClientCard['bookings'][number] = {
   tourId: 'tour-missing',
   status: 'new',
   createdAt: '2026-11-01T09:00:00Z',
+  subject: { kind: 'tour', title: 'Заявка', startDate: null, endDate: null, nights: null, removed: false },
 };
 const newer: ClientCard['bookings'][number] = {
   id: 'b-new',
   tourId: 'tour-known',
   status: 'cancelled',
   createdAt: '2026-11-02T10:00:00Z',
+  subject: { kind: 'tour', title: 'Солнечная Греция', startDate: null, endDate: null, nights: null, removed: false },
 };
 
 const note: ClientNote = {
@@ -70,8 +73,8 @@ function renderPage(id = 'anna-id') {
 describe('ManagerClientCardPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(clientBookingTitles).mockImplementation(async (bookings) =>
-      new Map(bookings.map((item) => [item.id, item.tourId === 'tour-known' ? 'Солнечная Греция' : 'Тур недоступен'])),
+    vi.mocked(clientBookingTitles).mockImplementation((bookings) =>
+      new Map(bookings.map((item) => [item.id, item.tourId === 'tour-known' ? 'Солнечная Греция' : 'Заявка'])),
     );
     vi.mocked(getClientCard).mockResolvedValue(card());
   });
@@ -86,7 +89,7 @@ describe('ManagerClientCardPage', () => {
     expect(screen.getByRole('link', { name: '+79991234567' })).toHaveAttribute('href', 'tel:+79991234567');
     expect(screen.getByText('2 заявки')).toBeInTheDocument();
     expect(screen.getByText('Солнечная Греция')).toBeInTheDocument();
-    expect(screen.getByText('Тур недоступен')).toBeInTheDocument();
+    expect(screen.getByText('Заявка')).toBeInTheDocument();
     expect(screen.getByText('Отменена')).toBeInTheDocument();
     expect(screen.getByText('Новая')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Открыть заявку' })[0]).toHaveAttribute(

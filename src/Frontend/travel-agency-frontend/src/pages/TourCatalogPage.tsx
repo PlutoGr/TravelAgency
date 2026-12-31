@@ -1,365 +1,243 @@
-import { useState, useMemo, useCallback } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, X as XIcon, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { Tour, TourFilters as TourFiltersType } from '@/types';
 import { PageTransition } from '@/components/common';
-import { Select, Button } from '@/components/ui';
-import { TourGrid, TourFilters } from '@/components/tour';
-import { getDestinations, getTours } from '@/api/catalog';
-import { tourTypeLabel } from '@/utils/tourLabels';
-import {
-  applyCatalogFilters,
-  DEPARTURE_RANGE_HINT,
-  DEPARTURE_YEAR_HINT,
-  departureDateIssue,
-  filtersFromSearchParams,
-  filtersToSearchParams,
-  formatCatalogDateChip,
-  hasCatalogQuery,
-} from '@/utils/catalogQuery';
+import { DateField } from '@/components/common';
+import { Button, Select, Skeleton } from '@/components/ui';
+import HotelCard from '@/components/hotel/HotelCard';
+import { getSupplyDictionary } from '@/api/supplyDictionaries';
+import { listSupplyHotels } from '@/api/supplyHotels';
+import { NIGHTS_BUCKETS } from '@/utils/supplyLabels';
 
-export const EMPTY_CATALOG_RESULTS =
-  'По вашему запросу туров не нашлось. Попробуйте изменить даты или сбросить фильтры';
+export const EMPTY_CATALOG_RESULTS = 'По выбранным условиям отелей не нашлось';
 
-/** one: «Найден N тур», few: «Найдено N тура», many: «Найдено N туров». */
-function catalogResultsLabel(total: number): string {
-  const category = new Intl.PluralRules('ru').select(total);
-  if (category === 'one') return `Найден ${total} тур`;
-  if (category === 'few') return `Найдено ${total} тура`;
-  return `Найдено ${total} туров`;
-}
-
-const sortOptions = [
-  { value: 'date', label: 'Сначала новые' },
-  { value: 'price_asc', label: 'Сначала дешевле' },
-  { value: 'price_desc', label: 'Сначала дороже' },
-  { value: 'title', label: 'По названию' },
-  { value: 'duration_asc', label: 'Короче по сроку' },
-  { value: 'duration_desc', label: 'Длиннее по сроку' },
-];
-
-function filterLabel(key: string, val: unknown): string {
-  const labels: Record<string, string> = {
-    country: String(val),
-    priceMin: `от ${Number(val).toLocaleString('ru-RU')} ₽`,
-    priceMax: `до ${Number(val).toLocaleString('ru-RU')} ₽`,
-    category: String(val),
-    dateFrom: formatCatalogDateChip('с', String(val)),
-    dateTo: formatCatalogDateChip('по', String(val)),
-  };
-  return labels[key] ?? String(val);
-}
-
-function getActiveFilterPills(filters: TourFiltersType, directionLabel?: string) {
-  const pills: { key: string; label: string; remove: (f: TourFiltersType) => TourFiltersType }[] = [];
-
-  filters.country?.forEach((c) => {
-    pills.push({
-      key: `country-${c}`,
-      label: c,
-      remove: (f) => ({
-        ...f,
-        country: f.country?.filter((x) => x !== c),
-      }),
-    });
-  });
-
-  if (filters.priceMin) {
-    pills.push({
-      key: 'priceMin',
-      label: filterLabel('priceMin', filters.priceMin),
-      remove: (f) => ({ ...f, priceMin: undefined }),
-    });
-  }
-
-  if (filters.priceMax) {
-    pills.push({
-      key: 'priceMax',
-      label: filterLabel('priceMax', filters.priceMax),
-      remove: (f) => ({ ...f, priceMax: undefined }),
-    });
-  }
-
-  if (filters.dateFrom) {
-    pills.push({
-      key: 'dateFrom',
-      label: filterLabel('dateFrom', filters.dateFrom),
-      remove: (f) => ({ ...f, dateFrom: undefined }),
-    });
-  }
-
-  if (filters.dateTo) {
-    pills.push({
-      key: 'dateTo',
-      label: filterLabel('dateTo', filters.dateTo),
-      remove: (f) => ({ ...f, dateTo: undefined }),
-    });
-  }
-
-  if (filters.directionId) {
-    pills.push({
-      key: 'direction',
-      label: directionLabel || 'Направление',
-      remove: (f) => ({ ...f, directionId: undefined }),
-    });
-  }
-
-  if (filters.category) {
-    pills.push({
-      key: 'category',
-      label: tourTypeLabel(filters.category),
-      remove: (f) => ({ ...f, category: undefined }),
-    });
-  }
-
-  return pills;
+function readParam(params: URLSearchParams, key: string): string {
+  return params.get(key)?.trim() ?? '';
 }
 
 export default function TourCatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const search = searchParams.toString();
-  const filters = useMemo(
-    () => filtersFromSearchParams(new URLSearchParams(search)),
-    [search],
+  const countryId = readParam(searchParams, 'countryId');
+  const departureCityId = readParam(searchParams, 'departureCityId');
+  const resortId = readParam(searchParams, 'resortId');
+  const weekFrom = readParam(searchParams, 'weekFrom');
+  const nightsBucket = readParam(searchParams, 'nightsBucket');
+  const stars = readParam(searchParams, 'stars');
+  const page = Math.max(1, Number(readParam(searchParams, 'page') || '1') || 1);
+
+  const countriesQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'countries'],
+    queryFn: () => getSupplyDictionary('countries'),
+  });
+  const citiesQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'departure-cities'],
+    queryFn: () => getSupplyDictionary('departure-cities'),
+  });
+  const resortsQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'resorts'],
+    queryFn: () => getSupplyDictionary('resorts'),
+  });
+
+  const countryResorts = useMemo(
+    () => (resortsQuery.data ?? []).filter((item) => item.parentId === countryId),
+    [resortsQuery.data, countryId],
   );
-  const filterKey = filtersToSearchParams(filters).toString();
+  const resortBelongs = !resortId || countryResorts.some((item) => item.id === resortId);
+  const effectiveResortId = resortBelongs ? resortId : '';
+  const canLoad = Boolean(countryId && departureCityId);
 
-  const [page, setPage] = useState(1);
-  const [loadedPages, setLoadedPages] = useState<Tour[][]>([]);
-  const [appliedFilterKey, setAppliedFilterKey] = useState(filterKey);
-  const filtersChanged = appliedFilterKey !== filterKey;
-  if (filtersChanged) {
-    setAppliedFilterKey(filterKey);
-    setPage(1);
-    setLoadedPages([]);
-  }
-  const currentPage = filtersChanged ? 1 : page;
-  const dateIssue = departureDateIssue(filters.dateFrom, filters.dateTo);
-
-  const { data: destinations = [] } = useQuery({
-    queryKey: ['catalog', 'destinations'],
-    queryFn: getDestinations,
+  const hotelsQuery = useQuery({
+    queryKey: [
+      'supply',
+      'hotels',
+      countryId,
+      departureCityId,
+      effectiveResortId,
+      weekFrom,
+      nightsBucket,
+      stars,
+      page,
+    ],
+    queryFn: () =>
+      listSupplyHotels({
+        countryId,
+        departureCityId,
+        resortId: effectiveResortId || undefined,
+        weekFrom: weekFrom || undefined,
+        nightsBucket: nightsBucket ? Number(nightsBucket) : undefined,
+        stars: stars ? Number(stars) : undefined,
+        page,
+        pageSize: 20,
+      }),
+    enabled: canLoad,
   });
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['tours', filters, currentPage],
-    queryFn: () => getTours(filters, currentPage),
-    enabled: dateIssue == null,
-    placeholderData: dateIssue ? undefined : keepPreviousData,
-  });
-
-  const allTours = useMemo(() => {
-    if (!data) return [];
-    return data.items;
-  }, [data]);
-
-  const displayedTours = useMemo(() => {
-    if (currentPage === 1) return allTours;
-    return [...loadedPages.flat(), ...allTours];
-  }, [allTours, loadedPages, currentPage]);
-
-  const handleLoadMore = useCallback(() => {
-    setLoadedPages((prev) => [...prev, allTours]);
-    setPage((p) => p + 1);
-  }, [allTours]);
-
-  const handleFilterChange = useCallback(
-    (newFilters: TourFiltersType) => {
-      setSearchParams((current) => applyCatalogFilters(current, newFilters), { replace: true });
+  const patchParams = useCallback(
+    (patch: Record<string, string | undefined>, resetPage = true) => {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          for (const [key, value] of Object.entries(patch)) {
+            if (!value) next.delete(key);
+            else next.set(key, value);
+          }
+          if (resetPage) next.delete('page');
+          return next;
+        },
+        { replace: true },
+      );
     },
     [setSearchParams],
   );
 
-  const handleSortChange = useCallback(
-    (val: string) => {
-      handleFilterChange({
-        ...filters,
-        sortBy: val as TourFiltersType['sortBy'],
-      });
-    },
-    [filters, handleFilterChange],
-  );
+  const countryName = countriesQuery.data?.find((item) => item.id === countryId)?.name;
+  const totalPages = hotelsQuery.data ? Math.max(1, Math.ceil(hotelsQuery.data.total / hotelsQuery.data.pageSize)) : 1;
 
-  const handleReset = useCallback(() => {
-    setSearchParams((current) => applyCatalogFilters(current, {}), { replace: true });
-  }, [setSearchParams]);
-
-  const handleEmptyReset = useCallback(() => {
-    const filtersWereSet = filtersToSearchParams(filters).toString() !== '';
-    handleReset();
-    if (!filtersWereSet) {
-      void refetch();
-    }
-  }, [filters, handleReset, refetch]);
-
-  const handleRemovePill = useCallback(
-    (removeFn: (f: TourFiltersType) => TourFiltersType) => {
-      handleFilterChange(removeFn(filters));
-    },
-    [filters, handleFilterChange],
-  );
-
-  const directionLabel = destinations.find((item) => item.id === filters.directionId)?.name;
-  const pills = useMemo(
-    () => getActiveFilterPills(filters, directionLabel),
-    [filters, directionLabel],
-  );
-  const hasMore = data ? currentPage < data.totalPages : false;
+  useEffect(() => {
+    if (!hotelsQuery.data) return;
+    if (page > totalPages) patchParams({ page: String(totalPages) }, false);
+  }, [hotelsQuery.data, page, totalPages, patchParams]);
 
   return (
     <PageTransition>
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* Breadcrumbs */}
+      <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
         <nav className="mb-6 flex items-center gap-2 text-sm text-warm-gray">
           <Link to="/" className="transition-colors hover:text-primary">
             Главная
           </Link>
           <ChevronRight size={14} />
-          <span className="text-dark">Каталог туров</span>
+          <span className="text-dark">Каталог отелей</span>
         </nav>
 
-        {/* Header */}
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">Каталог отелей</h1>
+        <p className="mt-2 text-sm text-warm-gray">Выберите страну и город вылета, чтобы увидеть отели и цену «от».</p>
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Select
+            label="Страна"
+            placeholder="Выберите страну"
+            value={countryId}
+            onChange={(value) => patchParams({ countryId: value, resortId: undefined })}
+            options={(countriesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
+          />
+          <Select
+            label="Город вылета"
+            placeholder="Выберите город вылета"
+            value={departureCityId}
+            onChange={(value) => patchParams({ departureCityId: value })}
+            options={(citiesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
+          />
+          <Select
+            label="Курорт"
+            placeholder="Все курорты"
+            value={effectiveResortId}
+            disabled={!countryId}
+            onChange={(value) => patchParams({ resortId: value || undefined })}
+            options={[
+              { value: '', label: 'Все курорты' },
+              ...countryResorts.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+          />
           <div>
-            <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">
-              Каталог туров
-            </h1>
-            {data && data.total === 0 && (
-              <div className="mt-2">
-                <p className="text-sm text-warm-gray">{EMPTY_CATALOG_RESULTS}</p>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="mt-3"
-                  onClick={handleEmptyReset}
-                >
-                  Сбросить фильтры
-                </Button>
-              </div>
-            )}
-            {data && data.total > 0 && (
-              <p className="mt-1 text-sm text-warm-gray">{catalogResultsLabel(data.total)}</p>
-            )}
-          </div>
-
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <div className="lg:hidden">
-              <TourFilters
-                filters={filters}
-                onChange={handleFilterChange}
-                onReset={handleReset}
-              />
-            </div>
-            <div className="w-full sm:w-52">
-              <Select
-                options={sortOptions}
-                value={filters.sortBy ?? 'date'}
-                onChange={handleSortChange}
-                placeholder="Сортировка"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Active Filter Pills */}
-        <AnimatePresence>
-          {pills.length > 0 && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="mb-6 flex flex-wrap gap-2"
-            >
-              {pills.map((pill) => (
-                <motion.button
-                  key={pill.key}
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  onClick={() => handleRemovePill(pill.remove)}
-                  className="flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
-                >
-                  {pill.label}
-                  <XIcon size={12} />
-                </motion.button>
-              ))}
-              <button
-                onClick={handleReset}
-                className="text-xs text-warm-gray transition-colors hover:text-terracotta"
-              >
-                Сбросить все
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Main Content */}
-        <div className="flex gap-8">
-          {/* Desktop Sidebar */}
-          <div className="hidden w-[280px] flex-shrink-0 lg:block">
-            <TourFilters
-              filters={filters}
-              onChange={handleFilterChange}
-              onReset={handleReset}
+            <p className="mb-1.5 text-xs font-medium text-primary">Неделя вылета</p>
+            <DateField
+              id="catalog-week"
+              ariaLabel="Неделя вылета"
+              value={weekFrom || undefined}
+              onChange={(value) => patchParams({ weekFrom: value })}
             />
           </div>
+          <Select
+            label="Продолжительность"
+            placeholder="Любая"
+            value={nightsBucket}
+            onChange={(value) => patchParams({ nightsBucket: value || undefined })}
+            options={[{ value: '', label: 'Любая' }, ...NIGHTS_BUCKETS.map((item) => ({ value: item.value, label: item.label }))]}
+          />
+          <Select
+            label="Звёзды"
+            placeholder="Любые"
+            value={stars}
+            onChange={(value) => patchParams({ stars: value || undefined })}
+            options={[
+              { value: '', label: 'Любые' },
+              { value: '3', label: '3' },
+              { value: '4', label: '4' },
+              { value: '5', label: '5' },
+            ]}
+          />
+        </div>
 
-          {/* Tour Grid */}
-          <div className="min-w-0 flex-1">
-            {isError && dateIssue == null && (
-              <div role="alert" className="mb-6 rounded-[16px] border border-terracotta/30 bg-terracotta/5 px-4 py-3 text-sm text-dark">
-                <p>Не удалось загрузить каталог</p>
-                <div className="mt-2 flex flex-wrap gap-4">
-                  <button
-                    type="button"
-                    onClick={() => refetch()}
-                    className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        <div className="mt-8">
+          {!canLoad && (
+            <p className="text-sm text-warm-gray">Укажите страну и город вылета.</p>
+          )}
+          {canLoad && hotelsQuery.isLoading && (
+            <div>
+              <p className="sr-only">Загрузка отелей</p>
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <Skeleton key={index} variant="rectangular" className="h-64 w-full" />
+                ))}
+              </div>
+            </div>
+          )}
+          {canLoad && hotelsQuery.isError && (
+            <div role="alert" className="rounded-[16px] border border-terracotta/30 bg-terracotta/5 px-4 py-3 text-sm text-dark">
+              <p>Не удалось загрузить каталог</p>
+              <Button className="mt-3" variant="secondary" size="sm" onClick={() => hotelsQuery.refetch()}>
+                Повторить
+              </Button>
+            </div>
+          )}
+          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length === 0 && hotelsQuery.data.total === 0 && (
+            <p className="text-sm text-warm-gray">{EMPTY_CATALOG_RESULTS}</p>
+          )}
+          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length === 0 && hotelsQuery.data.total > 0 && (
+            <div className="space-y-4">
+              <p className="text-sm text-warm-gray">На этой странице отелей нет.</p>
+              <Button variant="secondary" onClick={() => patchParams({ page: String(totalPages) }, false)}>
+                К последней странице
+              </Button>
+            </div>
+          )}
+          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length > 0 && (
+            <>
+              <p className="mb-4 text-sm text-warm-gray">Найдено отелей: {hotelsQuery.data.total}</p>
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {hotelsQuery.data.items.map((hotel) => (
+                  <HotelCard
+                    key={hotel.hotelId}
+                    hotel={hotel}
+                    priceFrom={hotel.priceFrom}
+                    countryName={countryName}
+                  />
+                ))}
+              </div>
+              {totalPages > 1 && (
+                <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+                  <Button
+                    variant="secondary"
+                    disabled={page <= 1}
+                    onClick={() => patchParams({ page: String(page - 1) }, false)}
                   >
-                    Повторить
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    Предыдущая страница
+                  </Button>
+                  <span className="text-sm text-warm-gray">
+                    {page} / {totalPages}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={page >= totalPages}
+                    onClick={() => patchParams({ page: String(page + 1) }, false)}
                   >
-                    Сбросить фильтры
-                  </button>
+                    Следующая страница
+                  </Button>
                 </div>
-              </div>
-            )}
-            {dateIssue === 'year' && (
-              <p className="mb-6 text-sm text-terracotta">{DEPARTURE_YEAR_HINT}</p>
-            )}
-            {dateIssue === 'order' && (
-              <p className="mb-6 text-sm text-terracotta">{DEPARTURE_RANGE_HINT}</p>
-            )}
-            {dateIssue == null && (data || isLoading) && (
-              <TourGrid
-                tours={displayedTours}
-                isLoading={isLoading && !data}
-                emptyVariant={hasCatalogQuery(filters) ? 'filtered' : 'default'}
-                onResetFilters={handleReset}
-              />
-            )}
-
-            {/* Load More */}
-            {hasMore && !isLoading && (
-              <div className="mt-10 text-center">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  onClick={handleLoadMore}
-                  isLoading={isFetching}
-                  leftIcon={isFetching ? undefined : <Loader2 size={18} />}
-                >
-                  Показать ещё
-                </Button>
-              </div>
-            )}
-          </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     </PageTransition>

@@ -14,6 +14,7 @@ interface SelectProps {
   onChange: (value: string) => void;
   placeholder?: string;
   label?: string;
+  disabled?: boolean;
 }
 
 export default function Select({
@@ -22,6 +23,7 @@ export default function Select({
   onChange,
   placeholder = "Выберите...",
   label,
+  disabled = false,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -47,6 +49,8 @@ export default function Select({
 
       <button
         type="button"
+        aria-label={label}
+        disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={clsx(
           "flex w-full items-center justify-between rounded-[12px] border bg-white px-4 py-3 text-left transition-all",

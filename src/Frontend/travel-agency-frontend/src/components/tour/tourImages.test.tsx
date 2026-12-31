@@ -79,12 +79,20 @@ describe('tour images come from file ids', () => {
     expect(document.body.innerHTML).not.toContain('unsplash');
   });
 
-  it('renders a favorite card from the file id', async () => {
-    vi.mocked(getFavorites).mockResolvedValue([poisonedTour()]);
+  it('renders a favorite hotel without invented image addresses', async () => {
+    vi.mocked(getFavorites).mockResolvedValue([
+      {
+        hotelId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Sunrise Resort',
+        country: 'Турция',
+        resort: 'Анталья',
+        stars: 5,
+        missing: false,
+      },
+    ]);
     renderPage(<FavoritesPage />);
 
-    const cover = await screen.findByRole('img', { name: 'Вилла' });
-    expect(cover).toHaveAttribute('src', mediaImageUrl(FILE, 'w800'));
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('minio');
     expect(document.body.innerHTML).not.toContain('X-Amz-');
     expect(document.body.innerHTML).not.toContain('unsplash');

@@ -18,7 +18,7 @@ import { BookingStatusBadge } from '@/components/booking';
 import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
 import DateField from '@/components/common/DateField';
-import { bookingTourTitle } from '@/api/bookings';
+import { bookingRemovedText, bookingTourTitle } from '@/api/bookings';
 import { formatDate, formatBookingId } from '@/utils/format';
 import { hasRight, RIGHT } from '@/domain/rights';
 import { useAuthStore } from '@/store/authStore';
@@ -258,6 +258,7 @@ export default function ManagerBookingsPage() {
                           <span className="flex items-center gap-1.5">
                             <MapPin size={14} className="shrink-0 text-warm-gray" />
                             {bookingTourTitle(booking)}
+                            {bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}
                           </span>
                         </td>
                         <td className="px-5 py-4 text-warm-gray">
@@ -337,6 +338,7 @@ export default function ManagerBookingsPage() {
                           <p className="mt-0.5 flex items-center gap-1 text-sm text-warm-gray">
                             <MapPin size={13} />
                             {bookingTourTitle(booking)}
+                            {bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}
                           </p>
                         </div>
                         <BookingStatusBadge status={booking.status} size="sm" />

@@ -319,12 +319,11 @@ describe('Header pointer', () => {
       'Дашборд',
       'Бронирования',
       'Сообщения',
-      'Туры',
       'Клиенты',
       'Личный кабинет',
       'Выход',
     ]);
-    for (const label of ['Дашборд', 'Бронирования', 'Сообщения', 'Туры', 'Клиенты', 'Личный кабинет', 'Выход']) {
+    for (const label of ['Дашборд', 'Бронирования', 'Сообщения', 'Клиенты', 'Личный кабинет', 'Выход']) {
       expect(within(menu).getByRole('button', { name: label })).toHaveClass('cursor-pointer');
     }
     expect(within(menu).queryByRole('button', { name: 'Главная' })).not.toBeInTheDocument();
@@ -433,7 +432,6 @@ describe('Header pointer', () => {
       'Дашборд',
       'Бронирования',
       'Сообщения',
-      'Туры',
       'Клиенты',
       'Витрина',
       'Менеджеры',
@@ -524,7 +522,6 @@ describe('cabinetChrome', () => {
       'Дашборд',
       'Бронирования',
       'Сообщения',
-      'Туры',
       'Клиенты',
     ]);
     expect(managerPanel.items.find((item) => item.label === 'Сообщения')?.path).toBe('/manager/messages');

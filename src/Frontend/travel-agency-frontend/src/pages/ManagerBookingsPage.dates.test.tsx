@@ -7,6 +7,7 @@ import ManagerBookingsPage from './ManagerBookingsPage';
 vi.mock('@/api/bookings', () => ({
   getAllBookings: vi.fn().mockResolvedValue([]),
   bookingTourTitle: () => '',
+  bookingRemovedText: () => null,
 }));
 
 function freezeCalendar(isoUtc: string) {
