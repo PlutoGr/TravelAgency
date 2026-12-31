@@ -39,7 +39,6 @@ updates:
     directories:
       - "/src/Gateway/TravelAgency.Gateway"
       - "/src/Services/Identity/TravelAgency.Identity.API"
-      - "/src/Services/Catalog/TravelAgency.Catalog.API"
       - "/src/Services/Booking/TravelAgency.Booking.API"
       - "/src/Services/Chat/TravelAgency.Chat.API"
       - "/src/Services/Media/TravelAgency.Media.API"
