@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Select } from '@/components/ui';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
 import {
+  catalogSummary,
   extraCatalogFilterCount,
   guestsLabel,
   quickCountries,
@@ -138,7 +139,7 @@ export default function CatalogSearchPanel({
   }
 
   const countryChips = (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {chips.map((country) => (
         <ChoiceChip
           key={country.id}
@@ -148,6 +149,16 @@ export default function CatalogSearchPanel({
           {country.name}
         </ChoiceChip>
       ))}
+      {!phone ? (
+        <Button
+          type="button"
+          variant="secondary"
+          className="ml-auto"
+          onClick={() => onChange(resetCatalogExtras(value, today))}
+        >
+          Сбросить
+        </Button>
+      ) : null}
     </div>
   );
 
@@ -158,6 +169,7 @@ export default function CatalogSearchPanel({
           <p className="text-sm text-dark">
             {cityName}, {countryName}
           </p>
+          <p className="text-sm text-warm-gray">{catalogSummary(value.weekFrom, value.nightsBucket)}</p>
           <p className="text-sm text-warm-gray">{guestsLabel(value.adults, value.childAges)}</p>
           <div className="mt-3 flex gap-2">
             <Button
@@ -231,11 +243,6 @@ export default function CatalogSearchPanel({
         onChange={onChange}
       />
       {countryChips}
-      <div className="flex justify-end">
-        <Button type="button" variant="secondary" onClick={() => onChange(resetCatalogExtras(value, today))}>
-          Сбросить
-        </Button>
-      </div>
     </div>
   );
 }

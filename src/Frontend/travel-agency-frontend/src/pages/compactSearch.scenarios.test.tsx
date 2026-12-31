@@ -317,6 +317,54 @@ describe('компактный поиск отелей', () => {
     expect(screen.getByRole('button', { name: /Фильтры/ })).toHaveFocus();
   });
 
+  it('сводка на телефоне показывает даты каталога и русские даты отеля', async () => {
+    setViewport(390);
+    const catalog = renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    expect(screen.getByText('Москва, Турция')).toBeInTheDocument();
+    expect(screen.getByText('с 15 по 21 июн, любая длительность')).toBeInTheDocument();
+    expect(screen.getByText('2 взрослых')).toBeInTheDocument();
+    catalog.unmount();
+
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    expect(screen.getByText('с 15 по 21 июн, 7 ноч., 2 взрослых')).toBeInTheDocument();
+    expect(screen.queryByText(/7–7 ноч/)).not.toBeInTheDocument();
+  });
+
+  it('календарь каталога подсвечивает всю выбранную неделю, включая прошедший понедельник', async () => {
+    vi.setSystemTime(new Date('2026-06-17T12:00:00.000Z'));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await openField(user, 'Даты и ночи');
+    for (const day of ['15 июня 2026', '16 июня 2026', '17 июня 2026', '18 июня 2026', '21 июня 2026']) {
+      expect(screen.getByRole('gridcell', { name: day }).className).toMatch(/bg-primary/);
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
+    for (const day of ['22 июня 2026', '23 июня 2026', '24 июня 2026', '25 июня 2026', '28 июня 2026']) {
+      expect(screen.getByRole('gridcell', { name: day }).className).toMatch(/bg-primary/);
+    }
+  });
+
+  it('в окне «Даты и ночи» нет второй кнопки «Сбросить»', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const catalog = renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    await openField(user, 'Даты и ночи');
+    expect(screen.getByRole('dialog', { name: 'Даты и ночи' })).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: 'Даты и ночи' })).queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
+    catalog.unmount();
+
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    await openField(user, 'Даты и ночи');
+    expect(within(screen.getByRole('dialog', { name: 'Даты и ночи' })).queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
+  });
+
   it('ТК-6: переход в отель передаёт условия, возврат восстанавливает фильтры и страницу', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     vi.mocked(listSupplyHotels).mockResolvedValue({

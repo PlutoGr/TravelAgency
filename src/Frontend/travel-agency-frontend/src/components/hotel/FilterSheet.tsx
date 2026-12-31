@@ -101,7 +101,7 @@ export default function FilterSheet({
           <Button type="button" variant="secondary" className="min-h-11 flex-1" onClick={onReset}>
             Сбросить
           </Button>
-          <Button type="button" className="min-h-11 flex-1" onClick={onApply}>
+          <Button type="button" className="min-h-11 flex-1 whitespace-nowrap px-3 text-sm sm:px-6 sm:text-base" onClick={onApply}>
             {applyLabel}
           </Button>
         </div>

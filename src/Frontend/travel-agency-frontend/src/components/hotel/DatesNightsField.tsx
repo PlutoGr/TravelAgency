@@ -6,10 +6,11 @@ import { addCalendarDays, moscowToday } from '@/utils/homeCalendar';
 import { NIGHTS_BUCKETS } from '@/utils/supplyLabels';
 import {
   WEEK_ANY,
+  catalogSummary,
+  hotelSummary,
   nearestCatalogWeek,
   weekRangeFromDate,
 } from '@/utils/hotelSearchQuery';
-import { formatHomeDateLabel } from '@/utils/catalogQuery';
 import ChoiceChip from './ChoiceChip';
 import SearchFieldButton from './SearchFieldButton';
 
@@ -32,21 +33,6 @@ interface HotelDatesNightsProps {
 }
 
 type DatesNightsFieldProps = CatalogDatesNightsProps | HotelDatesNightsProps;
-
-function catalogSummary(weekFrom: string, nightsBucket: string): string {
-  const nights = NIGHTS_BUCKETS.find((item) => item.value === nightsBucket)?.label ?? 'любая длительность';
-  if (weekFrom === WEEK_ANY) return `Любые даты, ${nights}`;
-  const range = weekRangeFromDate(weekFrom);
-  const today = moscowToday();
-  const from = range.monday < today && range.sunday >= today ? today : range.monday;
-  return `${formatHomeDateLabel(from, range.sunday)}, ${nights}`;
-}
-
-function hotelSummary(dateFrom: string, dateTo: string, nightsFrom: number, nightsTo: number): string {
-  const dates = formatHomeDateLabel(dateFrom, dateTo) || 'Выберите даты';
-  const nights = nightsFrom === nightsTo ? `${nightsFrom} ноч.` : `${nightsFrom}–${nightsTo} ноч.`;
-  return `${dates}, ${nights}`;
-}
 
 export default function DatesNightsField(props: DatesNightsFieldProps) {
   const wide = useWideScreen();
@@ -120,6 +106,7 @@ export default function DatesNightsField(props: DatesNightsFieldProps) {
           </div>
           <p className="text-xs text-warm-gray">Неделя и длительность определяют цену «от» в каталоге.</p>
           <DateRangeCalendar
+            key={props.weekFrom}
             mode="week"
             value={
               props.weekFrom === WEEK_ANY
@@ -135,6 +122,7 @@ export default function DatesNightsField(props: DatesNightsFieldProps) {
               props.onChange({ weekFrom: weekRangeFromDate(range.from).monday, nightsBucket: props.nightsBucket });
             }}
             onClose={() => undefined}
+            showReset={false}
           />
         </>
       ) : (
@@ -206,6 +194,7 @@ export default function DatesNightsField(props: DatesNightsFieldProps) {
               });
             }}
             onClose={() => undefined}
+            showReset={false}
           />
           <div className="flex flex-wrap gap-2">
             {NIGHTS_BUCKETS.map((item) => {

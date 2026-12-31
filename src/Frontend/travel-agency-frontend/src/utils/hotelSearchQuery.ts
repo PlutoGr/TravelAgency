@@ -1,5 +1,6 @@
 import { addCalendarDays, moscowToday, parseCalendarIso, weekStartMonday } from '@/utils/homeCalendar';
-import { normalizePlace } from '@/utils/supplyLabels';
+import { formatHomeDateLabel } from '@/utils/catalogQuery';
+import { NIGHTS_BUCKETS, normalizePlace } from '@/utils/supplyLabels';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
 
 export const WEEK_ANY = 'any';
@@ -309,6 +310,21 @@ export function catalogHrefFromHotel(params: URLSearchParams): string {
   }
   const query = next.toString();
   return query ? `/tours?${query}` : '/tours';
+}
+
+export function catalogSummary(weekFrom: string, nightsBucket: string): string {
+  const nights = NIGHTS_BUCKETS.find((item) => item.value === nightsBucket)?.label ?? 'любая длительность';
+  if (weekFrom === WEEK_ANY) return `Любые даты, ${nights}`;
+  const range = weekRangeFromDate(weekFrom);
+  const today = moscowToday();
+  const from = range.monday < today && range.sunday >= today ? today : range.monday;
+  return `${formatHomeDateLabel(from, range.sunday)}, ${nights}`;
+}
+
+export function hotelSummary(dateFrom: string, dateTo: string, nightsFrom: number, nightsTo: number): string {
+  const dates = formatHomeDateLabel(dateFrom, dateTo) || 'Выберите даты';
+  const nights = nightsFrom === nightsTo ? `${nightsFrom} ноч.` : `${nightsFrom}–${nightsTo} ноч.`;
+  return `${dates}, ${nights}`;
 }
 
 export function guestsLabel(adults: number, childAges: number[]): string {

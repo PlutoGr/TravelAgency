@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Select } from '@/components/ui';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
-import { guestsLabel, resetHotelSearch, type HotelSearchState } from '@/utils/hotelSearchQuery';
+import { guestsLabel, hotelSummary, resetHotelSearch, type HotelSearchState } from '@/utils/hotelSearchQuery';
 import { moscowToday } from '@/utils/homeCalendar';
 import ChoiceChip from './ChoiceChip';
 import DatesNightsField from './DatesNightsField';
@@ -111,7 +111,7 @@ export default function HotelSearchPanel({
           {cityName}, {countryName}
         </p>
         <p className="text-sm text-warm-gray">
-          {value.dateFrom} – {value.dateTo}, {value.nightsFrom}–{value.nightsTo} ноч., {guestsLabel(value.adults, value.childAges)}
+          {hotelSummary(value.dateFrom, value.dateTo, value.nightsFrom, value.nightsTo)}, {guestsLabel(value.adults, value.childAges)}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
