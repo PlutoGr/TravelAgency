@@ -426,7 +426,9 @@ jobs:
             redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$DEV_HOST/" || true)
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
             health=$(curl -sk $resolve "$site/healthz" || true)
-            api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/supply/dictionaries/countries" || true)
+            api_path=/api/v1/catalog/tours
+            if [ "$supplier_required" = 1 ]; then api_path=/api/v1/supply/dictionaries/countries; fi
+            api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001$api_path" || true)
             if [ "$supplier_required" = 1 ]; then
               supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
           cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
