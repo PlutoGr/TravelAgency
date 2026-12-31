@@ -29,6 +29,7 @@ import {
   hotelStateToParams,
   resetHotelSearch,
   resolveHotelState,
+  weekRangeFromDate,
   type HotelSearchState,
 } from '@/utils/hotelSearchQuery';
 
@@ -77,7 +78,8 @@ export default function TourDetailPage() {
     queryKey: ['supply', 'hotel', id, searchParams.get('departureCityId')],
     queryFn: () => getSupplyHotel(id, searchParams.get('departureCityId') || undefined),
     enabled: isGuid(id),
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === id ? previous : undefined,
   });
   const countriesQuery = useQuery({
     queryKey: ['supply', 'dictionaries', 'countries'],
@@ -681,10 +683,14 @@ export default function TourDetailPage() {
                                     : week.nightsBucket === 2
                                       ? { from: 9, to: 11 }
                                       : { from: 12, to: 14 };
+                                const range = weekRangeFromDate(week.week);
+                                const dateFrom = range.monday < today ? today : range.monday;
+                                const dateTo = range.sunday < dateFrom ? dateFrom : range.sunday;
                                 applyState({
                                   ...state,
-                                  dateFrom: week.week < today ? today : week.week,
-                                  dateTo: week.week,
+                                  weekFrom: range.monday,
+                                  dateFrom,
+                                  dateTo,
                                   nightsFrom: nights.from,
                                   nightsTo: nights.to,
                                   meals: meal ? [meal.id] : state.meals,

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { nearestCatalogWeek, weekRangeFromDate } from './hotelSearchQuery';
+import { nearestCatalogWeek, resolveHotelState, weekRangeFromDate } from './hotelSearchQuery';
+import {
+  CITY_MOW,
+  COUNTRY_EG,
+  COUNTRY_TR,
+  countries,
+  departureCities,
+  meals,
+  resorts,
+} from '@/test/hotelCatalogFixtures';
 
 describe('ближайшая неделя каталога', () => {
   it('в понедельник берёт текущую неделю', () => {
@@ -28,5 +37,19 @@ describe('ближайшая неделя каталога', () => {
 
   it('дата внутри недели даёт понедельник этой недели', () => {
     expect(weekRangeFromDate('2026-06-24')).toEqual({ monday: '2026-06-22', sunday: '2026-06-28' });
+  });
+});
+
+describe('страна страницы отеля', () => {
+  it('без countryId берёт страну отеля, а не Турцию по умолчанию', () => {
+    const state = resolveHotelState(
+      new URLSearchParams(),
+      { countries, cities: departureCities, resorts, meals },
+      'Египет',
+      '2026-06-15',
+    );
+    expect(state.countryId).toBe(COUNTRY_EG);
+    expect(state.departureCityId).toBe(CITY_MOW);
+    expect(COUNTRY_TR).not.toBe(COUNTRY_EG);
   });
 });

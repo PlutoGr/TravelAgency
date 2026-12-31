@@ -244,10 +244,12 @@ export function resolveHotelState(
   today = moscowToday(),
 ): HotelSearchState {
   const catalog = resolveCatalogState(params, dictionaries, today);
-  const matchedCountry =
-    catalog.countryId ||
-    dictionaries.countries.find((item) => normalizePlace(item.name) === normalizePlace(hotelCountryName ?? ''))?.id ||
-    '';
+  const urlCountry = read(params, 'countryId');
+  const hotelCountryId =
+    dictionaries.countries.find((item) => normalizePlace(item.name) === normalizePlace(hotelCountryName ?? ''))?.id ?? '';
+  const matchedCountry = knownId(dictionaries.countries, urlCountry)
+    ? urlCountry
+    : hotelCountryId || catalog.countryId;
   const nearest = nearestCatalogWeek(today);
   const week = catalog.weekFrom === WEEK_ANY ? nearest : weekRangeFromDate(catalog.weekFrom);
   const nights = nightsFromBucket(catalog.nightsBucket);
@@ -266,7 +268,7 @@ export function resolveHotelState(
     dateFrom,
     dateTo,
     nightsFrom,
-    nightsTo: Math.max(nightsFrom, nightsTo),
+    nightsTo,
     sort,
   };
 }

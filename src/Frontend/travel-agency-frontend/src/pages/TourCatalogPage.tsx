@@ -39,8 +39,8 @@ export default function TourCatalogPage() {
     queryFn: () => getSupplyDictionary('meals'),
   });
 
-  const dictionariesReady =
-    countriesQuery.isSuccess && citiesQuery.isSuccess && resortsQuery.isSuccess && mealsQuery.isSuccess;
+  const listReady = countriesQuery.isSuccess && citiesQuery.isSuccess;
+  const dictionariesReady = listReady && resortsQuery.isSuccess && mealsQuery.isSuccess;
   const dictionariesError =
     countriesQuery.isError || citiesQuery.isError || resortsQuery.isError || mealsQuery.isError;
 
@@ -90,7 +90,7 @@ export default function TourCatalogPage() {
         page: state.page,
         pageSize: 20,
       }),
-    enabled: canLoad && dictionariesReady,
+    enabled: canLoad && listReady,
   });
 
   const applyState = useCallback(
