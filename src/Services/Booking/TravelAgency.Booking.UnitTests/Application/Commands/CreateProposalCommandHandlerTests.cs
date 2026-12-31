@@ -1,6 +1,5 @@
 using TravelAgency.Booking.Application.Abstractions;
 using TravelAgency.Shared.Contracts.Abstractions;
-using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.DTOs.Requests;
 using TravelAgency.Booking.Application.Exceptions;
 using TravelAgency.Booking.Application.Features.Bookings.Commands.CreateProposal;
@@ -16,33 +15,46 @@ public class CreateProposalCommandHandlerTests
 {
     private readonly Mock<ICurrentUserService> _currentUserMock = new();
     private readonly Mock<IBookingRepository> _bookingRepoMock = new();
-    private readonly Mock<ICatalogGrpcClient> _catalogGrpcMock = new();
     private readonly Mock<IOutboxMessageRepository> _outboxRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly CreateProposalCommandHandler _handler;
 
     private static readonly Guid ManagerId = Guid.NewGuid();
     private static readonly Guid ClientId = Guid.NewGuid();
+    private static readonly DateTime SnapshotAt = new(2026, 3, 10, 10, 0, 0, DateTimeKind.Utc);
 
     public CreateProposalCommandHandlerTests()
     {
         _handler = new CreateProposalCommandHandler(
             _currentUserMock.Object,
             _bookingRepoMock.Object,
-            _catalogGrpcMock.Object,
             _outboxRepoMock.Object,
             _unitOfWorkMock.Object);
     }
 
-    private BookingEntity CreateInProgressBooking()
+    private BookingEntity CreateInProgressBooking(bool withSnapshot = true, string title = "Test Tour")
     {
         var booking = BookingEntity.Create(ClientId, Guid.NewGuid(), null, ManagerId);
         booking.TransitionTo(BookingStatus.InProgress, ManagerId);
+        booking.RememberTourSnapshot(title, 7);
+        if (withSnapshot)
+        {
+            booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
+                booking.Id,
+                title,
+                null,
+                null,
+                7,
+                "Турция",
+                "Description",
+                2000m,
+                "USD",
+                7,
+                SnapshotAt));
+        }
+
         return booking;
     }
-
-    private BookingTourSnapshotDto CreateSnapshotDto(Guid tourId) =>
-        new BookingTourSnapshotDto(tourId, "Test Tour", "Description", 2000m, "USD", 7, DateTime.UtcNow);
 
     [Fact]
     public async Task Handle_Manager_CanCreateProposal()
@@ -56,16 +68,14 @@ public class CreateProposalCommandHandlerTests
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(booking.TourId!.Value, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateSnapshotDto(booking.TourId!.Value));
-
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest("optional notes"));
-
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest("optional notes")),
+            CancellationToken.None);
 
         result.Should().NotBeNull();
         result.ManagerId.Should().Be(ManagerId);
         result.Notes.Should().Be("optional notes");
+        result.TourSnapshot.Title.Should().Be("Test Tour");
 
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -82,12 +92,9 @@ public class CreateProposalCommandHandlerTests
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(booking.TourId!.Value, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateSnapshotDto(booking.TourId!.Value));
-
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest("admin notes"));
-
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest("admin notes")),
+            CancellationToken.None);
 
         result.Should().NotBeNull();
         result.ManagerId.Should().Be(ManagerId);
@@ -126,83 +133,43 @@ public class CreateProposalCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenExistingBookingTourIsUnavailable_ThrowsTourUnavailable()
+    public async Task Handle_WhenTourBookingHasNoSnapshot_UsesTitleFallbackWithoutServerError()
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
         _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
 
-        var booking = CreateInProgressBooking();
+        var booking = CreateInProgressBooking(withSnapshot: false, title: "Старое название");
         var bookingId = booking.Id;
-        var tourId = booking.TourId!.Value;
 
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(tourId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TourUnavailableException());
+        var result = await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest(null)),
+            CancellationToken.None);
 
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest(null));
-
-        var act = async () => await _handler.Handle(command, CancellationToken.None);
-
-        await act.Should().ThrowAsync<TourUnavailableException>();
+        result.TourSnapshot.Title.Should().Be("Старое название");
+        result.TourSnapshot.DurationDays.Should().Be(7);
     }
 
     [Fact]
-    public async Task Handle_WhenCatalogUnavailable_UsesSavedSubjectSnapshot()
+    public async Task Handle_UsesSavedSubjectSnapshot()
     {
         _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
         _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
 
-        var booking = CreateInProgressBooking();
-        booking.AttachSubjectSnapshot(BookingSubjectSnapshot.Create(
-            booking.Id,
-            "Сохранённый тур",
-            null,
-            null,
-            7,
-            "Турция",
-            "Описание",
-            1000m,
-            "RUB",
-            7,
-            DateTime.UtcNow));
+        var booking = CreateInProgressBooking(title: "Сохранённый тур");
         var bookingId = booking.Id;
-        var tourId = booking.TourId!.Value;
 
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(tourId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TourUnavailableException());
 
         var result = await _handler.Handle(
             new CreateProposalCommand(bookingId, new CreateProposalRequest(null)),
             CancellationToken.None);
 
         result.TourSnapshot.Title.Should().Be("Сохранённый тур");
-    }
-
-    [Fact]
-    public async Task Handle_ShouldCallCatalogGrpcWithBookingTourId()
-    {
-        _currentUserMock.Setup(u => u.UserId).Returns(ManagerId);
-        _currentUserMock.Setup(u => u.Role).Returns(AppRoles.Manager);
-
-        var booking = CreateInProgressBooking();
-        var bookingId = booking.Id;
-        var expectedTourId = booking.TourId!.Value;
-
-        _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(booking);
-
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(expectedTourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateSnapshotDto(expectedTourId));
-
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest(null));
-
-        await _handler.Handle(command, CancellationToken.None);
-
-        _catalogGrpcMock.Verify(c => c.GetTourSnapshotForExistingBookingAsync(expectedTourId, It.IsAny<CancellationToken>()), Times.Once);
+        result.TourSnapshot.SnapshotTakenAt.Should().Be(SnapshotAt);
     }
 
     [Fact]
@@ -217,12 +184,9 @@ public class CreateProposalCommandHandlerTests
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(booking.TourId!.Value, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateSnapshotDto(booking.TourId!.Value));
-
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest("notes"));
-
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest("notes")),
+            CancellationToken.None);
 
         _outboxRepoMock.Verify(o => o.Stage(It.Is<OutboxMessage>(m =>
             m.EventType == "ProposalSent" &&
@@ -244,12 +208,9 @@ public class CreateProposalCommandHandlerTests
         _bookingRepoMock.Setup(r => r.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
-        _catalogGrpcMock.Setup(c => c.GetTourSnapshotForExistingBookingAsync(tourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateSnapshotDto(tourId));
-
-        var command = new CreateProposalCommand(bookingId, new CreateProposalRequest(null));
-
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(
+            new CreateProposalCommand(bookingId, new CreateProposalRequest(null)),
+            CancellationToken.None);
 
         _outboxRepoMock.Verify(o => o.Stage(It.Is<OutboxMessage>(m =>
             m.EventType == "ProposalSent" &&

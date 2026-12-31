@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using TravelAgency.Booking.Application.DTOs;
 using TravelAgency.Booking.Application.DTOs.Requests;
-using TravelAgency.Booking.Application.Exceptions;
 using TravelAgency.Booking.Domain.Enums;
 using TravelAgency.Booking.IntegrationTests.Helpers;
 using TravelAgency.Shared.Contracts.Authorization;
@@ -41,11 +40,17 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
         taken.EnsureSuccessStatusCode();
     }
 
-    private async Task<BookingDto> CreateBookingAsClientAsync(Guid? tourId = null, string? comment = null)
+    private static object OfferRequest(string? comment = null) => new
+    {
+        offerId = CustomWebApplicationFactory.DefaultOfferId,
+        party = new { adults = 2, childAges = Array.Empty<int>() },
+        comment
+    };
+
+    private async Task<BookingDto> CreateBookingAsClientAsync(string? comment = null)
     {
         AuthorizeAsClient();
-        var request = new CreateBookingRequest(tourId ?? Guid.NewGuid(), comment);
-        var response = await _client.PostAsJsonAsync("/bookings", request);
+        var response = await _client.PostAsJsonAsync("/bookings", OfferRequest(comment));
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<BookingDto>())!;
     }
@@ -54,7 +59,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     public async Task CreateBooking_AsClient_ShouldReturn201WithNewStatus()
     {
         AuthorizeAsClient();
-        var request = new CreateBookingRequest(Guid.NewGuid(), "I want this tour");
+        var request = OfferRequest("I want this tour");
 
         var response = await _client.PostAsJsonAsync("/bookings", request);
 
@@ -70,7 +75,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     public async Task CreateBooking_Unauthenticated_ShouldReturn401()
     {
         ClearAuthorization();
-        var request = new CreateBookingRequest(Guid.NewGuid(), null);
+        var request = OfferRequest();
 
         var response = await _client.PostAsJsonAsync("/bookings", request);
 
@@ -82,7 +87,7 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     {
         // Managers satisfy the RequireAuthenticated policy (Client | Manager | Admin)
         AuthorizeAsManager();
-        var request = new CreateBookingRequest(Guid.NewGuid(), null);
+        var request = OfferRequest();
 
         var response = await _client.PostAsJsonAsync("/bookings", request);
 
@@ -329,20 +334,15 @@ public class BookingsControllerTests : IClassFixture<CustomWebApplicationFactory
     [Fact]
     public async Task CreateProposal_TourNotFound_ShouldReturn404()
     {
-        var nonExistentTourId = Guid.NewGuid();
-        var created = await CreateBookingAsClientAsync(tourId: nonExistentTourId);
-
-        _factory.CatalogGrpcClientMock
-            .Setup(c => c.GetTourSnapshotForExistingBookingAsync(nonExistentTourId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TourUnavailableException());
+        var bookingId = _factory.SeedTourBooking(_clientId, title: "Test Tour");
 
         AuthorizeAsManager();
-        await TakeCreatedAsync(created.Id);
-        await _client.PatchAsJsonAsync($"/bookings/{created.Id}/status",
+        await TakeCreatedAsync(bookingId);
+        await _client.PatchAsJsonAsync($"/bookings/{bookingId}/status",
             new ChangeBookingStatusRequest(BookingStatus.InProgress));
 
         var proposalRequest = new CreateProposalRequest("notes");
-        var response = await _client.PostAsJsonAsync($"/bookings/{created.Id}/proposal", proposalRequest);
+        var response = await _client.PostAsJsonAsync($"/bookings/{bookingId}/proposal", proposalRequest);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var proposal = await response.Content.ReadFromJsonAsync<ProposalDto>();

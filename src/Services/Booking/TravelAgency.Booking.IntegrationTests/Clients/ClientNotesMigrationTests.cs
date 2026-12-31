@@ -124,8 +124,8 @@ public class ClientNotesMigrationTests
             {
                 "src/Services/Identity",
                 "src/Services/Chat",
-                "src/Services/Catalog",
                 "src/Services/Media",
+                "src/Services/Supplier",
                 "src/Gateway"
             })
             {

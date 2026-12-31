@@ -2,7 +2,7 @@
 
 [![Deploy to dev](https://github.com/PlutoGr/TravelAgency/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/PlutoGr/TravelAgency/actions/workflows/deploy.yml)
 
-Microservices solution (Gateway, Identity, Catalog, Booking, Chat, Media) and frontend. All backend projects target **.NET 10**.
+Microservices solution (Gateway, Identity, Booking, Chat, Media, Supplier) and frontend. All backend projects target **.NET 10**.
 
 Documentation: [GitHub wiki](https://github.com/PlutoGr/TravelAgency/wiki). Dev server, deploy and HTTPS: [Где и как работает](https://github.com/PlutoGr/TravelAgency/wiki/Doc-Infrastructure).
 
@@ -26,8 +26,8 @@ Each backend project has its own `build.sh` and README:
 |-----------|--------------------------|-------------------|
 | Gateway   | `src/Gateway/`           | `./build.sh`      |
 | Identity  | `src/Services/Identity/` | `./build.sh`      |
-| Catalog   | `src/Services/Catalog/`  | `./build.sh`      |
 | Booking   | `src/Services/Booking/`  | `./build.sh`      |
+| Supplier  | `src/Services/Supplier/` | `./build.sh`      |
 | Chat      | `src/Services/Chat/`     | `./build.sh`      |
 | Media     | `src/Services/Media/`    | `./build.sh`      |
 
@@ -42,8 +42,8 @@ From the project folder (for example `src/Services/Identity`), run `./build.sh`.
 
 When running services locally without Docker, set these before starting:
 
-- `ConnectionStrings__IdentityDb`, `ConnectionStrings__CatalogDb`, `ConnectionStrings__BookingDb`, `ConnectionStrings__MediaDb`, `ConnectionStrings__DefaultConnection`: PostgreSQL connection strings (replace `Password=REPLACE_VIA_ENV` with a local password).
-- `JwtSettings__SigningKey`: JWT signing key (min 32 chars). Required for Identity, Booking, Chat, Catalog, Media. Generate with `openssl rand -hex 32`.
+- `ConnectionStrings__IdentityDb`, `ConnectionStrings__BookingDb`, `ConnectionStrings__MediaDb`, `ConnectionStrings__SupplierDb`, `ConnectionStrings__DefaultConnection`: PostgreSQL connection strings (replace `Password=REPLACE_VIA_ENV` with a local password).
+- `JwtSettings__SigningKey`: JWT signing key (min 32 chars). Required for Identity, Booking, Chat, Media, Supplier. Generate with `openssl rand -hex 32`.
 
 Docker names and placeholders: [`docker/.env.example`](docker/.env.example) and [Локальный запуск](https://github.com/PlutoGr/TravelAgency/wiki/Doc-Local-Development).
 
@@ -58,7 +58,7 @@ cp .env.example .env
 docker compose up
 ```
 
-This starts Gateway, Identity, Catalog, Booking, Chat, Media, PostgreSQL, Redis, and MinIO. Add `--profile full` to also start the frontend.
+This starts Gateway, Identity, Booking, Chat, Media, Supplier, PostgreSQL, Redis, and MinIO. Add `--profile full` to also start the frontend.
 
 ### Authentication
 
@@ -78,7 +78,7 @@ In Development, or when `ASPNETCORE_SEED_DATA=true`, Identity seeds these logins
 ## Solution structure
 
 - `src/Gateway/`: API Gateway
-- `src/Services/`: Identity, Catalog, Booking, Chat, Media
+- `src/Services/`: Identity, Booking, Chat, Media, Supplier
 - `src/Shared/`: Shared contracts and gRPC
 - `src/Frontend/travel-agency-frontend/`: React + Vite frontend (Node.js)
 - `docker/`: Docker Compose for local run

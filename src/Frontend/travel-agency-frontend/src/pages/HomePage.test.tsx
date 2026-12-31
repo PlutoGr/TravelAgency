@@ -10,11 +10,6 @@ import { renderPage } from '@/test/render';
 vi.mock('@/api/supplyDictionaries', () => ({
   getSupplyDictionary: vi.fn(),
 }));
-vi.mock('@/api/catalog', () => ({
-  getTours: vi.fn(),
-  getDestinations: vi.fn(),
-  getTourById: vi.fn(),
-}));
 
 describe('HomePage', () => {
   afterEach(() => {
@@ -195,15 +190,6 @@ async function pickHomeDay(user: ReturnType<typeof userEvent.setup>, name: strin
   }
   await user.click(screen.getByRole('gridcell', { name }));
 }
-
-const bali = {
-  id: 'dir-bali',
-  name: 'Бали',
-  country: 'Индонезия',
-  photo: '',
-  tourCount: 2,
-  description: '',
-};
 
 function UrlProbe() {
   const location = useLocation();

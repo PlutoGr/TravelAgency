@@ -151,9 +151,6 @@ jobs:
           - name: identity
             context: .
             dockerfile: src/Services/Identity/TravelAgency.Identity.API/Dockerfile
-          - name: catalog
-            context: .
-            dockerfile: src/Services/Catalog/TravelAgency.Catalog.API/Dockerfile
           - name: booking
             context: .
             dockerfile: src/Services/Booking/TravelAgency.Booking.API/Dockerfile
@@ -335,6 +332,25 @@ jobs:
             override_changed=1
             echo "Из docker-compose.override.yml убран supplier-service"
           fi
+          if ! grep -q 'TravelAgency.Catalog.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && grep -qE '^[[:space:]]+catalog-service:' docker-compose.override.yml; then
+            if [ "$override_changed" = 0 ]; then
+              cp docker-compose.override.yml "$override_bak"
+            fi
+            awk '/^  catalog-service:[[:space:]]*$/{skip=1; next} skip && /^  [A-Za-z0-9_-]+:/{skip=0} skip && /^[^[:space:]#]/{skip=0} !skip{print}' docker-compose.override.yml > docker-compose.override.yml.tmp
+            mv docker-compose.override.yml.tmp docker-compose.override.yml
+            override_changed=1
+            echo "Из docker-compose.override.yml убран catalog-service"
+          fi
+          if grep -q 'TravelAgency.Catalog.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+catalog-service:' docker-compose.override.yml; then
+            if [ "$override_changed" = 0 ]; then
+              cp docker-compose.override.yml "$override_bak"
+            fi
+            printf '%s\n' '' '  catalog-service:' '    image: ghcr.io/plutogr/travelagency-catalog:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '      ASPNETCORE_SEED_DATA: "true"' '      AllowedHosts: "*"' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
+            override_changed=1
+            echo "В docker-compose.override.yml добавлен catalog-service"
+          fi
           if ! docker compose pull; then
             echo "Образы с тегом $IMAGE_TAG не скачались, код возвращён на $prev, контейнеры не менялись" >&2
             if [ "$override_changed" = 1 ] && [ -f "$override_bak" ]; then
@@ -344,7 +360,7 @@ jobs:
             exit 1
           fi
           rm -f "$override_bak"
-          docker compose up -d
+          docker compose up -d --remove-orphans
           docker images 'ghcr.io/plutogr/travelagency-*' --format '{{.Repository}}:{{.Tag}}' \
             | grep -v -E ":(latest|$IMAGE_TAG)\$" | xargs -r docker rmi >/dev/null 2>&1 || true
           docker image prune -f
@@ -410,7 +426,9 @@ jobs:
             redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$DEV_HOST/" || true)
             auth=$(curl -sk $resolve -o /dev/null -w '%{http_code}' "$site/" || true)
             health=$(curl -sk $resolve "$site/healthz" || true)
-            api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/v1/catalog/tours" || true)
+            api_path=/api/v1/catalog/tours
+            if [ "$supplier_required" = 1 ]; then api_path=/api/v1/supply/dictionaries/countries; fi
+            api=$(ssh "deploy@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001$api_path" || true)
             if [ "$supplier_required" = 1 ]; then
               supplier=$(ssh "deploy@$DEV_HOST" 'bash -s' <<'EOS'
           cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
@@ -446,13 +464,12 @@ jobs:
         run: |
           ssh "deploy@$DEV_HOST" 'bash -s' <<'EOF'
           set -u
-          cid=$(docker ps -q -f label=com.docker.compose.service=catalog-service | head -1)
+          cid=$(docker ps -q -f label=com.docker.compose.service=gateway | head -1)
           net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$cid")
           # Пустое gRPC-сообщение: флаг сжатия 0 и длина 0
           printf '\0\0\0\0\0' > /tmp/grpc-smoke-empty.bin
           fail=0
           targets=(
-            catalog-service/catalog.CatalogService/GetTourSnapshot
             identity-service/identity.IdentityGrpc/GetUserSummary
             booking-service/booking.BookingService/ValidateBookingAccess
             media-service/media.MediaService/GetMediaFiles
@@ -515,9 +532,18 @@ jobs:
             awk '/^  supplier-service:[[:space:]]*$/{skip=1; next} skip && /^  [A-Za-z0-9_-]+:/{skip=0} skip && /^[^[:space:]#]/{skip=0} !skip{print}' docker-compose.override.yml > docker-compose.override.yml.tmp
             mv docker-compose.override.yml.tmp docker-compose.override.yml
           fi
+          if ! grep -q 'TravelAgency.Catalog.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && grep -qE '^[[:space:]]+catalog-service:' docker-compose.override.yml; then
+            awk '/^  catalog-service:[[:space:]]*$/{skip=1; next} skip && /^  [A-Za-z0-9_-]+:/{skip=0} skip && /^[^[:space:]#]/{skip=0} !skip{print}' docker-compose.override.yml > docker-compose.override.yml.tmp
+            mv docker-compose.override.yml.tmp docker-compose.override.yml
+          fi
+          if grep -q 'TravelAgency.Catalog.API/Dockerfile' docker-compose.yml \
+            && [ -f docker-compose.override.yml ] && ! grep -qE '^[[:space:]]+catalog-service:' docker-compose.override.yml; then
+            printf '%s\n' '' '  catalog-service:' '    image: ghcr.io/plutogr/travelagency-catalog:${IMAGE_TAG:-latest}' '    environment:' '      ASPNETCORE_ENVIRONMENT: Staging' '      ASPNETCORE_SEED_DATA: "true"' '      AllowedHosts: "*"' '    ports: !reset []' '    restart: unless-stopped' >> docker-compose.override.yml
+          fi
           rm -f docker-compose.override.yml.pre-supplier
           docker compose pull
-          docker compose up -d
+          docker compose up -d --remove-orphans
           echo "Код на сервере снова: $(git -C /opt/travelagency log -1 --format='%h %s')"
           EOF
 

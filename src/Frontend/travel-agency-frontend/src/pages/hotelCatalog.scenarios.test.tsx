@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import TourCatalogPage from './TourCatalogPage';
 import { getSupplyDictionary } from '@/api/supplyDictionaries';
 import { listSupplyHotels, type HotelListResponse } from '@/api/supplyHotels';
-import { getTours, getDestinations } from '@/api/catalog';
+import { expectNoCatalogRequests, watchApiClient } from '@/test/noCatalogRequests';
 import {
   CITY_MOW,
   COUNTRY_EG,
@@ -28,12 +28,6 @@ vi.mock('@/api/supplyDictionaries', () => ({
 vi.mock('@/api/supplyHotels', () => ({
   listSupplyHotels: vi.fn(),
   getSupplyHotel: vi.fn(),
-}));
-
-vi.mock('@/api/catalog', () => ({
-  getTours: vi.fn(),
-  getDestinations: vi.fn(),
-  getTourById: vi.fn(),
 }));
 
 vi.mock('@/api/favorites', () => ({
@@ -78,8 +72,7 @@ describe('каталог отелей', () => {
       return [];
     });
     vi.mocked(listSupplyHotels).mockReset();
-    vi.mocked(getTours).mockReset();
-    vi.mocked(getDestinations).mockReset();
+    watchApiClient();
   });
 
   afterEach(() => {
@@ -148,8 +141,7 @@ describe('каталог отелей', () => {
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }));
     });
-    expect(getTours).not.toHaveBeenCalled();
-    expect(getDestinations).not.toHaveBeenCalled();
+    expectNoCatalogRequests();
   });
 
   it('ТК-2: поздний ответ не перекрывает новый выбор, есть загрузка, пусто и ошибка', async () => {

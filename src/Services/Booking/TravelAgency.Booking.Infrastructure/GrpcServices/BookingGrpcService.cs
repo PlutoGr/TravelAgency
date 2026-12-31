@@ -1,7 +1,6 @@
 using System.Globalization;
 using Grpc.Core;
 using TravelAgency.Booking.Application.Abstractions;
-using TravelAgency.Booking.Application.Cleanup;
 using TravelAgency.Booking.Application.Features.Bookings;
 using TravelAgency.Booking.Domain.Interfaces;
 using TravelAgency.Contracts.Grpc.Booking;
@@ -17,18 +16,15 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
     private readonly IBookingRepository _bookingRepository;
     private readonly IIdentityGrpcClient _identityGrpcClient;
     private readonly IManagerBookingQueue _managerBookingQueue;
-    private readonly ITourCatalogCleanupStore _tourCatalogCleanupStore;
 
     public BookingGrpcService(
         IBookingRepository bookingRepository,
         IIdentityGrpcClient identityGrpcClient,
-        IManagerBookingQueue managerBookingQueue,
-        ITourCatalogCleanupStore tourCatalogCleanupStore)
+        IManagerBookingQueue managerBookingQueue)
     {
         _bookingRepository = bookingRepository;
         _identityGrpcClient = identityGrpcClient;
         _managerBookingQueue = managerBookingQueue;
-        _tourCatalogCleanupStore = tourCatalogCleanupStore;
     }
 
     public override async Task<ValidateBookingAccessResponse> ValidateBookingAccess(
@@ -144,56 +140,6 @@ public sealed class BookingGrpcService : BookingService.BookingServiceBase
     {
         var count = await _managerBookingQueue.CountUnfinishedQueueAsync(context.CancellationToken);
         return new CountUnfinishedQueueBookingsResponse { Count = count };
-    }
-
-    public override async Task<CountTourCleanupLinksResponse> CountTourCleanupLinks(
-        CountTourCleanupLinksRequest request,
-        ServerCallContext context)
-    {
-        var tourIds = ParseTourIds(request.TourIds);
-        var (bookings, favorites) = await _tourCatalogCleanupStore.CountLinksAsync(tourIds, context.CancellationToken);
-        return new CountTourCleanupLinksResponse { BookingCount = bookings, FavoriteCount = favorites };
-    }
-
-    public override async Task<CheckTourSubjectSnapshotsResponse> CheckTourSubjectSnapshots(
-        CheckTourSubjectSnapshotsRequest request,
-        ServerCallContext context)
-    {
-        var tourIds = ParseTourIds(request.TourIds);
-        var (complete, missing, reason) = await _tourCatalogCleanupStore.CheckSnapshotsAsync(
-            tourIds, context.CancellationToken);
-        return new CheckTourSubjectSnapshotsResponse
-        {
-            Complete = complete,
-            MissingCount = missing,
-            Reason = reason
-        };
-    }
-
-    public override async Task<CompleteTourCatalogCleanupResponse> CompleteTourCatalogCleanup(
-        CompleteTourCatalogCleanupRequest request,
-        ServerCallContext context)
-    {
-        var tourIds = ParseTourIds(request.TourIds);
-        var (favorites, bookings) = await _tourCatalogCleanupStore.CompleteAsync(tourIds, context.CancellationToken);
-        return new CompleteTourCatalogCleanupResponse
-        {
-            FavoritesRemoved = favorites,
-            BookingsMarked = bookings
-        };
-    }
-
-    private static List<Guid> ParseTourIds(IEnumerable<string> rawIds)
-    {
-        var ids = new List<Guid>();
-        foreach (var raw in rawIds)
-        {
-            if (!Guid.TryParse(raw, out var id) || id == Guid.Empty)
-                throw new RpcException(new Status(StatusCode.InvalidArgument, "tour_id is invalid."));
-            ids.Add(id);
-        }
-
-        return ids;
     }
 
     public const int MaxClientIds = 100;

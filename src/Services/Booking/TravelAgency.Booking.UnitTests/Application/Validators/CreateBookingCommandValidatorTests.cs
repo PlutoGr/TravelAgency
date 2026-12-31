@@ -6,11 +6,13 @@ namespace TravelAgency.Booking.UnitTests.Application.Validators;
 public class CreateBookingCommandValidatorTests
 {
     private readonly CreateBookingCommandValidator _validator = new();
+    private static readonly Guid OfferId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
     [Fact]
-    public async Task Validate_WithValidTourId_ShouldBeValid()
+    public async Task Validate_WithValidOfferId_ShouldBeValid()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(Guid.NewGuid(), null));
+        var command = new CreateBookingCommand(new CreateBookingRequest(
+            OfferId: OfferId, Party: new BookingPartyRequest(2, [])));
 
         var result = await _validator.ValidateAsync(command);
 
@@ -18,9 +20,9 @@ public class CreateBookingCommandValidatorTests
     }
 
     [Fact]
-    public async Task Validate_WithEmptyTourId_ShouldBeInvalid()
+    public async Task Validate_WithTourIdOnly_ShouldBeInvalid()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(Guid.Empty, null));
+        var command = new CreateBookingCommand(new CreateBookingRequest(Guid.NewGuid(), null));
 
         var result = await _validator.ValidateAsync(command);
 
@@ -29,9 +31,22 @@ public class CreateBookingCommandValidatorTests
     }
 
     [Fact]
+    public async Task Validate_WithNeitherSubject_ShouldBeInvalid()
+    {
+        var command = new CreateBookingCommand(new CreateBookingRequest(Comment: "без предмета"));
+
+        var result = await _validator.ValidateAsync(command);
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Validate_WithComment_ShouldBeValid()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(Guid.NewGuid(), "I want a window seat"));
+        var command = new CreateBookingCommand(new CreateBookingRequest(
+            Comment: "I want a window seat",
+            OfferId: OfferId,
+            Party: new BookingPartyRequest(2, [])));
 
         var result = await _validator.ValidateAsync(command);
 
@@ -41,7 +56,8 @@ public class CreateBookingCommandValidatorTests
     [Fact]
     public async Task Validate_WithNullComment_ShouldBeValid()
     {
-        var command = new CreateBookingCommand(new CreateBookingRequest(Guid.NewGuid(), null));
+        var command = new CreateBookingCommand(new CreateBookingRequest(
+            OfferId: OfferId, Party: new BookingPartyRequest(2, [])));
 
         var result = await _validator.ValidateAsync(command);
 

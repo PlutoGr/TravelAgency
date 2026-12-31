@@ -51,9 +51,9 @@ public sealed class OfferBookingScenarioTests : IClassFixture<CustomWebApplicati
         _factory.SupplierGrpcClientMock.Verify(
             s => s.GetOfferSnapshotAsync(_offerId, true, 2, It.Is<IReadOnlyList<int>>(a => a.Count == 0), It.IsAny<CancellationToken>()),
             Times.AtLeastOnce);
-        _factory.CatalogGrpcClientMock.Verify(
-            c => c.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _factory.SupplierGrpcClientMock.Verify(
+            s => s.GetOfferSnapshotAsync(_offerId, true, It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
 
         var bookingId = body.GetProperty("id").GetGuid();
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -136,6 +136,9 @@ public sealed class OfferBookingScenarioTests : IClassFixture<CustomWebApplicati
         var neither = await client.PostAsJsonAsync("/bookings", new { comment = "без предмета" });
         neither.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
+        var tourOnly = await client.PostAsJsonAsync("/bookings", new { tourId = Guid.NewGuid() });
+        tourOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         using var anonymous = _factory.CreateClient();
         var unauth = await anonymous.PostAsJsonAsync("/bookings", OfferRequest());
         unauth.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -169,8 +172,8 @@ public sealed class OfferBookingScenarioTests : IClassFixture<CustomWebApplicati
         AssertNoStaff(createdBody);
         createdBody.GetProperty("subject").GetProperty("kind").GetString().Should().Be("offer");
 
-        var tour = await owner.PostAsJsonAsync("/bookings", new CreateBookingRequest(Guid.NewGuid(), null));
-        var tourBody = await tour.Content.ReadFromJsonAsync<JsonElement>(Json);
+        var tourId = _factory.SeedTourBooking(_clientId, title: "Test Tour");
+        var tourBody = await owner.GetFromJsonAsync<JsonElement>($"/bookings/{tourId}", Json);
         tourBody.GetProperty("subject").GetProperty("kind").GetString().Should().Be("tour");
         tourBody.GetProperty("subject").GetProperty("title").GetString().Should().Be("Test Tour");
 
@@ -215,15 +218,11 @@ public sealed class OfferBookingScenarioTests : IClassFixture<CustomWebApplicati
             new ChangeBookingStatusRequest(Domain.Enums.BookingStatus.InProgress)))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        _factory.CatalogGrpcClientMock.Invocations.Clear();
         var proposal = await manager.PostAsJsonAsync($"/bookings/{bookingId}/proposal", new CreateProposalRequest("ок"));
         proposal.StatusCode.Should().Be(HttpStatusCode.Created);
         var proposalJson = await proposal.Content.ReadAsStringAsync();
         proposalJson.Should().NotContain("Оператор Альфа");
         proposalJson.Should().NotContain("ref-op1-a");
-        _factory.CatalogGrpcClientMock.Verify(
-            c => c.GetTourSnapshotForExistingBookingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
 
         var status = await manager.PatchAsJsonAsync(
             $"/bookings/{bookingId}/status",
@@ -252,23 +251,12 @@ public sealed class OfferBookingScenarioTests : IClassFixture<CustomWebApplicati
     }
 
     [Fact]
-    public async Task Tk10_TourBooking_StillWorksWithoutSupplier()
+    public async Task Tk10_TourIdBooking_IsRejected()
     {
-        _factory.SupplierGrpcClientMock.Invocations.Clear();
         using var client = Client(_clientId, AppRoles.Client);
         var created = await client.PostAsJsonAsync("/bookings", new CreateBookingRequest(Guid.NewGuid(), "тур"));
-        created.StatusCode.Should().Be(HttpStatusCode.Created);
-        var body = await created.Content.ReadFromJsonAsync<BookingDto>(Json);
-        body.Should().NotBeNull();
-        body!.TourId.Should().NotBeNull();
-        body.Subject.Should().NotBeNull();
-        body.Subject!.Kind.Should().Be("tour");
-        _factory.SupplierGrpcClientMock.Verify(
-            s => s.GetOfferSnapshotAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _factory.CatalogGrpcClientMock.Verify(
-            c => c.GetTourSnapshotAsync(body.TourId!.Value, It.IsAny<CancellationToken>()),
-            Times.Once);
+        created.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        ((int)created.StatusCode).Should().BeLessThan(500);
     }
 
     private void SetupConfirmedSnapshot()

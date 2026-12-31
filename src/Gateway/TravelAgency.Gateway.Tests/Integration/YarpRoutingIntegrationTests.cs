@@ -129,18 +129,15 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
-    public async Task Catalog_GetTours_ProxiesToCatalogTours()
+    public async Task Catalog_FormerAddresses_Return404()
     {
-        // Arrange
-        var client = CreateClient(withAuth: false);
+        var guest = CreateClient(withAuth: false);
+        var tours = await guest.GetAsync("/api/v1/catalog/tours");
+        Assert.Equal(HttpStatusCode.NotFound, tours.StatusCode);
 
-        // Act
-        var response = await client.GetAsync("/api/v1/catalog/tours");
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var path = await GetEchoedPathAsync(response);
-        Assert.Equal("/catalog/tours", path);
+        var manager = CreateClientForRole(AppRoles.Manager);
+        var manage = await manager.GetAsync("/api/v1/catalog/manage");
+        Assert.Equal(HttpStatusCode.NotFound, manage.StatusCode);
     }
 
     [Fact]
@@ -552,51 +549,25 @@ public class YarpRoutingIntegrationTests : IClassFixture<YarpRoutingFixture>
     }
 
     [Fact]
-    public async Task CatalogManage_ManagerPut_SelectsWizardRoute()
+    public async Task CatalogManage_FormerAddresses_Return404()
     {
-        var client = CreateClientForRole(AppRoles.Manager);
-        var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/catalog/manage/tours/11111111-1111-1111-1111-111111111111/basics")
-        {
-            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
-        };
+        var manager = CreateClientForRole(AppRoles.Manager);
+        var put = await manager.PutAsync(
+            "/api/v1/catalog/manage/tours/11111111-1111-1111-1111-111111111111/basics",
+            new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
 
-        var response = await client.SendAsync(request);
+        var admin = CreateClientForRole(AppRoles.Admin);
+        var delete = await admin.DeleteAsync("/api/v1/catalog/manage/tours/11111111-1111-1111-1111-111111111111");
+        Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var echo = await ReadEchoAsync(response);
-        Assert.Equal("catalog-wizard-route", echo.RouteId);
-        Assert.Equal("/catalog/manage/tours/11111111-1111-1111-1111-111111111111/basics", echo.Path);
-    }
-
-    [Fact]
-    public async Task CatalogManage_AdminDelete_SelectsWizardRoute()
-    {
-        var client = CreateClientForRole(AppRoles.Admin);
-
-        var response = await client.DeleteAsync("/api/v1/catalog/manage/tours/11111111-1111-1111-1111-111111111111");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("catalog-wizard-route", (await ReadEchoAsync(response)).RouteId);
-    }
-
-    [Fact]
-    public async Task CatalogManage_ClientPost_Returns403()
-    {
         var client = CreateClientForRole(AppRoles.Client);
+        var post = await client.PostAsync("/api/v1/catalog/manage/tours", new StringContent("{}"));
+        Assert.Equal(HttpStatusCode.NotFound, post.StatusCode);
 
-        var response = await client.PostAsync("/api/v1/catalog/manage/tours", new StringContent("{}"));
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task CatalogManage_GuestGet_Returns401()
-    {
-        var client = CreateClient(withAuth: false);
-
-        var response = await client.GetAsync("/api/v1/catalog/manage/tours");
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var guest = CreateClient(withAuth: false);
+        var get = await guest.GetAsync("/api/v1/catalog/manage/tours");
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
     }
 
     [Fact]

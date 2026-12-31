@@ -62,15 +62,6 @@ services:
       ASPNETCORE_SEED_DATA: "true"
     ports: !reset []
     restart: unless-stopped
-  catalog-service:
-    image: ghcr.io/plutogr/travelagency-catalog:${IMAGE_TAG:-latest}
-    environment:
-      ASPNETCORE_ENVIRONMENT: Staging
-      ASPNETCORE_SEED_DATA: "true"
-      # gateway и booking ходят на catalog-service по имени; appsettings.json раньше разрешал только localhost
-      AllowedHosts: "*"
-    ports: !reset []
-    restart: unless-stopped
   booking-service:
     image: ghcr.io/plutogr/travelagency-booking:${IMAGE_TAG:-latest}
     environment:

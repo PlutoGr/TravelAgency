@@ -4,7 +4,6 @@ import { addFavorite, getFavorites, removeFavorite } from '@/api/favorites';
 import { afterSessionEstablished, closeLoginKeepingIntent, resumeFavoriteIntent } from './authIntent';
 import { useFavoritesStore } from './favoritesStore';
 import { useUIStore } from './uiStore';
-import { sampleTour } from '@/test/sampleTour';
 
 vi.mock('@/api/favorites', () => ({
   addFavorite: vi.fn().mockResolvedValue(undefined),
@@ -88,43 +87,43 @@ describe('auth intent', () => {
   });
 
   it('adds the tour after login when the guest clicked the heart, and leaves a request intent', () => {
-    const tour = sampleTour();
+    const tourId = 'tour-1';
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id },
+      authIntent: { type: 'favorite', tourId },
     });
 
     resumeFavoriteIntent();
 
-    expect(addFavorite).toHaveBeenCalledWith(tour.id);
-    expect(useFavoritesStore.getState().isFavorite(tour.id)).toBe(true);
+    expect(addFavorite).toHaveBeenCalledWith(tourId);
+    expect(useFavoritesStore.getState().isFavorite(tourId)).toBe(true);
     expect(useUIStore.getState().authIntent).toBeNull();
 
     useUIStore.setState({
-      authIntent: { type: 'request', tourId: tour.id, offerId: 'offer-1' },
+      authIntent: { type: 'request', tourId, offerId: 'offer-1' },
     });
     resumeFavoriteIntent();
     expect(useUIStore.getState().authIntent?.type).toBe('request');
   });
 
   it('does not remove a tour that is already in favorites', () => {
-    const tour = sampleTour();
-    useFavoritesStore.setState({ favoriteIds: [tour.id], count: 1 });
-    useUIStore.setState({ authIntent: { type: 'favorite', tourId: tour.id } });
+    const tourId = 'tour-1';
+    useFavoritesStore.setState({ favoriteIds: [tourId], count: 1 });
+    useUIStore.setState({ authIntent: { type: 'favorite', tourId } });
 
     resumeFavoriteIntent();
 
     expect(addFavorite).not.toHaveBeenCalled();
     expect(removeFavorite).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
-    expect(useFavoritesStore.getState().isFavorite(tour.id)).toBe(true);
+    expect(useFavoritesStore.getState().isFavorite(tourId)).toBe(true);
     expect(useUIStore.getState().authIntent).toBeNull();
   });
 
   it('clears a favorite intent and does not toggle when favorites failed to load', async () => {
-    const tour = sampleTour();
+    const tourId = 'tour-1';
     vi.mocked(getFavorites).mockRejectedValueOnce(new Error('network'));
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id },
+      authIntent: { type: 'favorite', tourId },
     });
 
     await useFavoritesStore.getState().loadFavorites();
@@ -135,15 +134,15 @@ describe('auth intent', () => {
     expect(removeFavorite).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenCalledWith('Не удалось добавить отель в избранное. Попробуйте ещё раз');
-    expect(useFavoritesStore.getState().isFavorite(tour.id)).toBe(false);
+    expect(useFavoritesStore.getState().isFavorite(tourId)).toBe(false);
     expect(useUIStore.getState().authIntent).toBeNull();
   });
 
   it('shows one toast when favorites fail to load after login with a pending heart', async () => {
-    const tour = sampleTour();
+    const tourId = 'tour-1';
     vi.mocked(getFavorites).mockRejectedValueOnce(new Error('network'));
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id },
+      authIntent: { type: 'favorite', tourId },
     });
 
     await afterSessionEstablished(() => false);

@@ -66,27 +66,31 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
     public async Task Tk3_Create_StoresSnapshotAndPendingEvent_InOneTransaction()
     {
         var clientId = Guid.NewGuid();
-        var tourId = Guid.NewGuid();
+        var offerId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         using var http = _factory!.CreateClient();
         http.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", JwtTokenHelper.GenerateToken(clientId, AppRoles.Client));
 
-        var created = await http.PostAsJsonAsync("/bookings", new CreateBookingRequest(tourId, null));
+        var created = await http.PostAsJsonAsync("/bookings", new
+        {
+            offerId,
+            party = new { adults = 2, childAges = Array.Empty<int>() }
+        });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        var booking = await db.Bookings.SingleAsync(item => item.ClientId == clientId);
-        booking.TourTitleSnapshot.Should().Be("Анталья, 7 ночей");
-        booking.TourDurationDaysSnapshot.Should().Be(7);
+        var booking = await db.Bookings.Include(item => item.OfferSnapshot).SingleAsync(item => item.ClientId == clientId);
+        booking.OfferSnapshot.Should().NotBeNull();
+        booking.OfferSnapshot!.PublicJson.Should().Contain("Отель TR 1");
+        booking.OfferSnapshot.PublicJson.Should().Contain("\"nights\":7");
 
         var events = await db.OutboxMessages.Where(item => item.EventType == BookingCreatedPayload.EventType).ToListAsync();
         var pending = events.Single(item => BookingCreatedPayload.Read(item.Payload).BookingId == booking.Id);
         pending.Status.Should().Be(OutboxMessageStatus.Pending);
         var body = BookingCreatedPayload.Read(pending.Payload);
         body.ClientId.Should().Be(clientId);
-        body.TourId.Should().Be(tourId);
-        body.TourTitle.Should().Be("Анталья, 7 ночей");
+        body.TourTitle.Should().Be("Отель TR 1");
         body.DurationDays.Should().Be(7);
         body.CreatedAt.Should().BeCloseTo(booking.CreatedAt, TimeSpan.FromTicks(10));
     }
@@ -95,28 +99,34 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
     public async Task Tk3_SaveFailure_LeavesNeitherBookingNorEvent()
     {
         var clientId = Guid.NewGuid();
-        var tourId = Guid.NewGuid();
+        var offerId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         var options = new DbContextOptionsBuilder<BookingDbContext>()
             .UseNpgsql(_postgres.GetConnectionString())
             .AddInterceptors(new ThrowOnSave())
             .Options;
         await using var db = new BookingDbContext(options);
-        var catalog = new Mock<ICatalogGrpcClient>();
-        catalog
-            .Setup(item => item.GetTourSnapshotAsync(tourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookingTourSnapshotDto(
-                tourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, FixedAt));
+        var supplier = new Mock<ISupplierGrpcClient>();
+        supplier
+            .Setup(item => item.GetOfferSnapshotAsync(
+                offerId, true, It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OfferSnapshotResult.Ok(new OfferSnapshotData(
+                1, offerId,
+                new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+                "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, 2, [],
+                "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+                "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+                new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null))));
         var handler = new CreateBookingCommandHandler(
             new FixedUser(clientId),
             new BookingRepository(db),
-            catalog.Object,
-            new Mock<ISupplierGrpcClient>().Object,
+            supplier.Object,
             new OutboxMessageRepository(db),
             db,
             new Mock<IIdentityGrpcClient>().Object);
 
         var act = async () => await handler.Handle(
-            new CreateBookingCommand(new CreateBookingRequest(tourId, null)),
+            new CreateBookingCommand(new CreateBookingRequest(
+                OfferId: offerId, Party: new BookingPartyRequest(2, []))),
             CancellationToken.None);
 
         await act.Should().ThrowAsync<IOException>();
@@ -285,8 +295,7 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 foreach (var hosted in services.Where(item =>
-                             item.ImplementationType == typeof(BookingOutboxDispatchWorker)
-                             || item.ImplementationType == typeof(TravelAgency.Booking.Infrastructure.Snapshots.TourSubjectSnapshotFillWorker)).ToList())
+                             item.ImplementationType == typeof(BookingOutboxDispatchWorker)).ToList())
                     services.Remove(hosted);
 
                 services.RemoveAll<DbContextOptions<BookingDbContext>>();
@@ -297,13 +306,20 @@ public sealed class BookingCreatedOutboxTests : IAsyncLifetime
                 services.RemoveAll<IUnitOfWork>();
                 services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<BookingDbContext>());
 
-                var catalog = new Mock<ICatalogGrpcClient>();
-                catalog
-                    .Setup(item => item.GetTourSnapshotAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync((Guid tourId, CancellationToken _) => new BookingTourSnapshotDto(
-                        tourId, "Анталья, 7 ночей", "Море", 100m, "USD", 7, FixedAt));
-                services.RemoveAll<ICatalogGrpcClient>();
-                services.AddSingleton(catalog.Object);
+                var supplier = new Mock<ISupplierGrpcClient>();
+                supplier
+                    .Setup(item => item.GetOfferSnapshotAsync(
+                        It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((Guid offerId, bool _, int adults, IReadOnlyList<int> childAges, CancellationToken _) =>
+                        OfferSnapshotResult.Ok(new OfferSnapshotData(
+                            1, offerId,
+                            new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+                            "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, adults, childAges,
+                            "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+                            "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+                            new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null))));
+                services.RemoveAll<ISupplierGrpcClient>();
+                services.AddSingleton(supplier.Object);
 
                 var identity = new Mock<IIdentityGrpcClient>();
                 identity

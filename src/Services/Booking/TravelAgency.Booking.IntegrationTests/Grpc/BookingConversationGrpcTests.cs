@@ -131,8 +131,7 @@ public class BookingConversationGrpcTests
         var limited = new BookingGrpcService(
             guard,
             scope.ServiceProvider.GetRequiredService<IIdentityGrpcClient>(),
-            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>(),
-            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore>());
+            scope.ServiceProvider.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
         var rejected = new GetClientBookingsRequest();
         rejected.ClientIds.AddRange(Enumerable.Range(0, 101).Select(_ => Guid.NewGuid().ToString()));
         var act = async () => await limited.GetClientBookings(rejected, new TestServerCallContext());
@@ -178,7 +177,11 @@ public class BookingConversationGrpcTests
     {
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = Bearer(clientId, AppRoles.Client);
-        var created = await client.PostAsJsonAsync("/bookings", new CreateBookingRequest(Guid.NewGuid(), null));
+        var created = await client.PostAsJsonAsync("/bookings", new
+        {
+            offerId = CustomWebApplicationFactory.DefaultOfferId,
+            party = new { adults = 2, childAges = Array.Empty<int>() }
+        });
         var body = await created.Content.ReadAsStringAsync();
         created.StatusCode.Should().Be(HttpStatusCode.Created, body);
         var booking = JsonSerializer.Deserialize<BookingDto>(body, JsonOptions);
@@ -210,8 +213,7 @@ public class BookingConversationGrpcTests
     private static BookingGrpcService CreateGrpc(IServiceProvider services) =>
         new(services.GetRequiredService<TravelAgency.Booking.Domain.Interfaces.IBookingRepository>(),
             services.GetRequiredService<IIdentityGrpcClient>(),
-            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>(),
-            services.GetRequiredService<TravelAgency.Booking.Application.Cleanup.ITourCatalogCleanupStore>());
+            services.GetRequiredService<TravelAgency.Booking.Application.Features.Bookings.IManagerBookingQueue>());
 
     private static async Task<IReadOnlyList<Guid>> ClientIds(
         BookingGrpcService grpc,

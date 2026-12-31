@@ -1,12 +1,13 @@
 # TravelAgency Booking Service
 
-Микросервис бронирований. Создание, подтверждение, изменение статусов бронирований и предложений. Интеграция с Catalog через gRPC. Целевая платформа: **.NET 10**.
+Микросервис бронирований. Создание, подтверждение, изменение статусов бронирований и предложений. Снимок предложения берётся из Supplier по gRPC. Старые заявки на туры читаются из сохранённого снимка предмета. Целевая платформа: **.NET 10**.
 
 ## Prerequisites
 
 - **.NET 10 SDK** — при нескольких SDK используйте `source scripts/use-dotnet10.sh` из корня репозитория
 - **PostgreSQL** — база `travel_booking` (создаётся через `docker/init-db.sql` или вручную)
-- **Catalog service** — для проверки туров (gRPC)
+- **Supplier service** — снимок предложения при создании заявки (gRPC)
+- **Identity service** — роль и данные пользователя (gRPC)
 
 ## Building this project
 
@@ -37,10 +38,11 @@ dotnet run
 | `JwtSettings__SigningKey` | — | **Обязательно в production.** Ключ подписи JWT (должен совпадать с Identity) |
 | `JwtSettings__Issuer` | `TravelAgency.Identity` | Issuer токена |
 | `JwtSettings__Audience` | `TravelAgency` | Audience токена |
-| `GrpcClients__CatalogServiceUrl` | `http://catalog-service:8080` | URL Catalog gRPC сервиса |
+| `GrpcClients__SupplierServiceUrl` | `http://supplier-service:8081` | URL Supplier gRPC сервиса |
+| `GrpcClients__IdentityServiceUrl` | `http://identity-service:8081` | URL Identity gRPC сервиса |
 | `ASPNETCORE_RUN_MIGRATIONS` | `false` | `true` — автоматический запуск миграций при старте |
 
-Для локального запуска Catalog: `GrpcClients__CatalogServiceUrl=http://localhost:5020`.
+Для локального запуска Supplier: `GrpcClients__SupplierServiceUrl=http://localhost:5061`.
 
 ## Docker
 
@@ -51,7 +53,7 @@ cp .env.example .env   # заполните JWT_SIGNING_KEY, POSTGRES_*
 docker compose up booking-service
 ```
 
-Booking: `http://localhost:5030`. Требуется `.env` с `JWT_SIGNING_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`. Catalog должен быть запущен.
+Booking: `http://localhost:5030`. Требуется `.env` с `JWT_SIGNING_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`. Для создания заявки нужен Supplier.
 
 ## Tests
 

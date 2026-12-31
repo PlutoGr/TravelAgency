@@ -14,7 +14,6 @@ namespace TravelAgency.Booking.Application.Features.Bookings.Commands.CreateProp
 public sealed class CreateProposalCommandHandler(
     ICurrentUserService currentUser,
     IBookingRepository bookingRepository,
-    ICatalogGrpcClient catalogGrpcClient,
     IOutboxMessageRepository outboxRepository,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreateProposalCommand, ProposalDto>
@@ -34,30 +33,13 @@ public sealed class CreateProposalCommandHandler(
         {
             snapshot = SnapshotFromOffer(booking);
         }
-        else if (booking.SubjectSnapshot is { TourRemoved: true } saved)
+        else if (booking.SubjectSnapshot is { } saved)
         {
             snapshot = SnapshotFromSavedTour(booking, saved);
         }
         else
         {
-            try
-            {
-                var snapshotDto = await catalogGrpcClient.GetTourSnapshotForExistingBookingAsync(
-                    booking.TourId.Value, cancellationToken);
-
-                snapshot = new TourSnapshot(
-                    snapshotDto.TourId,
-                    snapshotDto.Title,
-                    snapshotDto.Description,
-                    snapshotDto.Price,
-                    snapshotDto.Currency,
-                    snapshotDto.DurationDays,
-                    snapshotDto.SnapshotTakenAt);
-            }
-            catch (TourUnavailableException) when (booking.SubjectSnapshot is not null)
-            {
-                snapshot = SnapshotFromSavedTour(booking, booking.SubjectSnapshot);
-            }
+            snapshot = SnapshotFromTourFallback(booking);
         }
 
         booking.AddProposal(currentUser.UserId, snapshot, command.Request.Notes);
@@ -82,6 +64,16 @@ public sealed class CreateProposalCommandHandler(
             saved.Currency,
             saved.DurationDays,
             saved.CreatedAt);
+
+    private static TourSnapshot SnapshotFromTourFallback(Domain.Entities.Booking booking) =>
+        new(
+            booking.TourId ?? booking.Id,
+            booking.TourTitleSnapshot ?? string.Empty,
+            string.Empty,
+            0m,
+            "USD",
+            booking.TourDurationDaysSnapshot ?? 0,
+            booking.CreatedAt);
 
     private static TourSnapshot SnapshotFromOffer(Domain.Entities.Booking booking)
     {

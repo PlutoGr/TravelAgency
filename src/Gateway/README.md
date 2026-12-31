@@ -5,7 +5,7 @@ API Gateway для TravelAgency. YARP reverse proxy, JWT-аутентифика�
 ## Prerequisites
 
 - **.NET 10 SDK** — при нескольких SDK в системе используйте `source scripts/use-dotnet10.sh` из корня репозитория
-- **Зависимые сервисы** — Identity (5010), Catalog (5020), Booking (5030), Chat (5040), Media (5050) для локального запуска
+- **Зависимые сервисы** — Identity (5010), Booking (5030), Chat (5040), Media (5050), Supplier (5060) для локального запуска
 
 ## Building this project
 
@@ -70,11 +70,10 @@ dotnet test src/Gateway/TravelAgency.Gateway.Tests/
 | Путь | Сервис | Авторизация |
 |------|--------|-------------|
 | `/api/v1/auth/*` | Identity | Anonymous |
-| `/api/v1/catalog/*` (GET) | Catalog | Anonymous |
-| `/api/v1/catalog/*` (POST/PUT/PATCH/DELETE) | Catalog | Manager/Admin |
 | `/api/v1/bookings/*` | Booking | Authenticated |
 | `/api/v1/favorites/*` | Booking | Authenticated |
 | `/api/v1/chat/*` | Chat | Authenticated |
 | `/api/v1/media/*` | Media | Authenticated |
+| `/api/v1/supply/*` | Supplier | по маршруту: публичный, вошедший, сотрудник, администратор |
 
 Полная инструкция по сборке — в [README репозитория](../../README.md).

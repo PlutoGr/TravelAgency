@@ -308,14 +308,15 @@ public class BookingRightsScenarioTests
         IReadOnlyList<string> rights,
         BookingEntity booking)
     {
-        var catalog = new Mock<ICatalogGrpcClient>();
-        catalog.Setup(client => client.GetTourSnapshotForExistingBookingAsync(booking.TourId!.Value, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TravelAgency.Booking.Application.DTOs.BookingTourSnapshotDto(
-                booking.TourId!.Value, "Тур", "Описание", 100m, "USD", 7, Moment));
+        if (booking.SubjectSnapshot is null && booking.TourId is not null)
+        {
+            booking.AttachSubjectSnapshot(TravelAgency.Booking.Domain.Entities.BookingSubjectSnapshot.Create(
+                booking.Id, "Тур", null, null, 7, "Турция", "Описание", 100m, "USD", 7, Moment));
+        }
+
         return new CreateProposalCommandHandler(
                 User(userId, role, rights),
                 bookings.Object,
-                catalog.Object,
                 Outbox().Object,
                 UnitOfWork().Object)
             .Handle(new CreateProposalCommand(booking.Id, new CreateProposalRequest("заметка")), CancellationToken.None);
@@ -358,11 +359,17 @@ public class BookingRightsScenarioTests
         var bookings = new Mock<IBookingRepository>();
         bookings.Setup(repo => repo.GetPreferredManagerIdAsync(ClientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(preferredManagerId);
-        var catalog = new Mock<ICatalogGrpcClient>();
-        var tourId = Guid.Parse("55555555-5555-5555-5555-555555555555");
-        catalog.Setup(client => client.GetTourSnapshotAsync(tourId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TravelAgency.Booking.Application.DTOs.BookingTourSnapshotDto(
-                tourId, "Тур", "Описание", 100m, "USD", 7, Moment));
+        var offerId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        var supplier = new Mock<ISupplierGrpcClient>();
+        supplier.Setup(client => client.GetOfferSnapshotAsync(
+                offerId, true, It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OfferSnapshotResult.Ok(new OfferSnapshotData(
+                1, offerId,
+                new OfferHotelData(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Отель TR 1", "Турция", "Анталья", 5),
+                "Москва", new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, 2, [],
+                "Стандарт", "AI", "Всё включено", true, [], "91000", null, null, [],
+                "available", "available", true, true, "2026-03-10T10:00:00.0000000Z", "2026-03-10T10:00:00.0000000Z",
+                new OfferStaffData("scenario", "Сценарий поиска", "OP1", "Оператор Альфа", "ref-op1-a", null))));
         BookingEntity? staged = null;
         bookings.Setup(repo => repo.Stage(It.IsAny<BookingEntity>()))
             .Callback<BookingEntity>(booking => staged = booking);
@@ -370,12 +377,12 @@ public class BookingRightsScenarioTests
         var result = await new CreateBookingCommandHandler(
                 current,
                 bookings.Object,
-                catalog.Object,
-                new Mock<ISupplierGrpcClient>().Object,
+                supplier.Object,
                 Outbox().Object,
                 UnitOfWork().Object,
                 identity.Object)
-            .Handle(new CreateBookingCommand(new CreateBookingRequest(tourId, null)), CancellationToken.None);
+            .Handle(new CreateBookingCommand(new CreateBookingRequest(
+                OfferId: offerId, Party: new BookingPartyRequest(2, []))), CancellationToken.None);
         staged.Should().NotBeNull();
         return result;
     }
