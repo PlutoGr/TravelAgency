@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { Booking, BookingStatus } from '@/types';
 import { PageTransition } from '@/components/common';
 import { Breadcrumbs } from '@/components/layout';
-import { Tabs, Button, Skeleton, Modal } from '@/components/ui';
-import { BookingCard, BookingForm } from '@/components/booking';
+import { Tabs, Button, Skeleton } from '@/components/ui';
+import { BookingCard } from '@/components/booking';
 import toast from 'react-hot-toast';
 import { getMyBookings } from '@/api/bookings';
 
@@ -25,8 +25,6 @@ export default function MyBookingsPage() {
   const [activeTab, setActiveTab] = useState('all');
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,17 +42,11 @@ export default function MyBookingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, reloadKey]);
+  }, [activeTab]);
 
   function changeTab(tab: string) {
     setActiveTab(tab);
     setIsLoading(true);
-  }
-
-  function handleBookingCreated() {
-    setShowForm(false);
-    setIsLoading(true);
-    setReloadKey((key) => key + 1);
   }
 
   return (
@@ -63,16 +55,10 @@ export default function MyBookingsPage() {
         <Breadcrumbs items={BREADCRUMBS} />
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="font-heading text-2xl font-bold text-dark">
-            Мои бронирования
-          </h1>
-          <Button
-            leftIcon={<Plus size={18} />}
-            size="sm"
-            onClick={() => setShowForm(true)}
-          >
-            Новая заявка
-          </Button>
+          <h1 className="font-heading text-2xl font-bold text-dark">Мои бронирования</h1>
+          <Link to="/tours">
+            <Button size="sm">Перейти в каталог</Button>
+          </Link>
         </div>
 
         <Tabs tabs={STATUS_TABS} activeTab={activeTab} onChange={changeTab} />
@@ -85,33 +71,19 @@ export default function MyBookingsPage() {
           </div>
         ) : bookings.length === 0 ? (
           <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4 text-center">
-            <p className="text-lg text-warm-gray">
-              У вас пока нет бронирований
-            </p>
-            <Button onClick={() => setShowForm(true)}>
-              Создать заявку
-            </Button>
+            <p className="text-lg text-warm-gray">У вас пока нет бронирований</p>
+            <Link to="/tours">
+              <Button>Перейти в каталог</Button>
+            </Link>
           </div>
         ) : (
           <div className="space-y-3">
-            {bookings.map((b) => (
-              <BookingCard key={b.id} booking={b} />
+            {bookings.map((booking) => (
+              <BookingCard key={booking.id} booking={booking} />
             ))}
           </div>
         )}
       </div>
-
-      <Modal
-        isOpen={showForm}
-        onClose={() => setShowForm(false)}
-        title="Новая заявка"
-        size="lg"
-      >
-        <BookingForm
-          onSuccess={handleBookingCreated}
-          onClose={() => setShowForm(false)}
-        />
-      </Modal>
     </PageTransition>
   );
 }

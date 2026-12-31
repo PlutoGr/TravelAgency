@@ -1,240 +1,324 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, MapPin, Heart, Plane, Clock } from 'lucide-react';
+import { ChevronRight, Heart, MapPin } from 'lucide-react';
 import clsx from 'clsx';
-import type { Tour, TourOffer } from '@/types';
-import { formatDate, formatFromMoney, formatMoney, formatDateRange } from '@/utils/format';
-import { isTourAvailable, tourTypeLabel } from '@/utils/tourLabels';
-import { PageTransition, FadeInOnScroll } from '@/components/common';
-import { Button, Skeleton, Badge, Modal } from '@/components/ui';
-import { TourGallery, TourCard } from '@/components/tour';
-import { TourAccommodation, TourInclusions, TourOffers, TourProgram } from '@/components/tour/TourSections';
-import { BookingForm, type PriceQuote } from '@/components/booking';
-import { getTourById, getTours } from '@/api/catalog';
+import { PageTransition, DateField } from '@/components/common';
+import { Button, Input, Modal, Select, Skeleton, StarRating } from '@/components/ui';
+import { getSupplyDictionary } from '@/api/supplyDictionaries';
+import { getSupplyHotel } from '@/api/supplyHotels';
+import {
+  actualizeSupplyOffer,
+  readSupplySearch,
+  startSupplySearch,
+  type ActualizeResult,
+  type SearchOffer,
+  type SearchQuery,
+} from '@/api/supplySearch';
+import { createBooking } from '@/api/bookings';
+import { httpStatus, isGuid } from '@/api/httpError';
 import { useFavoritesStore } from '@/store/favoritesStore';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
+import { formatDate, formatFromMoney, formatMoney } from '@/utils/format';
+import {
+  availabilityLabel,
+  daysBetween,
+  nightsBucketLabel,
+  normalizePlace,
+  todayIso,
+} from '@/utils/supplyLabels';
+
+const POLL_MS = 1500;
+
+type FieldErrors = Partial<Record<'dateFrom' | 'dateTo' | 'nights' | 'adults' | 'children' | 'country', string>>;
 
 function DetailSkeleton() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <Skeleton className="mb-6 h-4 w-48" />
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-6">
-          <Skeleton variant="rectangular" className="aspect-[16/9] w-full" />
-          <Skeleton className="h-8 w-3/4" />
-          <Skeleton className="h-4 w-1/2" />
-          <Skeleton variant="rectangular" className="h-64 w-full" />
-        </div>
-        <div className="hidden space-y-4 lg:block">
-          <Skeleton variant="rectangular" className="h-80 w-full" />
-        </div>
-      </div>
+      <Skeleton variant="rectangular" className="aspect-[16/9] w-full" />
+      <Skeleton className="mt-6 h-8 w-3/4" />
     </div>
-  );
-}
-
-function isNotFound(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('не найден');
-}
-
-function offerComment(offer: TourOffer | null): string {
-  if (!offer) return '';
-  return `Хочу поехать ${formatDateRange(offer.start, offer.end)}, ${formatMoney(offer.price, offer.currency)} за человека.`;
-}
-
-function requestQuote(tour: Tour, offer: TourOffer | null): PriceQuote | undefined {
-  if (offer) {
-    return { amount: offer.price, currency: offer.currency, from: false };
-  }
-  const amount = tour.priceFrom ?? (tour.price > 0 ? tour.price : null);
-  if (amount == null) return undefined;
-  return { amount, currency: tour.currency, from: true };
-}
-
-function RequestButton({ onClick, fullWidth = false }: { onClick: () => void; fullWidth?: boolean }) {
-  return (
-    <Button variant="terracotta" size="lg" fullWidth={fullWidth} onClick={onClick}>
-      Оставить заявку
-    </Button>
-  );
-}
-
-function BookingRail({
-  tour,
-  offer,
-  onRequest,
-}: {
-  tour: Tour;
-  offer: TourOffer | null;
-  onRequest: () => void;
-}) {
-  const { toggleFavorite, isFavorite } = useFavoritesStore();
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const openAuthModal = useUIStore((s) => s.openAuthModal);
-  const favorite = isFavorite(tour.id);
-  const amount = offer?.price ?? tour.priceFrom ?? (tour.price > 0 ? tour.price : null);
-  const currency = offer?.currency ?? tour.currency;
-  const available = isTourAvailable(tour);
-
-  return (
-    <div className="sticky top-24 space-y-5 rounded-[16px] bg-white p-6 shadow-card">
-      <div>
-        <p className="text-xs uppercase tracking-wide text-warm-gray">
-          {offer ? 'Выбранные даты' : 'Цена за человека'}
-        </p>
-        {amount != null && (
-          <p className="mt-1 font-heading text-3xl font-bold text-primary">
-            {offer ? formatMoney(amount, currency) : formatFromMoney(amount, currency)}
-          </p>
-        )}
-        {offer && (
-          <p className="mt-1 text-sm text-dark/70">{formatDateRange(offer.start, offer.end)}</p>
-        )}
-      </div>
-
-      {available && <RequestButton fullWidth onClick={onRequest} />}
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.95 }}
-        onClick={() => {
-          if (!isAuthenticated) {
-            openAuthModal('login', { type: 'favorite', tourId: tour.id, tour });
-            return;
-          }
-          toggleFavorite(tour.id, tour);
-        }}
-        className={clsx(
-          'flex w-full items-center justify-center gap-2 rounded-[12px] py-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-          favorite ? 'bg-red-50 text-red-500' : 'text-warm-gray hover:bg-sand hover:text-dark',
-        )}
-      >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={favorite ? 'filled' : 'empty'}
-            initial={{ scale: 0.5 }}
-            animate={{ scale: 1 }}
-            exit={{ scale: 0.5 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 20 }}
-          >
-            <Heart size={18} className={favorite ? 'fill-red-500 text-red-500' : ''} />
-          </motion.div>
-        </AnimatePresence>
-        {favorite ? 'В избранном' : 'Добавить в избранное'}
-      </motion.button>
-    </div>
-  );
-}
-
-function SimilarTours({ tour }: { tour: Tour }) {
-  const { data } = useQuery({
-    queryKey: ['similar-tours', tour.country],
-    queryFn: () => getTours({ country: [tour.country] }),
-    enabled: Boolean(tour.country),
-  });
-
-  const similar = useMemo(
-    () => (data?.items ?? []).filter((item) => item.id !== tour.id).slice(0, 4),
-    [data, tour.id],
-  );
-
-  if (similar.length === 0) return null;
-
-  return (
-    <FadeInOnScroll>
-      <section className="mt-16">
-        <h2 className="mb-6 font-heading text-xl font-bold text-dark sm:text-2xl">Похожие туры</h2>
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {similar.map((item) => (
-            <TourCard key={item.id} tour={item} />
-          ))}
-        </div>
-      </section>
-    </FadeInOnScroll>
   );
 }
 
 export default function TourDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const [showBookingModal, setShowBookingModal] = useState(false);
-  const [offerId, setOfferId] = useState<string | null>(null);
+  const { id = '' } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const openAuthModal = useUIStore((s) => s.openAuthModal);
-  const authIntent = useUIStore((s) => s.authIntent);
-  const isAuthModalOpen = useUIStore((s) => s.isAuthModalOpen);
-  const clearAuthIntent = useUIStore((s) => s.clearAuthIntent);
+  const { toggleFavorite, isFavorite } = useFavoritesStore();
 
-  const { data: tour, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['tour', id],
-    queryFn: () => getTourById(id!),
-    enabled: Boolean(id),
+  const queryCountryId = searchParams.get('countryId') ?? '';
+  const queryCityId = searchParams.get('departureCityId') ?? '';
+
+  const hotelQuery = useQuery({
+    queryKey: ['supply', 'hotel', id, queryCityId],
+    queryFn: () => getSupplyHotel(id, queryCityId || undefined),
+    enabled: isGuid(id),
+  });
+  const countriesQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'countries'],
+    queryFn: () => getSupplyDictionary('countries'),
+  });
+  const citiesQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'departure-cities'],
+    queryFn: () => getSupplyDictionary('departure-cities'),
+  });
+  const mealsQuery = useQuery({
+    queryKey: ['supply', 'dictionaries', 'meals'],
+    queryFn: () => getSupplyDictionary('meals'),
   });
 
-  const requestIntent =
-    isAuthenticated &&
-    !isAuthModalOpen &&
-    tour &&
-    authIntent?.type === 'request' &&
-    authIntent.tourId === tour.id
-      ? authIntent
-      : null;
-  const requestKey = requestIntent ? `${requestIntent.tourId}:${requestIntent.offerId ?? ''}` : null;
-  const [appliedRequestKey, setAppliedRequestKey] = useState<string | null>(null);
+  const matchedCountryId = useMemo(() => {
+    if (queryCountryId) return queryCountryId;
+    const name = hotelQuery.data?.country;
+    if (!name) return '';
+    return countriesQuery.data?.find((item) => normalizePlace(item.name) === normalizePlace(name))?.id ?? '';
+  }, [queryCountryId, hotelQuery.data?.country, countriesQuery.data]);
 
-  if (requestKey && requestKey !== appliedRequestKey) {
-    setAppliedRequestKey(requestKey);
-    if (requestIntent?.offerId && requestIntent.offerId !== offerId) {
-      setOfferId(requestIntent.offerId);
+  const [countryOverride, setCountryOverride] = useState('');
+  const [cityOverride, setCityOverride] = useState('');
+  const countryId = countryOverride || matchedCountryId;
+  const departureCityId = cityOverride || queryCityId || citiesQuery.data?.[0]?.id || '';
+  const setCountryId = setCountryOverride;
+  const setDepartureCityId = setCityOverride;
+  const today = todayIso();
+  const [dateFrom, setDateFrom] = useState(today);
+  const [dateTo, setDateTo] = useState(today);
+  const [nightsFrom, setNightsFrom] = useState('7');
+  const [nightsTo, setNightsTo] = useState('7');
+  const [adults, setAdults] = useState('2');
+  const [childAges, setChildAges] = useState<string[]>([]);
+  const [mealIds, setMealIds] = useState<string[]>([]);
+  const [errors, setErrors] = useState<FieldErrors>({});
+
+  const [offers, setOffers] = useState<SearchOffer[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [emptySearch, setEmptySearch] = useState(false);
+  const submittedParty = useRef<{ adults: number; childAges: number[] } | null>(null);
+  const searchGen = useRef(0);
+  const cursorRef = useRef<string | undefined>(undefined);
+  const completedRef = useRef(false);
+
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
+  const [actualize, setActualize] = useState<ActualizeResult | null>(null);
+  const [actualizeError, setActualizeError] = useState<string | null>(null);
+  const [priceConfirm, setPriceConfirm] = useState(false);
+  const [comment, setComment] = useState('');
+  const [bookingOffer, setBookingOffer] = useState<SearchOffer | null>(null);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [createdBookingId, setCreatedBookingId] = useState<string | null>(null);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const submitting = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      searchGen.current += 1;
+    };
+  }, []);
+
+  const hotel = hotelQuery.data;
+  const favorite = hotel ? isFavorite(hotel.hotelId) : false;
+  const selectedOffer = offers.find((offer) => offer.offerId === selectedOfferId) ?? null;
+
+  function validate(): SearchQuery | null {
+    const next: FieldErrors = {};
+    const nightsA = Number(nightsFrom);
+    const nightsB = Number(nightsTo);
+    const adultsN = Number(adults);
+    if (!countryId) next.country = 'Выберите страну';
+    if (!dateFrom || dateFrom < today) next.dateFrom = 'Дата вылета не раньше сегодняшнего дня';
+    if (!dateTo || dateTo < dateFrom) next.dateTo = 'Дата «по» должна быть не раньше даты «с»';
+    if (dateFrom && daysBetween(today, dateFrom) > 365) next.dateFrom = 'Дата не дальше 365 дней';
+    if (dateTo && daysBetween(today, dateTo) > 365) next.dateTo = 'Дата не дальше 365 дней';
+    if (!Number.isInteger(nightsA) || !Number.isInteger(nightsB) || nightsA < 1 || nightsB > 30 || nightsA > nightsB) {
+      next.nights = 'Число ночей от 1 до 30';
     }
-    setShowBookingModal(true);
-  } else if (!requestKey && appliedRequestKey && !showBookingModal) {
-    setAppliedRequestKey(null);
+    if (!Number.isInteger(adultsN) || adultsN < 1 || adultsN > 6) next.adults = 'Взрослых от 1 до 6';
+    const ages = childAges.map((value) => Number(value));
+    if (ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) {
+      next.children = 'Возраст ребёнка от 0 до 17';
+    }
+    if (childAges.length > 3) next.children = 'Не больше трёх детей';
+    setErrors(next);
+    if (Object.keys(next).length > 0 || !departureCityId) return null;
+    return {
+      departureCityId,
+      countryId,
+      resortIds: [],
+      hotelIds: [id],
+      dateFrom,
+      dateTo,
+      nightsFrom: nightsA,
+      nightsTo: nightsB,
+      adults: adultsN,
+      childAges: ages,
+      meals: mealIds,
+    };
   }
 
-  const selectedOffer =
-    tour?.offers?.find((offer) => offer.id === offerId) ?? tour?.offers?.[0] ?? null;
-
-  useEffect(() => {
-    if (!requestKey || appliedRequestKey !== requestKey) return;
-    clearAuthIntent();
-  }, [requestKey, appliedRequestKey, clearAuthIntent]);
-
-  useEffect(() => {
-    if (!isError || !id) return;
-    if (authIntent?.type === 'request' && authIntent.tourId === id) {
-      clearAuthIntent();
-      toast.error('Не удалось открыть тур, заявка не отправлена. Обновите страницу и попробуйте снова');
+  async function poll(searchId: string, gen: number) {
+    while (searchGen.current === gen) {
+      try {
+        const page = await readSupplySearch(searchId, cursorRef.current);
+        if (searchGen.current !== gen) return;
+        if (page.cursor) cursorRef.current = page.cursor;
+        setProgress(page.progress);
+        if (page.offers.length > 0) {
+          setOffers((current) => {
+            const seen = new Set(current.map((item) => item.offerId));
+            const extra = page.offers.filter((item) => !seen.has(item.offerId));
+            return extra.length === 0 ? current : [...current, ...extra];
+          });
+        }
+        if (page.completed) completedRef.current = true;
+        if (page.completed && page.offers.length === 0) {
+          setSearching(false);
+          setOffers((current) => {
+            setEmptySearch(current.length === 0);
+            return current;
+          });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      } catch (error) {
+        if (searchGen.current !== gen) return;
+        setSearching(false);
+        if (httpStatus(error) === 404) {
+          setSearchError('Сессия поиска устарела. Повторите поиск.');
+        } else {
+          setSearchError('Не удалось получить предложения. Повторите поиск.');
+        }
+        return;
+      }
     }
-  }, [isError, id, authIntent, clearAuthIntent]);
-  const available = tour ? isTourAvailable(tour) : false;
-  const typeLabel = tour ? tourTypeLabel(tour.category) : '';
-  const priceFrom = tour?.priceFrom ?? (tour && tour.price > 0 ? tour.price : null);
+  }
 
-  function openRequest() {
-    if (!tour) return;
+  async function runSearch() {
+    const query = validate();
+    if (!query) return;
+    const gen = ++searchGen.current;
+    submittedParty.current = { adults: query.adults, childAges: query.childAges };
+    setOffers([]);
+    setProgress(0);
+    setSearchError(null);
+    setEmptySearch(false);
+    setActualize(null);
+    setSelectedOfferId(null);
+    setBookingOffer(null);
+    setBookingOpen(false);
+    setPriceConfirm(false);
+    setSearching(true);
+    cursorRef.current = undefined;
+    completedRef.current = false;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set('countryId', query.countryId);
+        next.set('departureCityId', query.departureCityId);
+        return next;
+      },
+      { replace: true },
+    );
+    try {
+      const started = await startSupplySearch(query);
+      if (searchGen.current !== gen) return;
+      await poll(started.searchId, gen);
+    } catch {
+      if (searchGen.current !== gen) return;
+      setSearching(false);
+      setSearchError('Не удалось начать поиск. Повторите поиск.');
+    }
+  }
+
+  async function onActualize(offer: SearchOffer) {
     if (!isAuthenticated) {
-      openAuthModal('login', {
-        type: 'request',
-        tourId: tour.id,
-        offerId: selectedOffer?.id ?? null,
-      });
+      openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
       return;
     }
-    setShowBookingModal(true);
+    setSelectedOfferId(offer.offerId);
+    setActualize(null);
+    setActualizeError(null);
+    setPriceConfirm(false);
+    try {
+      const result = await actualizeSupplyOffer(offer.offerId);
+      setActualize(result);
+    } catch (error) {
+      const status = httpStatus(error);
+      if (status === 404) setActualizeError('предложение устарело, повторите поиск');
+      else if (status === 429) setActualizeError('Превышен лимит уточнений, попробуйте позже');
+      else setActualizeError('Не удалось уточнить цену. Можно повторить.');
+    }
   }
 
-  if (isLoading) return <DetailSkeleton />;
+  function offerBlocked(offer: SearchOffer): boolean {
+    if (offer.availability === 'none') return true;
+    if (selectedOfferId !== offer.offerId || !actualize) return false;
+    return actualize.status === 'NotAvailable' || actualize.availability === 'none';
+  }
 
-  if (isError && isNotFound(error)) {
+  function onBook(offer: SearchOffer) {
+    if (!isAuthenticated) {
+      openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
+      return;
+    }
+    setSelectedOfferId(offer.offerId);
+    if (offerBlocked(offer)) return;
+    if (selectedOfferId === offer.offerId && actualize?.status === 'PriceChanged' && !priceConfirm) {
+      return;
+    }
+    setBookingOffer(offer);
+    setBookingError(null);
+    setUnconfirmed(false);
+    setCreatedBookingId(null);
+    setBookingOpen(true);
+  }
+
+  async function submitBooking() {
+    const offer = bookingOffer ?? selectedOffer;
+    if (!offer || submitting.current) return;
+    const party = submittedParty.current;
+    if (!party) return;
+    submitting.current = true;
+    setBookingSubmitting(true);
+    setBookingError(null);
+    try {
+      const booking = await createBooking({
+        offerId: offer.offerId,
+        party,
+        comment: comment.trim() || undefined,
+      });
+      if (booking.offer && booking.offer.priceConfirmed === false) {
+        setUnconfirmed(true);
+        setCreatedBookingId(booking.id);
+        setBookingError(null);
+        return;
+      }
+      navigate(`/dashboard/bookings/${booking.id}`);
+    } catch (error) {
+      if (httpStatus(error) === 409) {
+        setBookingError('предложение устарело, повторите поиск');
+      } else {
+        setBookingError('Не удалось создать заявку');
+      }
+    } finally {
+      submitting.current = false;
+      setBookingSubmitting(false);
+    }
+  }
+
+  if (!isGuid(id) || (hotelQuery.isError && httpStatus(hotelQuery.error) === 404)) {
     return (
       <PageTransition>
         <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-          <h1 className="font-heading text-2xl font-bold text-dark">Тур не найден</h1>
-          <p className="text-warm-gray">Черновик и снятый тур по прямой ссылке не открываются</p>
+          <h1 className="font-heading text-2xl font-bold text-dark">Отель не найден</h1>
           <Link to="/tours">
             <Button variant="primary">Вернуться в каталог</Button>
           </Link>
@@ -243,12 +327,14 @@ export default function TourDetailPage() {
     );
   }
 
-  if (isError || !tour) {
+  if (hotelQuery.isLoading) return <DetailSkeleton />;
+
+  if (hotelQuery.isError || !hotel) {
     return (
       <PageTransition>
         <div role="alert" className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-          <h1 className="font-heading text-2xl font-bold text-dark">Не удалось загрузить тур</h1>
-          <Button variant="secondary" onClick={() => refetch()}>
+          <h1 className="font-heading text-2xl font-bold text-dark">Не удалось загрузить отель</h1>
+          <Button variant="secondary" onClick={() => hotelQuery.refetch()}>
             Повторить
           </Button>
         </div>
@@ -256,130 +342,312 @@ export default function TourDetailPage() {
     );
   }
 
+  const minPrice = hotel.weeks.reduce<number | null>((min, week) => {
+    if (min == null || week.amountRub < min) return week.amountRub;
+    return min;
+  }, null);
+
   return (
     <PageTransition>
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
         <nav className="mb-6 flex flex-wrap items-center gap-2 text-sm text-warm-gray">
-          <Link to="/" className="transition-colors hover:text-primary">
-            Главная
-          </Link>
+          <Link to="/" className="hover:text-primary">Главная</Link>
           <ChevronRight size={14} />
-          <Link to="/tours" className="transition-colors hover:text-primary">
-            Каталог
-          </Link>
+          <Link to="/tours" className="hover:text-primary">Каталог</Link>
           <ChevronRight size={14} />
-          <span className="line-clamp-1 text-dark">{tour.title}</span>
+          <span className="text-dark">{hotel.name}</span>
         </nav>
 
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 space-y-8">
-            <TourGallery images={tour.images} title={tour.title} />
+        <div className="aspect-[16/9] w-full rounded-[16px] bg-sand" aria-hidden="true" />
 
-            <div>
-              {typeLabel && (
-                <div className="mb-3">
-                  <Badge variant="blue" size="sm">
-                    {typeLabel}
-                  </Badge>
-                </div>
-              )}
-
-              <h1 className="mb-3 text-balance font-heading text-2xl font-bold text-dark sm:text-3xl">
-                {tour.title}
-              </h1>
-
-              {tour.shortDescription && (
-                <p className="mb-4 max-w-3xl text-pretty text-base leading-relaxed text-dark/80">
-                  {tour.shortDescription}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-warm-gray">
-                {tour.country && (
-                  <span className="flex items-center gap-1.5">
-                    <MapPin size={15} className="text-terracotta" />
-                    {tour.country}
-                  </span>
-                )}
-                {tour.departureCity && (
-                  <span className="flex items-center gap-1.5">
-                    <Plane size={15} className="text-primary" />
-                    Вылет из {tour.departureCity}
-                  </span>
-                )}
-                {tour.duration > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <Clock size={15} className="text-olive" />
-                    {tour.duration} дней
-                  </span>
-                )}
-                {tour.nearestDate && (
-                  <span>ближайший выезд {formatDate(tour.nearestDate, 'd MMM')}</span>
-                )}
-              </div>
-            </div>
-
-            {tour.description && (
-              <section aria-labelledby="tour-about">
-                <h2 id="tour-about" className="mb-3 font-heading text-xl font-bold text-dark">
-                  Описание
-                </h2>
-                <p className="whitespace-pre-line text-pretty leading-relaxed text-dark/80">{tour.description}</p>
-              </section>
+        <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            {hotel.stars != null && hotel.stars > 0 && <StarRating rating={hotel.stars} />}
+            <h1 className="mt-2 font-heading text-2xl font-bold text-dark sm:text-3xl">{hotel.name}</h1>
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-warm-gray">
+              <MapPin size={15} className="text-terracotta" />
+              {hotel.country}, {hotel.resort}
+            </p>
+            {minPrice != null && (
+              <p className="mt-2 font-heading text-xl font-bold text-primary">{formatFromMoney(minPrice, 'RUB')}</p>
             )}
-
-            <TourProgram tour={tour} />
-            <TourInclusions tour={tour} />
-            <TourAccommodation tour={tour} />
-            <TourOffers
-              tour={tour}
-              selectedId={selectedOffer?.id ?? null}
-              onSelect={(offer) => setOfferId(offer.id)}
-            />
           </div>
-
-          <div className="hidden lg:block">
-            <BookingRail tour={tour} offer={selectedOffer} onRequest={openRequest} />
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isAuthenticated) {
+                openAuthModal('login', { type: 'favorite', tourId: hotel.hotelId });
+                return;
+              }
+              toggleFavorite(hotel.hotelId, {
+                hotelId: hotel.hotelId,
+                name: hotel.name,
+                country: hotel.country,
+                resort: hotel.resort,
+                stars: hotel.stars,
+                missing: false,
+              });
+            }}
+            aria-label={favorite ? 'Убрать из избранного' : 'Добавить в избранное'}
+            className={clsx(
+              'flex items-center gap-2 rounded-[12px] px-4 py-2.5 text-sm font-medium',
+              favorite ? 'bg-red-50 text-red-500' : 'text-warm-gray hover:bg-sand',
+            )}
+          >
+            <Heart size={18} className={favorite ? 'fill-red-500 text-red-500' : ''} />
+            {favorite ? 'В избранном' : 'Добавить в избранное'}
+          </button>
         </div>
 
-        {available && (
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white px-4 py-3 shadow-header lg:hidden">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                {priceFrom != null && (
-                  <p className="font-heading text-xl font-bold text-primary">
-                    {selectedOffer
-                      ? formatMoney(selectedOffer.price, selectedOffer.currency)
-                      : formatFromMoney(priceFrom, tour.currency)}
-                  </p>
+        <section className="mt-8">
+          <h2 className="mb-3 font-heading text-xl font-bold text-dark">Цены «от» по неделям</h2>
+          {hotel.weeks.length === 0 ? (
+            <p className="text-sm text-warm-gray">Сохранённых цен пока нет. Запустите поиск на свои даты.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead>
+                  <tr className="text-warm-gray">
+                    <th className="py-2 pr-4 font-medium">Неделя</th>
+                    <th className="py-2 pr-4 font-medium">Ночи</th>
+                    <th className="py-2 pr-4 font-medium">Питание</th>
+                    <th className="py-2 font-medium">Цена</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hotel.weeks.map((week) => (
+                    <tr key={`${week.week}-${week.nightsBucket}-${week.departureCityId}`} className="border-t border-sand">
+                      <td className="py-2 pr-4">{formatDate(week.week)}</td>
+                      <td className="py-2 pr-4">{nightsBucketLabel(week.nightsBucket)}</td>
+                      <td className="py-2 pr-4">{week.meal}</td>
+                      <td className="py-2">{formatFromMoney(week.amountRub, 'RUB')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-8 rounded-[16px] bg-white p-5 shadow-card">
+          <h2 className="mb-4 font-heading text-xl font-bold text-dark">Поиск предложений</h2>
+          {!matchedCountryId && (
+            <div className="mb-4">
+              <Select
+                label="Страна"
+                placeholder="Выберите страну"
+                value={countryId}
+                onChange={setCountryId}
+                options={(countriesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
+              />
+              {errors.country && <p className="mt-1 text-sm text-terracotta">{errors.country}</p>}
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select
+              label="Город вылета"
+              placeholder="Выберите город вылета"
+              value={departureCityId}
+              onChange={setDepartureCityId}
+              options={(citiesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
+            />
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-primary">Дата вылета с</p>
+              <DateField id="date-from" ariaLabel="Дата вылета с" value={dateFrom} minDate={today} onChange={(value) => setDateFrom(value ?? today)} />
+              {errors.dateFrom && <p className="mt-1 text-sm text-terracotta">{errors.dateFrom}</p>}
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-primary">Дата вылета по</p>
+              <DateField id="date-to" ariaLabel="Дата вылета по" value={dateTo} minDate={today} onChange={(value) => setDateTo(value ?? today)} />
+              {errors.dateTo && <p className="mt-1 text-sm text-terracotta">{errors.dateTo}</p>}
+            </div>
+            <Input label="Ночей от" value={nightsFrom} onChange={(event) => setNightsFrom(event.target.value)} />
+            <Input label="Ночей до" value={nightsTo} onChange={(event) => setNightsTo(event.target.value)} />
+            {errors.nights && <p className="text-sm text-terracotta sm:col-span-2">{errors.nights}</p>}
+            <Input label="Взрослые" value={adults} onChange={(event) => setAdults(event.target.value)} />
+            {errors.adults && <p className="text-sm text-terracotta">{errors.adults}</p>}
+          </div>
+          <div className="mt-4 space-y-2">
+            {childAges.map((age, index) => (
+              <Input
+                key={index}
+                label={`Возраст ребёнка ${index + 1}`}
+                value={age}
+                onChange={(event) =>
+                  setChildAges((current) => current.map((item, i) => (i === index ? event.target.value : item)))
+                }
+              />
+            ))}
+            {childAges.length < 4 && (
+              <Button type="button" variant="secondary" size="sm" onClick={() => setChildAges((current) => [...current, ''])}>
+                Добавить ребёнка
+              </Button>
+            )}
+            {errors.children && <p className="text-sm text-terracotta">{errors.children}</p>}
+          </div>
+          {(mealsQuery.data?.length ?? 0) > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {mealsQuery.data!.map((meal) => {
+                const checked = mealIds.includes(meal.id);
+                return (
+                  <button
+                    key={meal.id}
+                    type="button"
+                    onClick={() =>
+                      setMealIds((current) =>
+                        checked ? current.filter((item) => item !== meal.id) : [...current, meal.id],
+                      )
+                    }
+                    className={clsx(
+                      'rounded-[12px] border px-3 py-1.5 text-sm',
+                      checked ? 'border-primary bg-primary/5 text-primary' : 'border-sand text-dark',
+                    )}
+                  >
+                    {meal.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <Button className="mt-4" onClick={() => void runSearch()}>
+            Найти предложения
+          </Button>
+        </section>
+
+        <section className="mt-8">
+          <h2 className="mb-3 font-heading text-xl font-bold text-dark">Предложения</h2>
+          {searching && <p className="text-sm text-warm-gray">Идёт поиск: {progress}%</p>}
+          {searchError && (
+            <div role="alert" className="rounded-[16px] border border-terracotta/30 bg-terracotta/5 px-4 py-3 text-sm">
+              <p>{searchError}</p>
+              <Button className="mt-3" variant="secondary" size="sm" onClick={() => void runSearch()}>
+                Повторить поиск
+              </Button>
+            </div>
+          )}
+          {emptySearch && !searching && !searchError && (
+            <p className="text-sm text-warm-gray">На выбранные даты предложений не нашлось</p>
+          )}
+          <div className="mt-4 space-y-3">
+            {offers.map((offer) => (
+              <div key={offer.offerId} className="rounded-[16px] bg-white p-4 shadow-card">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="font-medium text-dark">{offer.roomName}</p>
+                    <p className="text-sm text-warm-gray">
+                      {formatDate(offer.departureDate)} · {offer.nights} ноч. · {offer.meal}
+                    </p>
+                    <p className="text-sm text-warm-gray">
+                      {offer.flightIncluded ? 'перелёт включён' : 'без перелёта'} · {availabilityLabel(offer.availability)}
+                    </p>
+                    <p className="mt-1 font-heading text-lg font-bold text-primary">{formatMoney(offer.priceRub, 'RUB')}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onClick={() => void onActualize(offer)}>
+                      Уточнить цену
+                    </Button>
+                    <Button
+                      variant="terracotta"
+                      disabled={offerBlocked(offer)}
+                      onClick={() => onBook(offer)}
+                    >
+                      Оставить заявку
+                    </Button>
+                  </div>
+                </div>
+                {selectedOfferId === offer.offerId && actualize && (
+                  <div className="mt-3 space-y-1 text-sm">
+                    {actualize.priceRub != null && <p>Уточнённая цена: {formatMoney(actualize.priceRub, 'RUB')}</p>}
+                    {actualize.status === 'PriceChanged' && (
+                      <p>
+                        прежняя цена {formatMoney(offer.priceRub, 'RUB')}, новая цена{' '}
+                        {actualize.priceRub != null ? formatMoney(actualize.priceRub, 'RUB') : '—'}
+                      </p>
+                    )}
+                    {actualize.status === 'PriceChanged' && !priceConfirm && (
+                      <Button size="sm" onClick={() => setPriceConfirm(true)}>
+                        Подтвердить новую цену
+                      </Button>
+                    )}
+                    {actualize.status === 'PriceChanged' && priceConfirm && (
+                      <p>Новая цена подтверждена</p>
+                    )}
+                    <p>{availabilityLabel(actualize.availability)}</p>
+                    {actualize.flights.map((flight) => (
+                      <p key={flight.flightNumber}>
+                        {flight.carrier} {flight.flightNumber}: {flight.fromAirport} → {flight.toAirport}
+                      </p>
+                    ))}
+                    {actualize.surcharges.map((item) => (
+                      <p key={item.name}>
+                        {item.name}: {formatMoney(item.amount, item.currency)}
+                      </p>
+                    ))}
+                    {actualize.status === 'Failed' && <p>Уточнение не удалось, можно повторить.</p>}
+                  </div>
+                )}
+                {selectedOfferId === offer.offerId && actualizeError && (
+                  <p className="mt-2 text-sm text-terracotta">{actualizeError}</p>
                 )}
               </div>
-              <RequestButton onClick={openRequest} />
-            </div>
+            ))}
           </div>
-        )}
+        </section>
 
-        <SimilarTours tour={tour} />
-        <div className="h-20 lg:hidden" />
+        <Modal
+          isOpen={bookingOpen && bookingOffer != null}
+          onClose={() => setBookingOpen(false)}
+          title="Заявка на предложение"
+        >
+          {bookingOffer && (
+            <>
+              <p className="text-sm text-warm-gray">
+                {bookingOffer.roomName}, {formatDate(bookingOffer.departureDate)}, {bookingOffer.nights} ноч.
+              </p>
+              <label className="mt-4 block text-sm text-dark">
+                Комментарий
+                <textarea
+                  aria-label="Комментарий"
+                  className="mt-1 w-full rounded-[12px] border border-sand px-3 py-2"
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                />
+              </label>
+              {bookingError && (
+                <p className="mt-2 text-sm text-terracotta">
+                  {bookingError}{' '}
+                  {bookingError.includes('устарело') ? (
+                    <button type="button" className="font-medium text-primary" onClick={() => void runSearch()}>
+                      Повторить поиск
+                    </button>
+                  ) : null}
+                </p>
+              )}
+              {unconfirmed && (
+                <p className="mt-2 text-sm text-amber-800">
+                  Цена не подтверждена
+                  {createdBookingId ? (
+                    <>
+                      {' '}
+                      <Link to={`/dashboard/bookings/${createdBookingId}`} className="font-medium text-primary">
+                        Открыть заявку
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              )}
+              <div className="mt-4 flex gap-3">
+                <Button onClick={() => void submitBooking()} disabled={bookingSubmitting || unconfirmed}>
+                  Отправить заявку
+                </Button>
+                <Button variant="secondary" onClick={() => setBookingOpen(false)}>
+                  Отмена
+                </Button>
+              </div>
+            </>
+          )}
+        </Modal>
       </div>
-
-      <Modal
-        isOpen={showBookingModal}
-        onClose={() => setShowBookingModal(false)}
-        title="Оформить заявку"
-        size="lg"
-      >
-        <BookingForm
-          key={selectedOffer?.id ?? tour.id}
-          tourId={tour.id}
-          tours={[tour]}
-          initialComment={offerComment(selectedOffer)}
-          priceQuote={requestQuote(tour, selectedOffer)}
-          scheduleLabel={selectedOffer ? formatDateRange(selectedOffer.start, selectedOffer.end) : undefined}
-          onClose={() => setShowBookingModal(false)}
-        />
-      </Modal>
     </PageTransition>
   );
 }

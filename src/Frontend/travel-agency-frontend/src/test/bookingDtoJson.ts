@@ -31,7 +31,15 @@ export const BOOKING_WITH_PROPOSAL_JSON = `{
   ],
   "clientName": "Анна Смирнова",
   "clientEmail": "anna@example.com",
-  "clientPhone": "+79990001122"
+  "clientPhone": "+79990001122",
+  "subject": {
+    "kind": "tour",
+    "title": "Солнечная Греция — Санторини",
+    "startDate": "2026-07-01",
+    "endDate": "2026-07-08",
+    "nights": 7,
+    "removed": false
+  }
 }`;
 
 /** Fresh booking: no proposal, nullable strings are null. */
@@ -46,7 +54,16 @@ export const BOOKING_MINIMAL_JSON = `{
   "proposals": [],
   "clientName": null,
   "clientEmail": null,
-  "clientPhone": null
+  "clientPhone": null,
+  "subject": {
+    "kind": "tour",
+    "title": "Снятый тур",
+    "startDate": null,
+    "endDate": null,
+    "nights": null,
+    "removed": true,
+    "removedText": "тур снят с продажи"
+  }
 }`;
 
 export const TOUR_CARD_JSON = `{

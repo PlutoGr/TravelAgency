@@ -1,7 +1,6 @@
-import type { BookingStatus } from '@/types';
+import type { BookingStatus, BookingSubject } from '@/types';
 import { apiClient } from './client';
-import { bookingTourTitle, catalogToursById } from './bookings';
-import { unavailableTour } from './catalog';
+import { bookingRemovedText, bookingTourTitle, mapBookingSubject } from './bookings';
 
 type BackendBookingStatus = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -16,9 +15,10 @@ const BACKEND_TO_FRONTEND_STATUS: Record<BackendBookingStatus, BookingStatus> = 
 
 export type ClientCardBooking = {
   id: string;
-  tourId: string;
+  tourId: string | null;
   status: BookingStatus;
   createdAt: string;
+  subject?: BookingSubject | null;
 };
 
 export type ClientNote = {
@@ -96,11 +96,13 @@ export function mapClientCard(raw: unknown): ClientCard {
 
 function mapBooking(raw: unknown): ClientCardBooking {
   const dto = asRecord(raw) ?? {};
+  const tourId = typeof dto.tourId === 'string' && dto.tourId.trim() ? dto.tourId : null;
   return {
     id: asString(dto.id),
-    tourId: asString(dto.tourId),
+    tourId,
     status: mapStatus(dto.status),
     createdAt: asString(dto.createdAt),
+    subject: mapBookingSubject(dto.subject),
   };
 }
 
@@ -145,15 +147,15 @@ export function clientNoteFieldError(error: unknown): string | null {
   return null;
 }
 
-/** Названия туров тем же обогащением каталогом, что список заявок менеджера. */
-export async function clientBookingTitles(
+/** Названия заявок из сохранённого subject, без Catalog. */
+export function clientBookingTitles(
   bookings: ClientCardBooking[],
-): Promise<Map<string, string>> {
-  const byId = await catalogToursById(bookings.map((booking) => booking.tourId));
+): Map<string, string> {
   return new Map(
-    bookings.map((booking) => {
-      const tour = byId.get(booking.tourId) ?? unavailableTour(booking.tourId || 'unknown');
-      return [booking.id, bookingTourTitle({ tour })];
-    }),
+    bookings.map((booking) => [booking.id, bookingTourTitle({ subject: booking.subject ?? null })]),
   );
+}
+
+export function clientBookingRemovedText(booking: ClientCardBooking): string | null {
+  return bookingRemovedText({ subject: booking.subject ?? null });
 }

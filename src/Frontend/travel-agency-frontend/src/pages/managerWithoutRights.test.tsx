@@ -14,6 +14,7 @@ import { getAllBookings } from '@/api/bookings';
 vi.mock('@/api/bookings', () => ({
   getAllBookings: vi.fn().mockResolvedValue([]),
   bookingTourTitle: () => '',
+  bookingRemovedText: () => null,
 }));
 
 vi.mock('@/api/chat', () => ({

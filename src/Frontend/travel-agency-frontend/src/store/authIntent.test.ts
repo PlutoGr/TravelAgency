@@ -32,7 +32,7 @@ describe('auth intent', () => {
     });
     useFavoritesStore.setState({
       favoriteIds: [],
-      favoriteTours: [],
+      favoriteHotels: [],
       isLoading: false,
       error: null,
       count: 0,
@@ -90,7 +90,7 @@ describe('auth intent', () => {
   it('adds the tour after login when the guest clicked the heart, and leaves a request intent', () => {
     const tour = sampleTour();
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id, tour },
+      authIntent: { type: 'favorite', tourId: tour.id },
     });
 
     resumeFavoriteIntent();
@@ -109,7 +109,7 @@ describe('auth intent', () => {
   it('does not remove a tour that is already in favorites', () => {
     const tour = sampleTour();
     useFavoritesStore.setState({ favoriteIds: [tour.id], count: 1 });
-    useUIStore.setState({ authIntent: { type: 'favorite', tourId: tour.id, tour } });
+    useUIStore.setState({ authIntent: { type: 'favorite', tourId: tour.id } });
 
     resumeFavoriteIntent();
 
@@ -124,7 +124,7 @@ describe('auth intent', () => {
     const tour = sampleTour();
     vi.mocked(getFavorites).mockRejectedValueOnce(new Error('network'));
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id, tour },
+      authIntent: { type: 'favorite', tourId: tour.id },
     });
 
     await useFavoritesStore.getState().loadFavorites();
@@ -134,7 +134,7 @@ describe('auth intent', () => {
     expect(addFavorite).not.toHaveBeenCalled();
     expect(removeFavorite).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledTimes(1);
-    expect(toast.error).toHaveBeenCalledWith('Не удалось добавить тур в избранное. Попробуйте ещё раз');
+    expect(toast.error).toHaveBeenCalledWith('Не удалось добавить отель в избранное. Попробуйте ещё раз');
     expect(useFavoritesStore.getState().isFavorite(tour.id)).toBe(false);
     expect(useUIStore.getState().authIntent).toBeNull();
   });
@@ -143,13 +143,13 @@ describe('auth intent', () => {
     const tour = sampleTour();
     vi.mocked(getFavorites).mockRejectedValueOnce(new Error('network'));
     useUIStore.setState({
-      authIntent: { type: 'favorite', tourId: tour.id, tour },
+      authIntent: { type: 'favorite', tourId: tour.id },
     });
 
     await afterSessionEstablished(() => false);
 
     expect(toast.error).toHaveBeenCalledTimes(1);
-    expect(toast.error).toHaveBeenCalledWith('Не удалось добавить тур в избранное. Попробуйте ещё раз');
+    expect(toast.error).toHaveBeenCalledWith('Не удалось добавить отель в избранное. Попробуйте ещё раз');
     expect(addFavorite).not.toHaveBeenCalled();
     expect(useUIStore.getState().authIntent).toBeNull();
   });

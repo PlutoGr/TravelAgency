@@ -1,67 +1,65 @@
-import type { Tour } from '@/types';
 import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import * as favoritesApi from '@/api/favorites';
+import type { FavoriteHotel } from '@/api/favorites';
+import { httpStatus } from '@/api/httpError';
 import { useUIStore } from '@/store/uiStore';
 
 type FavoritesState = {
   favoriteIds: string[];
-  favoriteTours: Tour[];
+  favoriteHotels: FavoriteHotel[];
   isLoading: boolean;
   error: string | null;
   count: number;
-  toggleFavorite: (tourId: string, tour?: Tour) => void;
-  isFavorite: (tourId: string) => boolean;
+  toggleFavorite: (hotelId: string, hotel?: FavoriteHotel) => void;
+  isFavorite: (hotelId: string) => boolean;
   loadFavorites: () => Promise<void>;
 };
 
 export const useFavoritesStore = create<FavoritesState>((set, get) => ({
   favoriteIds: [],
-  favoriteTours: [],
+  favoriteHotels: [],
   isLoading: false,
   error: null,
   count: 0,
 
-  toggleFavorite: (tourId, tour) => {
-    const { favoriteIds, favoriteTours } = get();
-    const isCurrent = favoriteIds.includes(tourId);
+  toggleFavorite: (hotelId, hotel) => {
+    const { favoriteIds, favoriteHotels } = get();
+    const isCurrent = favoriteIds.includes(hotelId);
 
     if (isCurrent) {
-      const nextIds = favoriteIds.filter((id) => id !== tourId);
-      const nextTours = favoriteTours.filter((t) => t.id !== tourId);
-      set({ favoriteIds: nextIds, favoriteTours: nextTours, count: nextIds.length });
-      favoritesApi.removeFavorite(tourId).catch(() => {
-        set({ favoriteIds, favoriteTours, count: favoriteIds.length });
+      const nextIds = favoriteIds.filter((id) => id !== hotelId);
+      const nextHotels = favoriteHotels.filter((item) => item.hotelId !== hotelId);
+      set({ favoriteIds: nextIds, favoriteHotels: nextHotels, count: nextIds.length });
+      Promise.resolve(favoritesApi.removeFavorite(hotelId)).catch(() => {
+        set({ favoriteIds, favoriteHotels, count: favoriteIds.length });
         toast.error('Не удалось удалить из избранного');
       });
     } else {
-      const nextIds = [...favoriteIds, tourId];
-      const nextTours = tour ? [...favoriteTours, tour] : favoriteTours;
-      set({ favoriteIds: nextIds, favoriteTours: nextTours, count: nextIds.length });
-      favoritesApi.addFavorite(tourId).catch((err: unknown) => {
-        set({ favoriteIds, favoriteTours, count: favoriteIds.length });
-        const status = (err as { response?: { status?: number } })?.response?.status;
+      const nextIds = [...favoriteIds, hotelId];
+      const nextHotels = hotel ? [...favoriteHotels, hotel] : favoriteHotels;
+      set({ favoriteIds: nextIds, favoriteHotels: nextHotels, count: nextIds.length });
+      Promise.resolve(favoritesApi.addFavorite(hotelId)).catch((err: unknown) => {
+        const status = httpStatus(err);
+        if (status === 409) return;
+        set({ favoriteIds, favoriteHotels, count: favoriteIds.length });
         if (status === 401) toast.error('Войдите, чтобы добавить в избранное');
-        else if (status === 404) toast.error('Тур не найден');
-        else if (status === 409) toast.error('Уже в избранном');
-        else if (status === 422) toast.error('Этот тур сейчас нельзя добавить в избранное');
+        else if (status === 404) toast.error('Отель не найден');
         else toast.error('Не удалось добавить в избранное');
       });
     }
   },
 
-  isFavorite: (tourId) => get().favoriteIds.includes(tourId),
+  isFavorite: (hotelId) => get().favoriteIds.includes(hotelId),
 
   loadFavorites: async () => {
     set({ isLoading: true, error: null });
     try {
-      const tours = await favoritesApi.getFavorites();
-      const ids = tours.map((t) => t.id);
-      set({ favoriteIds: ids, favoriteTours: tours, count: ids.length, error: null });
+      const hotels = await favoritesApi.getFavorites();
+      const ids = hotels.map((item) => item.hotelId);
+      set({ favoriteIds: ids, favoriteHotels: hotels, count: ids.length, error: null });
     } catch {
       set({ error: 'Не удалось загрузить избранное' });
-      // Отложенное сердечко само покажет тост в resumeFavoriteIntent.
-      // Второй тост про загрузку списка здесь лишний.
       if (useUIStore.getState().authIntent?.type !== 'favorite') {
         toast.error('Не удалось загрузить избранное');
       }

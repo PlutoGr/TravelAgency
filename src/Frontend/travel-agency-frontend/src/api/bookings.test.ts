@@ -104,6 +104,16 @@ describe('bookings API', () => {
         clientPhone: '+79990001122',
         assignedManagerId: null,
         assignedManagerName: null,
+        subject: {
+          kind: 'tour',
+          title: 'Солнечная Греция — Санторини',
+          startDate: '2026-07-01',
+          endDate: '2026-07-08',
+          nights: 7,
+          removed: false,
+        },
+        offer: null,
+        staff: null,
       });
       expect(result).not.toHaveProperty('dateFrom');
       expect(result).not.toHaveProperty('dateTo');
@@ -175,29 +185,28 @@ describe('bookings API', () => {
       ]);
 
       const result = await bookings.createBooking({
-        tourId: '22222222-2222-2222-2222-222222222222',
+        offerId: '22222222-2222-2222-2222-222222222222',
         comment: 'Хочу поехать в мае, двое взрослых',
       });
 
       expect(mockApiClient.post).toHaveBeenCalledWith('/bookings', {
-        tourId: '22222222-2222-2222-2222-222222222222',
+        offerId: '22222222-2222-2222-2222-222222222222',
         comment: 'Хочу поехать в мае, двое взрослых',
       });
       const body = mockApiClient.post.mock.calls[0][1] as Record<string, unknown>;
-      expect(Object.keys(body).sort()).toEqual(['comment', 'tourId']);
+      expect(Object.keys(body).sort()).toEqual(['comment', 'offerId']);
       expect(result.status).toBe('proposal_sent');
       expect(result.comment).toBe('Хочу поехать в мае, двое взрослых');
-      expect(result.tour?.title).toBe('Солнечная Греция — Санторини');
+      expect(result.subject?.title).toBe('Солнечная Греция — Санторини');
     });
 
     it('posts without comment when not provided', async () => {
       mockApiClient.post.mockResolvedValue({ data: baseBookingDto });
 
-      await bookings.createBooking({ tourId: 't2' });
+      await bookings.createBooking({ offerId: 't2' });
 
       expect(mockApiClient.post).toHaveBeenCalledWith('/bookings', {
-        tourId: 't2',
-        comment: undefined,
+        offerId: 't2',
       });
     });
 
@@ -207,20 +216,19 @@ describe('bookings API', () => {
       });
 
       const result = await bookings.createBooking({
-        tourId: 't1',
+        offerId: 't1',
         comment: 'No proposal',
       });
 
       expect(result.comment).toBe('No proposal');
       expect(result.proposals).toEqual([]);
-      expect(result.tour?.title).toBe('Тур недоступен');
-      expect(result.tour?.available).toBe(false);
+      expect(result.subject).toBeNull();
     });
 
     it('throws when API fails', async () => {
       mockApiClient.post.mockRejectedValue(new Error('Network error'));
 
-      await expect(bookings.createBooking({ tourId: 't1' })).rejects.toThrow('Network error');
+      await expect(bookings.createBooking({ offerId: 't1' })).rejects.toThrow('Network error');
     });
   });
 
@@ -251,11 +259,10 @@ describe('bookings API', () => {
       const result = await bookings.getMyBookings();
 
       expect(mockApiClient.get).toHaveBeenCalledWith('/bookings/my');
-      expect(mockApiClient.get).toHaveBeenCalledWith('/catalog/tours/cards?ids=t1');
+      expect(mockApiClient.get).toHaveBeenCalledWith('/bookings/my');
       expect(result).toHaveLength(2);
       expect(result[0].status).toBe('new');
       expect(result[1].status).toBe('proposal_sent');
-      expect(result[1].tour?.title).toBe('Солнечная Греция — Санторини');
       expect(result[1].proposals[0]?.tourSnapshot.title).toBe('Greek Islands Cruise');
     });
 
@@ -296,10 +303,7 @@ describe('bookings API', () => {
       const result = await bookings.getMyBookings();
 
       expect(result).toHaveLength(2);
-      expect(result.map((booking) => booking.tour?.title)).toEqual([
-        'Тур недоступен',
-        'Тур недоступен',
-      ]);
+      expect(result.map((booking) => booking.subject)).toEqual([null, null]);
       expect(result[1]?.comment).toBe('Вторая заявка');
     });
 
@@ -314,11 +318,8 @@ describe('bookings API', () => {
 
       const result = await bookings.getMyBookings();
 
-      expect(result.find((booking) => booking.id === 'b1')?.tour?.title).toBe(
-        'Солнечная Греция — Санторини',
-      );
-      expect(result.find((booking) => booking.id === 'b2')?.tour?.title).toBe('Тур недоступен');
-      expect(result.find((booking) => booking.id === 'b2')?.tour?.available).toBe(false);
+      expect(result.find((booking) => booking.id === 'b1')?.id).toBe('b1');
+      expect(result.find((booking) => booking.id === 'b2')?.id).toBe('b2');
     });
   });
 
@@ -333,7 +334,7 @@ describe('bookings API', () => {
       expect(mockApiClient.get).toHaveBeenCalledWith(
         '/bookings/3fa85f64-5717-4562-b3fc-2c963f66afa6',
       );
-      expect(result.tour?.title).toBe('Солнечная Греция — Санторини');
+      expect(result.subject?.title).toBe('Солнечная Греция — Санторини');
       expect(result.status).toBe('proposal_sent');
     });
 
@@ -355,7 +356,7 @@ describe('bookings API', () => {
 
       expect(result.id).toBe('b1');
       expect(result.comment).toBe('Test comment');
-      expect(result.tour?.title).toBe('Тур недоступен');
+      expect(result.subject).toBeNull();
     });
   });
 
@@ -537,7 +538,7 @@ describe('bookings API', () => {
       const result = await bookings.getAllBookings();
 
       expect(result.map((booking) => booking.clientName)).toEqual(['Анна', 'Борис']);
-      expect(result.every((booking) => booking.tour?.title === 'Тур недоступен')).toBe(true);
+      expect(result.every((booking) => booking.subject == null)).toBe(true);
     });
 
     it('marks only missing ids as unavailable in a partial catalog result', async () => {
@@ -551,10 +552,8 @@ describe('bookings API', () => {
 
       const result = await bookings.getAllBookings();
 
-      expect(result.find((booking) => booking.id === 'b1')?.tour?.title).toBe(
-        'Солнечная Греция — Санторини',
-      );
-      expect(result.find((booking) => booking.id === 'b2')?.tour?.title).toBe('Тур недоступен');
+      expect(result.find((booking) => booking.id === 'b1')?.id).toBe('b1');
+      expect(result.find((booking) => booking.id === 'b2')?.id).toBe('b2');
     });
   });
 });

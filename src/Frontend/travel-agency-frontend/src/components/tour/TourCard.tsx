@@ -46,10 +46,10 @@ export default function TourCard({ tour, priority = false }: TourCardProps) {
       onClick={(e) => {
         e.preventDefault();
         if (!isAuthenticated) {
-          openAuthModal('login', { type: 'favorite', tourId: tour.id, tour });
+          openAuthModal('login', { type: 'favorite', tourId: tour.id });
           return;
         }
-        toggleFavorite(tour.id, tour);
+        toggleFavorite(tour.id);
       }}
       className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white/80 backdrop-blur-sm transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >

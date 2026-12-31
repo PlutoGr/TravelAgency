@@ -1,6 +1,6 @@
 import { apiClient } from './client';
 
-export type SupplyDictionaryKind = 'countries' | 'departure-cities' | 'resorts';
+export type SupplyDictionaryKind = 'countries' | 'departure-cities' | 'resorts' | 'meals';
 
 export interface SupplyDictionaryItem {
   id: string;

@@ -6,7 +6,6 @@ import {
   Heart,
   LayoutDashboard,
   LineChart,
-  Map,
   MessageCircle,
   Settings,
   Shield,
@@ -52,7 +51,6 @@ const MANAGER_ITEMS: SidebarItem[] = [
   { icon: MANAGER_ICON, label: 'Дашборд', path: '/manager' },
   { icon: CalendarCheck, label: 'Бронирования', path: '/manager/bookings' },
   { icon: MessageCircle, label: 'Сообщения', path: '/manager/messages' },
-  { icon: Map, label: 'Туры', path: '/manager/tours' },
   { icon: Contact, label: 'Клиенты', path: '/manager/clients' },
 ];
 

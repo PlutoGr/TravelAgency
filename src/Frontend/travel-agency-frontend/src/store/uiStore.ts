@@ -1,12 +1,11 @@
-import type { Tour } from '@/types';
 import { create } from 'zustand';
 
 type AuthModalTab = 'login' | 'register' | 'forgot';
 
-/** Что гость хотел сделать, когда его отправили во вход. */
+/** Что гость хотел сделать, когда его отправили во вход. tourId здесь — идентификатор отеля. */
 export type AuthIntent =
   | { type: 'request'; tourId: string; offerId: string | null }
-  | { type: 'favorite'; tourId: string; tour?: Tour };
+  | { type: 'favorite'; tourId: string };
 
 type UIState = {
   isAuthModalOpen: boolean;

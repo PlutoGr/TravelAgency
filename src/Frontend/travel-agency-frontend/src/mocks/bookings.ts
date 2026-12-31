@@ -24,7 +24,18 @@ function mockBooking(
     clientPhone: null,
     assignedManagerId: null,
     assignedManagerName: null,
-    tour,
+    subject: tour
+      ? {
+          kind: 'tour',
+          title: tour.title,
+          startDate: null,
+          endDate: null,
+          nights: null,
+          removed: false,
+        }
+      : null,
+    offer: null,
+    staff: null,
   };
 }
 

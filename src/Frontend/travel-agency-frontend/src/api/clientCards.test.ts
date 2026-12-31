@@ -29,8 +29,8 @@ const anna = {
   avatarUrl: '/api/v1/media/files/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/a256',
   phone: '+79991234567',
   bookings: [
-    { id: 'b-new', tourId: 'tour-known', status: 0, createdAt: '2026-11-02T10:00:00Z' },
-    { id: 'b-old', tourId: 'tour-missing', status: 5, createdAt: '2026-11-01T10:00:00Z' },
+    { id: 'b-new', tourId: 'tour-known', status: 0, createdAt: '2026-11-02T10:00:00Z', subject: { kind: 'tour', title: 'Солнечная Греция', startDate: null, endDate: null, nights: null, removed: false } },
+    { id: 'b-old', tourId: 'tour-missing', status: 5, createdAt: '2026-11-01T10:00:00Z', subject: { kind: 'tour', title: 'Снятый тур', startDate: null, endDate: null, nights: null, removed: true, removedText: 'тур снят с продажи' } },
   ],
   notes: [
     {
@@ -82,19 +82,10 @@ describe('client card API', () => {
     expect(list[0]?.phone).toBe('+79991234567');
   });
 
-  it('takes tour titles from the same catalog enrichment', async () => {
-    mockApiClient.get.mockImplementation((url: string) => {
-      if (String(url).includes('tour-known')) {
-        return Promise.resolve({
-          data: [{ id: 'tour-known', title: 'Солнечная Греция', country: '', tourType: '', durationDays: 7, coverMediaFileId: null, available: true }],
-        });
-      }
-      return Promise.resolve({ data: [] });
-    });
-
-    const titles = await clientBookingTitles(mapClientCard(anna).bookings);
+  it('takes booking titles from the saved subject', () => {
+    const titles = clientBookingTitles(mapClientCard(anna).bookings);
     expect(titles.get('b-new')).toBe('Солнечная Греция');
-    expect(titles.get('b-old')).toBe('Тур недоступен');
+    expect(titles.get('b-old')).toBe('Снятый тур');
   });
 
   it('reads the 400 phrase from errors.text', () => {

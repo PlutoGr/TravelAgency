@@ -6,6 +6,7 @@ import { Breadcrumbs } from '@/components/layout';
 import { PageTransition } from '@/components/common';
 import {
   addClientNote,
+  clientBookingRemovedText,
   clientBookingTitles,
   clientNoteFieldError,
   getClientCard,
@@ -50,7 +51,7 @@ export default function ManagerClientCardPage() {
     getClientCard(id).then(
       async (value) => {
         if (cancelled) return;
-        const tourTitles = await clientBookingTitles(value.bookings);
+        const tourTitles = clientBookingTitles(value.bookings);
         if (cancelled) return;
         setLoadedFor(id);
         setCard(value);
@@ -150,7 +151,10 @@ export default function ManagerClientCardPage() {
                     <ul className="mt-3 space-y-3">
                       {card.bookings.map((booking) => (
                         <li key={booking.id} className="rounded-[16px] border border-sand p-4">
-                          <p className="font-medium text-dark">{titles[booking.id] ?? 'Тур недоступен'}</p>
+                          <p className="font-medium text-dark">{titles[booking.id] ?? 'Заявка'}</p>
+                          {clientBookingRemovedText(booking) && (
+                            <p className="mt-1 text-sm font-medium text-amber-800">{clientBookingRemovedText(booking)}</p>
+                          )}
                           <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
                             <BookingStatusBadge status={booking.status} size="sm" />
                             <span className="text-warm-gray">{formatDate(booking.createdAt)}</span>

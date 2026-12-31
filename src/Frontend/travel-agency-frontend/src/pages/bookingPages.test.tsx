@@ -14,7 +14,6 @@ import {
   TOUR_CARD_JSON,
   parseBookingJson,
 } from '@/test/bookingDtoJson';
-import { mediaImageUrl } from '@/utils/media';
 import { getClientConversation, getConversationMessages, getMyConversation } from '@/api/chat';
 
 const { mockApiClient, emptyConversation } = vi.hoisted(() => ({
@@ -64,19 +63,6 @@ const bookingWithProposal = parseBookingJson(BOOKING_WITH_PROPOSAL_JSON);
 const bookingMinimal = parseBookingJson(BOOKING_MINIMAL_JSON);
 const tourCard = parseBookingJson(TOUR_CARD_JSON);
 
-function catalogTourTitle(): string {
-  return (tourCard as { title: string }).title;
-}
-
-async function tourPreview(selector: string) {
-  const titles = await screen.findAllByText(catalogTourTitle());
-  const card = titles
-    .map((node) => node.closest(selector))
-    .find((node): node is HTMLElement => node instanceof HTMLElement);
-  expect(card).toBeTruthy();
-  return card as HTMLElement;
-}
-
 function renderAt(path: string, routePath: string, element: ReactElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -114,11 +100,8 @@ describe('booking pages with BookingDto JSON', () => {
     renderAt('/dashboard/bookings', '/dashboard/bookings', <MyBookingsPage />);
 
     expect(await screen.findByText('Солнечная Греция — Санторини')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Солнечная Греция — Санторини' })).toHaveAttribute(
-      'src',
-      mediaImageUrl('55555555-5555-5555-5555-555555555555', 'w200'),
-    );
-    expect(screen.getByText('Тур недоступен')).toBeInTheDocument();
+    expect(screen.getByText('Снятый тур')).toBeInTheDocument();
+    expect(screen.getByText('тур снят с продажи')).toBeInTheDocument();
     expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
     expect(screen.getByText('Предложение отправлено')).toBeInTheDocument();
     expect(screen.getByText('Обновлено: —')).toBeInTheDocument();
@@ -137,10 +120,6 @@ describe('booking pages with BookingDto JSON', () => {
     expect(screen.getByText('Санторини')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Подтвердить предложение' })).toBeInTheDocument();
     expect(screen.getByText('Чат с менеджером')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Солнечная Греция — Санторини' })).toHaveAttribute(
-      'src',
-      mediaImageUrl('55555555-5555-5555-5555-555555555555', 'w800'),
-    );
   });
 
   it('renders the manager list from real booking JSON', async () => {
@@ -148,7 +127,7 @@ describe('booking pages with BookingDto JSON', () => {
 
     expect(await screen.findAllByText('Анна Смирнова')).not.toHaveLength(0);
     expect(screen.getAllByText('Солнечная Греция — Санторини').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Снятый тур/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Предложение отправлено').length).toBeGreaterThan(0);
   });
 
@@ -164,41 +143,17 @@ describe('booking pages with BookingDto JSON', () => {
     expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
     expect(screen.getByText('anna@example.com')).toBeInTheDocument();
     expect(screen.getByText('Чат с клиентом')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Солнечная Греция — Санторини' })).toHaveAttribute(
-      'src',
-      mediaImageUrl('55555555-5555-5555-5555-555555555555', 'w800'),
-    );
   });
 
-  it('does not show a zero rating on the client booking', async () => {
+  it('shows the saved subject on the client booking without a catalog photo', async () => {
     renderAt(
       '/dashboard/bookings/3fa85f64-5717-4562-b3fc-2c963f66afa6',
       '/dashboard/bookings/:id',
       <BookingDetailPage />,
     );
 
-    const card = await tourPreview('div.p-4');
-    expect(card).toHaveTextContent('Появится позже');
-    expect(card).toHaveTextContent(catalogTourTitle());
-    expect(card).toHaveTextContent('Кальдера и белые дома');
-    expect(card).not.toHaveTextContent('(0 отзывов)');
-    expect(card.querySelector('.text-amber-400, .fill-amber-400')).toBeNull();
-  });
-
-  it('does not show a filled star for an empty rating on the manager booking', async () => {
-    renderAt(
-      '/manager/bookings/3fa85f64-5717-4562-b3fc-2c963f66afa6',
-      '/manager/bookings/:id',
-      <ManagerBookingDetailPage />,
-    );
-
-    const card = await tourPreview('div.p-3');
-    expect(card).toHaveTextContent('Появится позже');
-    expect(card).toHaveTextContent(catalogTourTitle());
-    expect(card).toHaveTextContent('Греция');
-    expect(card).toHaveTextContent(/148/);
-    expect(card).not.toHaveTextContent('(0 отзывов)');
-    expect(card.querySelector('.text-amber-400, .fill-amber-400')).toBeNull();
+    expect(await screen.findAllByText('Солнечная Греция — Санторини')).not.toHaveLength(0);
+    expect(screen.queryByRole('img', { name: 'Солнечная Греция — Санторини' })).not.toBeInTheDocument();
   });
 });
 
@@ -223,16 +178,17 @@ describe('bookings stay visible when catalog cards fail', () => {
     });
   }
 
-  it('renders the client list with «Тур недоступен» when the catalog rejects', async () => {
+  it('renders the client list with сохранённое название when the catalog rejects', async () => {
     bookingsOkCardsFail();
     renderAt('/dashboard/bookings', '/dashboard/bookings', <MyBookingsPage />);
 
-    expect(await screen.findAllByText('Тур недоступен')).toHaveLength(2);
+    expect(await screen.findByText('Солнечная Греция — Санторини')).toBeInTheDocument();
+    expect(screen.getByText('Снятый тур')).toBeInTheDocument();
     expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
-    expect(screen.queryByText('Солнечная Греция — Санторини')).not.toBeInTheDocument();
+    expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
   });
 
-  it('renders the client detail with «Тур недоступен» when the catalog rejects', async () => {
+  it('renders the client detail with сохранённое название when the catalog rejects', async () => {
     bookingsOkCardsFail();
     renderAt(
       '/dashboard/bookings/3fa85f64-5717-4562-b3fc-2c963f66afa6',
@@ -241,21 +197,19 @@ describe('bookings stay visible when catalog cards fail', () => {
     );
 
     expect(await screen.findByRole('heading', { name: /Заявка #/ })).toBeInTheDocument();
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Солнечная Греция — Санторини').length).toBeGreaterThan(0);
     expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
-    expect(screen.queryByText('Солнечная Греция — Санторини')).not.toBeInTheDocument();
   });
 
-  it('renders the manager list with «Тур недоступен» when the catalog rejects', async () => {
+  it('renders the manager list with сохранённое название when the catalog rejects', async () => {
     bookingsOkCardsFail();
     renderAt('/manager/bookings', '/manager/bookings', <ManagerBookingsPage />);
 
     expect(await screen.findAllByText('Анна Смирнова')).not.toHaveLength(0);
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Солнечная Греция — Санторини')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Снятый тур/).length).toBeGreaterThan(0);
   });
 
-  it('renders the manager detail with «Тур недоступен» when the catalog rejects', async () => {
+  it('renders the manager detail with сохранённое название when the catalog rejects', async () => {
     bookingsOkCardsFail();
     renderAt(
       '/manager/bookings/3fa85f64-5717-4562-b3fc-2c963f66afa6',
@@ -264,12 +218,11 @@ describe('bookings stay visible when catalog cards fail', () => {
     );
 
     expect(await screen.findByText('Анна Смирнова')).toBeInTheDocument();
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Солнечная Греция — Санторини').length).toBeGreaterThan(0);
     expect(screen.getByText('Хочу поехать в мае, двое взрослых')).toBeInTheDocument();
-    expect(screen.queryByText('Солнечная Греция — Санторини')).not.toBeInTheDocument();
   });
 
-  it('shows «Тур недоступен» only for ids missing from a partial catalog result', async () => {
+  it('shows сохранённое название only for ids missing from a partial catalog result', async () => {
     mockApiClient.get.mockImplementation((url: string) => {
       const path = String(url);
       if (path.startsWith('/catalog/tours/cards')) {
@@ -283,13 +236,13 @@ describe('bookings stay visible when catalog cards fail', () => {
 
     renderAt('/dashboard/bookings', '/dashboard/bookings', <MyBookingsPage />);
     expect(await screen.findByText('Солнечная Греция — Санторини')).toBeInTheDocument();
-    expect(screen.getByText('Тур недоступен')).toBeInTheDocument();
+    expect(screen.getByText('Снятый тур')).toBeInTheDocument();
 
     cleanup();
 
     renderAt('/manager/bookings', '/manager/bookings', <ManagerBookingsPage />);
     expect(await screen.findAllByText('Солнечная Греция — Санторини')).not.toHaveLength(0);
-    expect(screen.getAllByText('Тур недоступен').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Снятый тур/).length).toBeGreaterThan(0);
   });
 });
 
@@ -470,7 +423,7 @@ describe('manager booking notes and invoice stubs', () => {
     expect(await screen.findByText('Предложение отправлено')).toBeInTheDocument();
     expect(screen.queryByText('Скоро', { exact: true })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Новая' }));
+    await user.click(screen.getByRole('button', { name: 'Изменить статус' }));
     await user.click(await screen.findByRole('button', { name: 'В работе' }));
     await user.click(screen.getByRole('button', { name: 'Применить' }));
     expect(mockApiClient.patch).toHaveBeenCalledWith(

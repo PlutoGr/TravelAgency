@@ -7,29 +7,28 @@ import {
   Clock,
   ArrowLeft,
   CheckCircle,
-  CreditCard,
-  ExternalLink,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { mediaImageUrl } from '@/utils/media';
 import toast from 'react-hot-toast';
 import type { Booking, BookingStatus } from '@/types';
 import {
   getBookingById,
   updateBookingStatus,
   confirmProposal,
+  bookingRemovedText,
   bookingTourTitle,
   pendingProposal,
 } from '@/api/bookings';
+import BookingSubjectBlock from '@/components/booking/BookingSubjectBlock';
 import { PageTransition } from '@/components/common';
 import { Breadcrumbs } from '@/components/layout';
 import { BookingStatusBadge } from '@/components/booking';
 import BookingThread from '@/components/chat/BookingThread';
 import ManagerShortCard from '@/components/booking/ManagerShortCard';
 import { getManagerCard, type ManagerPublicCard } from '@/api/managerCard';
-import { Card, Button, Skeleton, StarRating, Avatar } from '@/components/ui';
+import { Card, Button, Skeleton, Avatar } from '@/components/ui';
 import { useAuthStore } from '@/store/authStore';
-import { formatDateFull, formatFromMoney } from '@/utils/format';
+import { formatDateFull } from '@/utils/format';
 
 function InfoRow({
   icon: Icon,
@@ -67,92 +66,6 @@ function BookingInfoSkeleton() {
         ))}
       </div>
     </div>
-  );
-}
-
-function TourPreview({ booking }: { booking: Booking }) {
-  const tour = booking.tour;
-  if (!tour) return null;
-
-  const showPayButton =
-    tour.available !== false &&
-    (booking.status === 'proposal_sent' || booking.status === 'confirmed');
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.2 }}
-    >
-      <h3 className="mb-3 font-heading text-lg font-semibold text-dark">
-        Предложенный тур
-      </h3>
-      <Card className="overflow-hidden">
-        {tour.coverMediaFileId && (
-          <div className="relative h-48 w-full overflow-hidden">
-            <img
-              src={mediaImageUrl(tour.coverMediaFileId, 'w800')}
-              alt={tour.title}
-              className="h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-            <div className="absolute bottom-3 left-4 right-4">
-              <p className="text-lg font-heading font-bold text-white drop-shadow">
-                {formatFromMoney(tour.priceFrom ?? tour.price, tour.currency)}
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="p-4 space-y-3">
-          <div>
-            <h4 className="font-heading text-base font-semibold text-dark">
-              {tour.title}
-            </h4>
-            <p className="mt-1 text-sm text-warm-gray">
-              {[tour.city, tour.country].filter(Boolean).join(', ')}
-              {[tour.city, tour.country].some(Boolean) ? ' · ' : ''}
-              {tour.duration} дн.
-            </p>
-          </div>
-
-          {tour.rating > 0 ? (
-            <div className="flex items-center gap-2">
-              <StarRating rating={tour.rating} size="sm" />
-              <span className="text-sm font-medium text-dark">
-                {tour.rating}
-              </span>
-              {tour.reviewCount > 0 && (
-                <span className="text-xs text-warm-gray">
-                  ({tour.reviewCount} отзывов)
-                </span>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-warm-gray">Появится позже</p>
-          )}
-
-          <p className="text-sm text-dark/70 line-clamp-2">
-            {tour.shortDescription}
-          </p>
-
-          <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-            {tour.available !== false && (
-              <Link to={`/tours/${tour.id}`}>
-                <Button variant="secondary" size="sm" leftIcon={<ExternalLink size={16} />}>
-                  Подробнее
-                </Button>
-              </Link>
-            )}
-            {showPayButton && (
-              <Button variant="primary" size="sm" leftIcon={<CreditCard size={16} />}>
-                Оплатить
-              </Button>
-            )}
-          </div>
-        </div>
-      </Card>
-    </motion.div>
   );
 }
 
@@ -300,8 +213,9 @@ export default function BookingDetailPage() {
                 transition={{ delay: 0.1 }}
               >
                 <Card className="divide-y divide-sand p-5">
-                  <InfoRow icon={MapPin} label="Тур">
+                  <InfoRow icon={MapPin} label="Предмет">
                     {bookingTourTitle(booking)}
+                    {bookingRemovedText(booking) ? ` · ${bookingRemovedText(booking)}` : ''}
                   </InfoRow>
                   {booking.assignedManagerId && (
                     <button
@@ -355,7 +269,7 @@ export default function BookingDetailPage() {
                 )}
               </motion.div>
 
-              {booking.tour && <TourPreview booking={booking} />}
+              <BookingSubjectBlock booking={booking} />
 
               <motion.div
                 initial={{ opacity: 0 }}

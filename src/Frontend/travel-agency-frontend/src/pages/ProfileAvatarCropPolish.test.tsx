@@ -21,7 +21,8 @@ import type { User } from '@/types';
 vi.mock('@/api/clientCards', () => ({
   getClientCard: vi.fn(),
   addClientNote: vi.fn(),
-  clientBookingTitles: vi.fn(async () => new Map()),
+  clientBookingTitles: vi.fn(() => new Map()),
+  clientBookingRemovedText: vi.fn(() => null),
   clientNoteFieldError: () => null,
 }));
 
