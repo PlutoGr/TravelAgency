@@ -1,6 +1,5 @@
 import { apiClient } from './client';
 import { getSupplyHotel, type HotelCard } from './supplyHotels';
-import { httpStatus } from './httpError';
 
 export interface FavoriteHotel {
   hotelId: string;
@@ -44,15 +43,14 @@ function fromCard(card: HotelCard): FavoriteHotel {
 async function loadHotel(hotelId: string): Promise<FavoriteHotel> {
   try {
     return fromCard(await getSupplyHotel(hotelId));
-  } catch (error) {
-    if (httpStatus(error) === 404) return fallbackHotel(hotelId);
-    throw error;
+  } catch {
+    return fallbackHotel(hotelId);
   }
 }
 
 /**
  * Избранное: id отеля из Booking, карточка из Supplier.
- * Нет пакетного метода: карточки грузятся по одному, 404 даёт запасную запись.
+ * Нет пакетного метода: карточки грузятся по одному, ошибка одной карточки даёт запасную запись.
  */
 export async function getFavorites(): Promise<FavoriteHotel[]> {
   const { data } = await apiClient.get<FavoriteDto[]>('/favorites');

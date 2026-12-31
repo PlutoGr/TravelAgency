@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -94,6 +94,11 @@ export default function TourCatalogPage() {
   const countryName = countriesQuery.data?.find((item) => item.id === countryId)?.name;
   const totalPages = hotelsQuery.data ? Math.max(1, Math.ceil(hotelsQuery.data.total / hotelsQuery.data.pageSize)) : 1;
 
+  useEffect(() => {
+    if (!hotelsQuery.data) return;
+    if (page > totalPages) patchParams({ page: String(totalPages) }, false);
+  }, [hotelsQuery.data, page, totalPages, patchParams]);
+
   return (
     <PageTransition>
       <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
@@ -186,8 +191,16 @@ export default function TourCatalogPage() {
               </Button>
             </div>
           )}
-          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length === 0 && (
+          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length === 0 && hotelsQuery.data.total === 0 && (
             <p className="text-sm text-warm-gray">{EMPTY_CATALOG_RESULTS}</p>
+          )}
+          {canLoad && hotelsQuery.data && hotelsQuery.data.items.length === 0 && hotelsQuery.data.total > 0 && (
+            <div className="space-y-4">
+              <p className="text-sm text-warm-gray">На этой странице отелей нет.</p>
+              <Button variant="secondary" onClick={() => patchParams({ page: String(totalPages) }, false)}>
+                К последней странице
+              </Button>
+            </div>
           )}
           {canLoad && hotelsQuery.data && hotelsQuery.data.items.length > 0 && (
             <>

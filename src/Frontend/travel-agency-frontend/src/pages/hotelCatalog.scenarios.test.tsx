@@ -229,4 +229,24 @@ describe('каталог отелей', () => {
     expect(last?.resortId).toBeUndefined();
     expect(last?.resortId).not.toBe(RESORT_HURGHADA);
   });
+
+  it('страница дальше последней возвращает к доступной выдаче', async () => {
+    vi.mocked(listSupplyHotels).mockImplementation(async (query) => {
+      if ((query.page ?? 1) > 2) {
+        return { items: [], total: 21, page: query.page ?? 1, pageSize: 20 };
+      }
+      return {
+        items: [hotelListItem()],
+        total: 21,
+        page: query.page ?? 1,
+        pageSize: 20,
+      };
+    });
+
+    renderCatalog(`/tours?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}&page=9`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }));
+    });
+  });
 });

@@ -467,6 +467,22 @@ describe('страница отеля', () => {
     await user.click(screen.getByRole('button', { name: 'Оставить заявку' }));
     expect(useUIStore.getState().isAuthModalOpen).toBe(true);
     expect(createBooking).not.toHaveBeenCalled();
+    useUIStore.setState({ isAuthModalOpen: false });
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: {
+        id: 'client-1',
+        email: 'client@example.com',
+        firstName: 'Анна',
+        lastName: 'Клиент',
+        phone: '',
+        role: 'client',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Отправить заявку' })).toBeInTheDocument();
+    expect(useUIStore.getState().authIntent).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Отмена' }));
 
     useAuthStore.setState({
       isAuthenticated: true,
@@ -540,6 +556,32 @@ describe('страница отеля', () => {
     expect(startSupplySearch).not.toHaveBeenCalled();
     expect(addDaysIso('2026-06-15', 366)).toBe('2027-06-16');
     expect(MEAL_AI).toBeTruthy();
+  });
+
+  it('пустой возраст ребёнка и отсутствие города не отправляют поиск', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    await screen.findByRole('heading', { name: 'Sunrise Resort' });
+    await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
+    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    expect(await screen.findByText('Укажите возраст ребёнка')).toBeInTheDocument();
+    expect(startSupplySearch).not.toHaveBeenCalled();
+  });
+
+  it('без города вылета поиск не уходит и показывает ошибку поля', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    vi.mocked(getSupplyDictionary).mockImplementation(async (kind) => {
+      if (kind === 'countries') return countries;
+      if (kind === 'departure-cities') return [];
+      if (kind === 'meals') return meals;
+      return [];
+    });
+    renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}`);
+    await screen.findByRole('heading', { name: 'Sunrise Resort' });
+    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    const cityMessages = await screen.findAllByText('Выберите город вылета');
+    expect(cityMessages.some((node) => node.classList.contains('text-terracotta'))).toBe(true);
+    expect(startSupplySearch).not.toHaveBeenCalled();
   });
 
   it('ТК-9: заявка без комментария тоже уходит один раз', async () => {

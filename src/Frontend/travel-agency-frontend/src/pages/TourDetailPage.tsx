@@ -31,7 +31,7 @@ import {
 
 const POLL_MS = 1500;
 
-type FieldErrors = Partial<Record<'dateFrom' | 'dateTo' | 'nights' | 'adults' | 'children' | 'country', string>>;
+type FieldErrors = Partial<Record<'dateFrom' | 'dateTo' | 'nights' | 'adults' | 'children' | 'country' | 'city', string>>;
 
 function DetailSkeleton() {
   return (
@@ -49,6 +49,10 @@ export default function TourDetailPage() {
   const navigate = useNavigate();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const openAuthModal = useUIStore((s) => s.openAuthModal);
+  const authIntent = useUIStore((s) => s.authIntent);
+  const isAuthModalOpen = useUIStore((s) => s.isAuthModalOpen);
+  const clearAuthIntent = useUIStore((s) => s.clearAuthIntent);
+  const pendingGuestAction = useRef<{ kind: 'actualize' | 'book'; offerId: string } | null>(null);
   const { toggleFavorite, isFavorite } = useFavoritesStore();
 
   const queryCountryId = searchParams.get('countryId') ?? '';
@@ -102,8 +106,10 @@ export default function TourDetailPage() {
   const [emptySearch, setEmptySearch] = useState(false);
   const submittedParty = useRef<{ adults: number; childAges: number[] } | null>(null);
   const searchGen = useRef(0);
+  const actualizeGen = useRef(0);
   const cursorRef = useRef<string | undefined>(undefined);
   const completedRef = useRef(false);
+  const [actualizingId, setActualizingId] = useState<string | null>(null);
 
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [actualize, setActualize] = useState<ActualizeResult | null>(null);
@@ -134,6 +140,7 @@ export default function TourDetailPage() {
     const nightsB = Number(nightsTo);
     const adultsN = Number(adults);
     if (!countryId) next.country = 'Выберите страну';
+    if (!departureCityId) next.city = 'Выберите город вылета';
     if (!dateFrom || dateFrom < today) next.dateFrom = 'Дата вылета не раньше сегодняшнего дня';
     if (!dateTo || dateTo < dateFrom) next.dateTo = 'Дата «по» должна быть не раньше даты «с»';
     if (dateFrom && daysBetween(today, dateFrom) > 365) next.dateFrom = 'Дата не дальше 365 дней';
@@ -142,13 +149,16 @@ export default function TourDetailPage() {
       next.nights = 'Число ночей от 1 до 30';
     }
     if (!Number.isInteger(adultsN) || adultsN < 1 || adultsN > 6) next.adults = 'Взрослых от 1 до 6';
+    if (childAges.some((value) => value.trim() === '')) {
+      next.children = 'Укажите возраст ребёнка';
+    }
     const ages = childAges.map((value) => Number(value));
     if (ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) {
       next.children = 'Возраст ребёнка от 0 до 17';
     }
     if (childAges.length > 3) next.children = 'Не больше трёх детей';
     setErrors(next);
-    if (Object.keys(next).length > 0 || !departureCityId) return null;
+    if (Object.keys(next).length > 0) return null;
     return {
       departureCityId,
       countryId,
@@ -210,6 +220,8 @@ export default function TourDetailPage() {
     setProgress(0);
     setSearchError(null);
     setEmptySearch(false);
+    actualizeGen.current += 1;
+    setActualizingId(null);
     setActualize(null);
     setSelectedOfferId(null);
     setBookingOffer(null);
@@ -240,32 +252,45 @@ export default function TourDetailPage() {
 
   async function onActualize(offer: SearchOffer) {
     if (!isAuthenticated) {
+      pendingGuestAction.current = { kind: 'actualize', offerId: offer.offerId };
       openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
       return;
     }
+    const gen = ++actualizeGen.current;
     setSelectedOfferId(offer.offerId);
     setActualize(null);
     setActualizeError(null);
     setPriceConfirm(false);
+    setActualizingId(offer.offerId);
+    setBookingOpen(false);
     try {
       const result = await actualizeSupplyOffer(offer.offerId);
+      if (actualizeGen.current !== gen) return;
       setActualize(result);
+      if (result.status === 'PriceChanged' || result.status === 'NotAvailable' || result.availability === 'none') {
+        setBookingOpen(false);
+      }
     } catch (error) {
+      if (actualizeGen.current !== gen) return;
       const status = httpStatus(error);
       if (status === 404) setActualizeError('предложение устарело, повторите поиск');
       else if (status === 429) setActualizeError('Превышен лимит уточнений, попробуйте позже');
       else setActualizeError('Не удалось уточнить цену. Можно повторить.');
+    } finally {
+      if (actualizeGen.current === gen) setActualizingId(null);
     }
   }
 
   function offerBlocked(offer: SearchOffer): boolean {
     if (offer.availability === 'none') return true;
+    if (actualizingId === offer.offerId) return true;
     if (selectedOfferId !== offer.offerId || !actualize) return false;
     return actualize.status === 'NotAvailable' || actualize.availability === 'none';
   }
 
   function onBook(offer: SearchOffer) {
     if (!isAuthenticated) {
+      pendingGuestAction.current = { kind: 'book', offerId: offer.offerId };
       openAuthModal('login', { type: 'request', tourId: id, offerId: offer.offerId });
       return;
     }
@@ -284,6 +309,14 @@ export default function TourDetailPage() {
   async function submitBooking() {
     const offer = bookingOffer ?? selectedOffer;
     if (!offer || submitting.current) return;
+    if (offerBlocked(offer)) {
+      setBookingOpen(false);
+      return;
+    }
+    if (selectedOfferId === offer.offerId && actualize?.status === 'PriceChanged' && !priceConfirm) {
+      setBookingOpen(false);
+      return;
+    }
     const party = submittedParty.current;
     if (!party) return;
     submitting.current = true;
@@ -313,6 +346,22 @@ export default function TourDetailPage() {
       setBookingSubmitting(false);
     }
   }
+
+  useEffect(() => {
+    if (!isAuthenticated || isAuthModalOpen) return;
+    if (authIntent?.type !== 'request' || authIntent.tourId !== id) return;
+    const offerId = authIntent.offerId;
+    const offer = offers.find((item) => item.offerId === offerId) ?? null;
+    if (!offer) return;
+    const pending = pendingGuestAction.current;
+    pendingGuestAction.current = null;
+    clearAuthIntent();
+    if (pending?.kind === 'actualize' || !pending) {
+      void onActualize(offer);
+      return;
+    }
+    onBook(offer);
+  }, [isAuthenticated, isAuthModalOpen, authIntent, id, offers, clearAuthIntent]);
 
   if (!isGuid(id) || (hotelQuery.isError && httpStatus(hotelQuery.error) === 404)) {
     return (
@@ -451,6 +500,7 @@ export default function TourDetailPage() {
               onChange={setDepartureCityId}
               options={(citiesQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
             />
+            {errors.city && <p className="text-sm text-terracotta sm:col-span-2">{errors.city}</p>}
             <div>
               <p className="mb-1.5 text-xs font-medium text-primary">Дата вылета с</p>
               <DateField id="date-from" ariaLabel="Дата вылета с" value={dateFrom} minDate={today} onChange={(value) => setDateFrom(value ?? today)} />
