@@ -77,7 +77,7 @@ function CatalogFields({
 
   return (
     <div className="space-y-3">
-      <div className={!inline ? 'grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(24rem,1.6fr)] xl:items-start' : 'space-y-3'}>
+      <div className={!inline ? 'grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(22rem,1.6fr)] lg:items-start' : 'space-y-3'}>
         <div className={!inline ? 'min-w-0' : undefined}>
           <FilterGroup
             title="Направление"
@@ -168,7 +168,7 @@ function CatalogFields({
           <div className="space-y-3">
             <div>
               <p className="mb-1.5 text-xs font-medium text-primary">Звёзды</p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-end gap-2">
                 {[
                   { value: '', label: 'Любые' },
                   { value: '3', label: '3★' },
@@ -178,6 +178,7 @@ function CatalogFields({
                   <ChoiceChip
                     key={item.label}
                     pressed={value.stars === item.value}
+                    className="min-h-[50px]"
                     onClick={() => onChange({ ...value, stars: item.value, page: 1 })}
                   >
                     {item.label}

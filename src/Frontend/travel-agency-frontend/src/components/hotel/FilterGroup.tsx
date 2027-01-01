@@ -32,21 +32,28 @@ export default function FilterGroup({ title, summary, expanded, onToggle, childr
           onToggle();
         }}
         className={clsx(
-          'flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] border px-3 py-2 text-left',
+          'flex w-full items-center justify-between gap-3 text-left',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-          expanded ? 'border-primary bg-primary/5' : 'border-sand bg-white hover:border-warm-gray',
+          expanded
+            ? 'min-h-11 rounded-[12px] px-0 py-1'
+            : 'min-h-11 rounded-[12px] border border-sand bg-white px-3 py-2 hover:border-warm-gray',
         )}
       >
-        <span className="min-w-0">
-          <span className="block text-xs font-medium text-primary">{title}</span>
-          <span className="block truncate text-sm text-dark">{summary}</span>
-        </span>
+        {expanded ? (
+          <span className="text-sm font-medium text-primary">{title}</span>
+        ) : (
+          <span className="min-w-0">
+            <span className="block text-xs font-medium text-primary">{title}</span>
+            <span className="block truncate text-sm text-dark">{summary}</span>
+          </span>
+        )}
         <ChevronDown
           size={18}
+          aria-hidden="true"
           className={clsx('shrink-0 text-warm-gray transition-transform', expanded && 'rotate-180')}
         />
       </button>
-      <div id={panelId} hidden={!expanded} className={expanded ? 'mt-3' : undefined}>
+      <div id={panelId} hidden={!expanded} className={expanded ? 'mt-2' : undefined}>
         {expanded ? children : null}
       </div>
     </section>

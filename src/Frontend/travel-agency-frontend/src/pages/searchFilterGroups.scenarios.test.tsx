@@ -208,6 +208,10 @@ describe('группы фильтров поиска отелей', () => {
     expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'true');
     expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'false');
     expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
+    expect(groupHeader('Направление')).toHaveAccessibleName('Направление');
+    expect(groupHeader('Когда')).toHaveAccessibleName('Когда');
+    expect(groupHeader('Направление')).not.toHaveTextContent(/Москва/);
+    expect(groupHeader('Когда')).not.toHaveTextContent(/любая длительность/);
     expect(groupHeader('Кто едет')).toHaveTextContent(/2 взрослых/);
     expect(groupHeader('Отель')).toHaveTextContent(/любые звёзды/);
     expect(groupHeader('Отель')).toHaveTextContent(/любое питание/);
@@ -262,8 +266,12 @@ describe('группы фильтров поиска отелей', () => {
 
     await user.click(groupHeader('Отель'));
     expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupHeader('Отель')).toHaveAccessibleName('Отель');
+    expect(groupHeader('Отель')).not.toHaveTextContent(/любые звёзды/);
     await user.click(groupHeader('Кто едет'));
     expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupHeader('Кто едет')).toHaveAccessibleName('Кто едет');
+    expect(groupHeader('Кто едет')).not.toHaveTextContent(/2 взрослых/);
     expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'true');
     await user.click(groupHeader('Отель'));
     expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
@@ -328,6 +336,7 @@ describe('группы фильтров поиска отелей', () => {
     await user.click(screen.getByRole('button', { name: /Фильтры/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
     expect(within(sheet).getByRole('button', { name: /^Направление/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Направление' })).toHaveAccessibleName('Направление');
     expect(within(sheet).getByRole('button', { name: /^Когда/ })).toHaveAttribute('aria-expanded', 'false');
     expect(within(sheet).getByRole('button', { name: /^Кто едет/ })).toHaveAttribute('aria-expanded', 'false');
     expect(within(sheet).getByRole('button', { name: /^Отель/ })).toHaveAttribute('aria-expanded', 'false');
@@ -370,6 +379,8 @@ describe('группы фильтров поиска отелей', () => {
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
     expect(groupHeader('Поездка')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupHeader('Поездка')).toHaveAccessibleName('Поездка');
+    expect(groupHeader('Поездка')).not.toHaveTextContent(/Москва/);
     expect(groupHeader('Питание')).toHaveAttribute('aria-expanded', 'false');
     expect(groupHeader('Питание')).toHaveTextContent(/любое питание/);
     expectLabelAbove('Откуда');
@@ -380,6 +391,8 @@ describe('группы фильтров поиска отелей', () => {
 
     await user.click(groupHeader('Питание'));
     expect(groupHeader('Питание')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupHeader('Питание')).toHaveAccessibleName('Питание');
+    expect(groupHeader('Питание')).not.toHaveTextContent(/любое питание/);
     await user.click(screen.getByRole('button', { name: 'Всё включено' }));
     expect(startSupplySearch).not.toHaveBeenCalled();
     expect(screen.getByTestId('url').textContent).toContain(`meals=${MEAL_AI}`);
@@ -405,6 +418,7 @@ describe('группы фильтров поиска отелей', () => {
     await user.click(screen.getByRole('button', { name: /Фильтры/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
     expect(within(sheet).getByRole('button', { name: /^Поездка/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Поездка' })).toHaveAccessibleName('Поездка');
     expect(within(sheet).getByRole('button', { name: /^Питание/ })).toHaveAttribute('aria-expanded', 'false');
     expectLabelAbove('Даты и ночи', sheet);
     await user.click(within(sheet).getByRole('button', { name: /^Питание/ }));
@@ -462,9 +476,12 @@ describe('группы фильтров поиска отелей', () => {
     hotel.focus();
     await user.keyboard('{Enter}');
     expect(hotel).toHaveAttribute('aria-expanded', 'true');
+    expect(hotel).toHaveAccessibleName('Отель');
+    expect(hotel).not.toHaveTextContent(/любые звёзды/);
     expect(hotel).toHaveFocus();
     await user.keyboard(' ');
     expect(hotel).toHaveAttribute('aria-expanded', 'false');
+    expect(hotel).toHaveTextContent(/любые звёзды/);
     expect(hotel).toHaveFocus();
     expect(hotel).toHaveAttribute('aria-controls');
   });
