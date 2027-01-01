@@ -1,10 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import SearchPopup from '@/components/common/SearchPopup';
-import { useWideScreen } from '@/components/common/useWideScreen';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
-import { guestsLabel } from '@/utils/hotelSearchQuery';
 import ChoiceChip from './ChoiceChip';
-import SearchFieldButton from './SearchFieldButton';
 
 interface GuestsFieldProps {
   adults: number;
@@ -13,10 +8,7 @@ interface GuestsFieldProps {
   mealOptions: SupplyDictionaryItem[];
   showMeals?: boolean;
   catalogHint?: boolean;
-  inline?: boolean;
   onChange: (next: { adults: number; childAges: number[]; meals: string[] }) => void;
-  onClosed?: () => void;
-  dismissKey?: number;
 }
 
 export default function GuestsField({
@@ -24,51 +16,12 @@ export default function GuestsField({
   childAges,
   meals,
   mealOptions,
-  showMeals = true,
+  showMeals = false,
   catalogHint = false,
-  inline = false,
   onChange,
-  onClosed,
-  dismissKey,
 }: GuestsFieldProps) {
-  const wide = useWideScreen();
-  const popupId = useId();
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const dismissSeen = useRef(dismissKey);
-  const label = showMeals && catalogHint ? 'Туристы и питание' : 'Туристы';
-
-  function close() {
-    setOpen(false);
-    buttonRef.current?.focus();
-    onClosed?.();
-  }
-
-  function toggle() {
-    if (open) {
-      close();
-      return;
-    }
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (dismissKey === undefined || dismissSeen.current === dismissKey) return;
-    dismissSeen.current = dismissKey;
-    setOpen(false);
-  }, [dismissKey]);
-
-  const mealText =
-    meals.length === 0
-      ? 'любое питание'
-      : mealOptions
-          .filter((item) => meals.includes(item.id))
-          .map((item) => item.name)
-          .join(', ');
-
-  const panel = (
-    <div className="space-y-4 p-2">
+  return (
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-dark">Взрослые</span>
         <div className="flex items-center gap-2">
@@ -164,27 +117,7 @@ export default function GuestsField({
           </div>
         </div>
       ) : null}
-      {catalogHint ? (
-        <p className="text-xs text-warm-gray">Учитываются при поиске предложений в отеле</p>
-      ) : null}
-    </div>
-  );
-
-  return (
-    <div ref={anchorRef} className="min-w-0">
-      <SearchFieldButton
-        ref={buttonRef}
-        label={label}
-        value={showMeals ? `${guestsLabel(adults, childAges)}, ${mealText}` : guestsLabel(adults, childAges)}
-        aria-expanded={open}
-        onClick={toggle}
-      />
-      {open && inline ? <div className="mt-2 rounded-[16px] border border-sand bg-cream">{panel}</div> : null}
-      {open && !inline ? (
-        <SearchPopup id={popupId} wide={wide} anchorRef={anchorRef} dialog label={label} onClose={close}>
-          {panel}
-        </SearchPopup>
-      ) : null}
+      {catalogHint ? <p className="text-xs text-warm-gray">Учитываются при поиске предложений в отеле</p> : null}
     </div>
   );
 }

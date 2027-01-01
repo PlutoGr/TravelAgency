@@ -351,7 +351,9 @@ describe('карточки фильтров поиска отелей', () => {
     });
     await user.keyboard('{Escape}');
     expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'false');
-    expect(card('Звёзды')).toHaveFocus();
+    await waitFor(() => {
+      expect(card('Звёзды')).toHaveFocus();
+    });
 
     card('Звёзды').focus();
     await user.keyboard(' ');

@@ -358,17 +358,6 @@ export function guestsLabel(adults: number, childAges: number[]): string {
   return `${adultText}, ${count} ${childWord}`;
 }
 
-export function extraCatalogFilterCount(state: CatalogSearchState, today = moscowToday()): number {
-  let count = 0;
-  if (state.resortId) count += 1;
-  if (state.stars) count += 1;
-  if (state.nightsBucket) count += 1;
-  if (state.weekFrom !== nearestCatalogWeek(today).monday) count += 1;
-  if (state.adults !== DEFAULT_ADULTS || state.childAges.length > 0) count += 1;
-  if (state.meals.length > 0) count += 1;
-  return count;
-}
-
 export function resetCatalogExtras(state: CatalogSearchState, today = moscowToday()): CatalogSearchState {
   return {
     ...state,
