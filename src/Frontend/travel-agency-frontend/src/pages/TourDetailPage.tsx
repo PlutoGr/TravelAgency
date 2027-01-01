@@ -525,7 +525,6 @@ export default function TourDetailPage() {
             value={state}
             cities={citiesQuery.data ?? []}
             meals={mealsQuery.data ?? []}
-            countryName={hotel.country}
             onChange={(next) => applyState(next)}
             onSearch={(next) => void runSearch(next && 'countryId' in next ? next : state)}
             onReset={onReset}

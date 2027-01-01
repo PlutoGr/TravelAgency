@@ -56,8 +56,13 @@ function renderCatalog(path = '/tours') {
   );
 }
 
+async function openCard(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const button = screen.getByRole('button', { name: new RegExp(`^${name}:`) });
+  if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
+}
+
 async function choose(user: ReturnType<typeof userEvent.setup>, field: string, option: string) {
-  await user.click(screen.getByRole('button', { name: new RegExp(`^${field}:`) }));
+  await openCard(user, field);
   await user.click(screen.getByRole('button', { name: option }));
 }
 
@@ -104,21 +109,16 @@ describe('каталог отелей', () => {
     renderCatalog();
 
     expect(await screen.findByRole('heading', { name: 'Каталог отелей' })).toBeInTheDocument();
+    await openCard(user, 'Куда');
     expect(await screen.findByRole('button', { name: 'Турция' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Турция' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Курорт:/ })).toBeEnabled();
-    });
-    await user.click(screen.getByRole('button', { name: /^Курорт:/ }));
+    await openCard(user, 'Курорт и страны');
     expect(screen.getByRole('button', { name: 'Анталья' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Хургада' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Анталья' }));
     await choose(user, 'Откуда', 'Москва');
-    await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
+    await openCard(user, 'Когда');
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
-    if (!screen.queryByRole('button', { name: '6–8 ночей' })) {
-      await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
-    }
     await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
 
     await waitFor(() => {
@@ -168,6 +168,7 @@ describe('каталог отелей', () => {
     renderCatalog(`/tours?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     expect(await screen.findByText('Загрузка отелей')).toBeInTheDocument();
 
+    await openCard(user, 'Куда');
     await user.click(screen.getByRole('button', { name: 'Египет' }));
     expect(await screen.findByRole('heading', { name: 'Nile Palace' })).toBeInTheDocument();
 
@@ -212,6 +213,7 @@ describe('каталог отелей', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
+    await openCard(user, 'Куда');
     await user.click(screen.getByRole('button', { name: 'Египет' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenLastCalledWith(

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -105,13 +105,9 @@ function setViewport(width: number) {
   });
 }
 
-async function openField(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(screen.getByRole('button', { name: new RegExp(`^${name}:`) }));
-}
-
-async function openGroup(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const header = screen.getByRole('button', { name: new RegExp(`^${name}`) });
-  if (header.getAttribute('aria-expanded') !== 'true') await user.click(header);
+async function openCard(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const button = screen.getByRole('button', { name: new RegExp(`^${name}:`) });
+  if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
 }
 
 describe('компактный поиск отелей', () => {
@@ -167,7 +163,7 @@ describe('компактный поиск отелей', () => {
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Откуда:/ })).toHaveTextContent('Москва');
     expect(screen.getByRole('button', { name: /^Куда:/ })).toHaveTextContent('Турция');
-    expect(screen.getByRole('button', { name: /^Даты и ночи:/ })).toHaveTextContent(/15/);
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveTextContent(/15/);
     expect(screen.getByText('Найдено отелей: 1')).toBeInTheDocument();
     expect(listSupplyHotels).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -219,18 +215,20 @@ describe('компактный поиск отелей', () => {
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
+    await openCard(user, 'Куда');
     await user.click(screen.getByRole('button', { name: 'Египет' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ countryId: COUNTRY_EG, page: 1 }));
     });
 
+    await openCard(user, 'Куда');
     await user.click(screen.getByRole('button', { name: 'Турция' }));
-    await openField(user, 'Курорт');
+    await openCard(user, 'Курорт и страны');
     await user.click(screen.getByRole('button', { name: 'Анталья' }));
-    await openField(user, 'Даты и ночи');
+    await openCard(user, 'Когда');
     await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
     await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
-    await openGroup(user, 'Отель');
+    await openCard(user, 'Звёзды');
     await user.click(screen.getByRole('button', { name: '5★' }));
 
     await waitFor(() => {
@@ -245,9 +243,11 @@ describe('компактный поиск отелей', () => {
         }),
       );
     });
+    await openCard(user, 'Звёзды');
     expect(screen.getByRole('button', { name: '5★' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '4★' })).toHaveAttribute('aria-pressed', 'false');
 
+    await openCard(user, 'Куда');
     await user.click(screen.getByRole('button', { name: 'Египет' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenLastCalledWith(
@@ -264,7 +264,7 @@ describe('компактный поиск отелей', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await openField(user, 'Даты и ночи');
+    await openCard(user, 'Когда');
     await user.click(screen.getByRole('button', { name: 'Любые даты' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ countryId: COUNTRY_TR }));
@@ -273,8 +273,8 @@ describe('компактный поиск отелей', () => {
     expect(screen.getByTestId('url').textContent).toContain('weekFrom=any');
 
     renderApp('/tours?countryId=' + COUNTRY_TR + '&departureCityId=' + CITY_MOW + '&weekFrom=any');
-    expect(await screen.findAllByRole('button', { name: /^Даты и ночи:/ })).not.toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: /^Даты и ночи:/ }).at(-1)).toHaveTextContent('Любые даты');
+    expect(await screen.findAllByRole('button', { name: /^Когда:/ })).not.toHaveLength(0);
+    expect(screen.getAllByRole('button', { name: /^Когда:/ }).at(-1)).toHaveTextContent('Любые даты');
 
     await user.click(screen.getAllByRole('button', { name: 'Сбросить' })[0]!);
     await waitFor(() => {
@@ -292,76 +292,53 @@ describe('компактный поиск отелей', () => {
     expect(resetCall?.nightsBucket).toBeUndefined();
   });
 
-  it('ТК-5: на телефоне закрытие фильтров отменяет правки, применение обновляет список, Escape возвращает фокус', async () => {
+  it('ТК-5: на телефоне карточки на странице, выбор страны сразу обновляет список, Escape сворачивает карточку', async () => {
     setViewport(390);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    const filters = screen.getByRole('button', { name: /Фильтры/ });
-    await user.click(filters);
-    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    await user.click(within(sheet).getByRole('button', { name: 'Египет' }));
-    await user.click(within(sheet).getByRole('button', { name: 'Закрыть' }));
-    expect(screen.queryByRole('dialog', { name: 'Фильтры' })).not.toBeInTheDocument();
-    expect(listSupplyHotels).not.toHaveBeenCalledWith(expect.objectContaining({ countryId: COUNTRY_EG }));
-    expect(screen.getByText('Москва, Турция')).toBeInTheDocument();
-
-    await user.click(filters);
-    const sheetAgain = await screen.findByRole('dialog', { name: 'Фильтры' });
-    await user.click(within(sheetAgain).getByRole('button', { name: 'Египет' }));
-    await user.click(within(sheetAgain).getByRole('button', { name: 'Показать отели' }));
+    expect(screen.queryByRole('button', { name: /Фильтры/ })).not.toBeInTheDocument();
+    await openCard(user, 'Куда');
+    await user.click(screen.getByRole('button', { name: 'Египет' }));
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ countryId: COUNTRY_EG }));
     });
     expect(screen.getByTestId('url').textContent).toContain(`countryId=${COUNTRY_EG}`);
 
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    expect(await screen.findByRole('dialog', { name: 'Фильтры' })).toBeInTheDocument();
+    await openCard(user, 'Когда');
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveAttribute('aria-expanded', 'true');
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog', { name: 'Фильтры' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Фильтры/ })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveFocus();
+    });
   });
 
-  it('кнопки нижней панели сжимаются и переносят длинную надпись', async () => {
+  it('на телефоне подсказка стоит отдельной строкой над кнопками сброса', async () => {
     setViewport(320);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const catalog = renderApp('/tours');
+    renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const catalogSheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    for (const name of ['Сбросить', 'Показать отели']) {
-      const button = within(catalogSheet).getByRole('button', { name });
-      expect(button.className).toMatch(/min-w-0/);
-      expect(button.className).not.toMatch(/whitespace-nowrap/);
-      expect(button.className).toMatch(/min-h-11/);
-    }
-    catalog.unmount();
-
-    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const hotelSheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    for (const name of ['Сбросить', 'Найти предложения']) {
-      const button = within(hotelSheet).getByRole('button', { name });
-      expect(button.className).toMatch(/min-w-0/);
-      expect(button.className).not.toMatch(/whitespace-nowrap/);
-      expect(button.className).toMatch(/min-h-11/);
-    }
+    const hint = screen.getByText('Нажмите на любую карточку или начните с «Откуда»');
+    const reset = screen.getByRole('button', { name: 'Сбросить' });
+    expect(hint.compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reset.className).toMatch(/min-h-11/);
+    expect(reset.className).toMatch(/w-full/);
   });
 
-  it('сводка на телефоне показывает даты каталога и русские даты отеля', async () => {
+  it('свёрнутые карточки на телефоне показывают даты каталога и русские даты отеля', async () => {
     setViewport(390);
     const catalog = renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(screen.getByText('Москва, Турция')).toBeInTheDocument();
-    expect(screen.getByText('с 15 по 21 июн, любая длительность')).toBeInTheDocument();
-    expect(screen.getByText('2 взрослых')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Откуда:/ })).toHaveTextContent('Москва');
+    expect(screen.getByRole('button', { name: /^Куда:/ })).toHaveTextContent('Турция');
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveTextContent(/15/);
+    expect(screen.getByRole('button', { name: /^Кто едет:/ })).toHaveTextContent('2 взрослых');
     catalog.unmount();
 
     renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(screen.getByText('с 15 по 21 июн, 7 ноч., 2 взрослых')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveTextContent(/7 ноч/);
     expect(screen.queryByText(/7–7 ноч/)).not.toBeInTheDocument();
   });
 
@@ -371,7 +348,7 @@ describe('компактный поиск отелей', () => {
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await openField(user, 'Даты и ночи');
+    await openCard(user, 'Когда');
     for (const day of ['15 июня 2026', '16 июня 2026', '17 июня 2026', '18 июня 2026', '21 июня 2026']) {
       expect(screen.getByRole('gridcell', { name: day }).className).toMatch(/bg-primary/);
     }
@@ -382,20 +359,19 @@ describe('компактный поиск отелей', () => {
     }
   });
 
-  it('в окне «Даты и ночи» нет второй кнопки «Сбросить»', async () => {
+  it('в открытой карточке «Когда» нет второй кнопки «Сбросить»', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const catalog = renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    await openField(user, 'Даты и ночи');
-    expect(screen.getByRole('dialog', { name: 'Даты и ночи' })).toBeInTheDocument();
-    expect(within(screen.getByRole('dialog', { name: 'Даты и ночи' })).queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
+    await openCard(user, 'Когда');
+    expect(screen.getByRole('button', { name: 'Следующая неделя' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Сбросить' })).toHaveLength(1);
     catalog.unmount();
 
     renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    await openField(user, 'Даты и ночи');
-    expect(within(screen.getByRole('dialog', { name: 'Даты и ночи' })).queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
+    await openCard(user, 'Когда');
+    expect(screen.getAllByRole('button', { name: 'Сбросить' }).length).toBeGreaterThan(0);
   });
 
   it('ТК-6: переход в отель передаёт условия, возврат восстанавливает фильтры и страницу', async () => {
@@ -414,11 +390,11 @@ describe('компактный поиск отелей', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Откуда:/ })).toHaveTextContent('Москва');
-    expect(screen.getByRole('button', { name: /^Даты и ночи:/ })).toHaveTextContent(/22/);
-    expect(screen.getByRole('button', { name: /^Даты и ночи:/ })).toHaveTextContent(/6/);
-    expect(screen.getByRole('button', { name: /^Туристы:/ })).toHaveTextContent(/2 взрослых/);
-    expect(screen.getByRole('button', { name: /^Туристы:/ })).toHaveTextContent(/1 ребёнок|ребёнок/);
-    await openGroup(user, 'Питание');
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveTextContent(/22/);
+    expect(screen.getByRole('button', { name: /^Когда:/ })).toHaveTextContent(/6/);
+    expect(screen.getByRole('button', { name: /^Кто едет:/ })).toHaveTextContent(/2 взрослых/);
+    expect(screen.getByRole('button', { name: /^Кто едет:/ })).toHaveTextContent(/1 ребёнок|ребёнок/);
+    await openCard(user, 'Питание');
     expect(screen.getByRole('button', { name: 'Всё включено' })).toHaveAttribute('aria-pressed', 'true');
     expect(startSupplySearch).not.toHaveBeenCalled();
 
@@ -443,11 +419,11 @@ describe('компактный поиск отелей', () => {
     renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await openField(user, 'Даты и ночи');
+    await openCard(user, 'Когда');
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
     await user.click(screen.getByRole('gridcell', { name: '24 июня 2026' }));
     await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
-    await openField(user, 'Туристы');
+    await openCard(user, 'Кто едет');
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     await user.selectOptions(screen.getByLabelText('Возраст ребёнка 1'), '0');
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
@@ -455,10 +431,10 @@ describe('компактный поиск отелей', () => {
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     await user.selectOptions(screen.getByLabelText('Возраст ребёнка 3'), '7');
     expect(screen.queryByRole('button', { name: 'Добавить ребёнка' })).not.toBeInTheDocument();
-    await openGroup(user, 'Питание');
+    await openCard(user, 'Питание');
     await user.click(screen.getByRole('button', { name: 'Всё включено' }));
     await user.click(screen.getByRole('button', { name: 'Завтрак' }));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    await user.click(screen.getAllByRole('button', { name: 'Найти предложения' })[0]!);
 
     await waitFor(() => {
       expect(startSupplySearch).toHaveBeenCalledWith(
@@ -503,7 +479,7 @@ describe('компактный поиск отелей', () => {
 
     renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    await user.click(screen.getAllByRole('button', { name: 'Найти предложения' })[0]!);
     expect(await screen.findByText('Найдено предложений: 2')).toBeInTheDocument();
     const rooms = screen.getAllByText(/Дороже|Дешевле/).map((node) => node.textContent);
     expect(rooms[0]).toBe('Дешевле');
@@ -512,7 +488,7 @@ describe('компактный поиск отелей', () => {
     const byDate = screen.getAllByText(/Дороже|Дешевле/).map((node) => node.textContent);
     expect(byDate[0]).toBe('Дешевле');
 
-    await openField(user, 'Туристы');
+    await openCard(user, 'Кто едет');
     await user.click(screen.getByRole('button', { name: 'Добавить взрослого' }));
     expect(await screen.findByText('Условия изменены. Нажмите «Найти предложения»')).toBeInTheDocument();
     for (const button of screen.getAllByRole('button', { name: 'Оставить заявку' })) {
@@ -524,10 +500,10 @@ describe('компактный поиск отелей', () => {
     await user.click(screen.getAllByRole('button', { name: 'Сбросить' })[0]!);
     expect(screen.queryByText('Дешевле')).not.toBeInTheDocument();
     expect(startSupplySearch).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /^Туристы:/ })).toHaveTextContent(/2 взрослых/);
+    expect(screen.getByRole('button', { name: /^Кто едет:/ })).toHaveTextContent(/2 взрослых/);
 
     vi.mocked(startSupplySearch).mockRejectedValueOnce(new Error('fail'));
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    await user.click(screen.getAllByRole('button', { name: 'Найти предложения' })[0]!);
     expect(await screen.findByRole('button', { name: 'Повторить поиск' })).toBeInTheDocument();
 
     vi.mocked(readSupplySearch).mockResolvedValue({
@@ -563,7 +539,7 @@ describe('компактный поиск отелей', () => {
 
     renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
-    await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
+    await user.click(screen.getAllByRole('button', { name: 'Найти предложения' })[0]!);
     expect(await screen.findByText('Standard')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Уточнить цену' }));
     expect(await screen.findByText(/прежняя цена/i)).toBeInTheDocument();

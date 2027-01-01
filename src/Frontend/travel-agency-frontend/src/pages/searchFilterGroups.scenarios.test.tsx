@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -13,18 +13,15 @@ import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
 import {
   CITY_MOW,
-  COUNTRY_EG,
   COUNTRY_TR,
   HOTEL_WITH_PRICE,
   MEAL_AI,
-  SEARCH_ID,
   countries,
   departureCities,
   hotelCard,
   hotelListItem,
   meals,
   resorts,
-  searchOffer,
 } from '@/test/hotelCatalogFixtures';
 import { nearestCatalogWeek } from '@/utils/hotelSearchQuery';
 
@@ -88,6 +85,8 @@ function renderApp(path: string) {
   );
 }
 
+const mediaListeners = new Map<string, Set<() => void>>();
+
 function setViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
   Object.defineProperty(window, 'matchMedia', {
@@ -97,11 +96,19 @@ function setViewport(width: number) {
       const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0);
       const max = Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? Number.POSITIVE_INFINITY);
       return {
-        matches: width >= min && width <= max,
+        get matches() {
+          return window.innerWidth >= min && window.innerWidth <= max;
+        },
         media: query,
         onchange: null,
-        addEventListener() {},
-        removeEventListener() {},
+        addEventListener(_event: string, listener: () => void) {
+          const set = mediaListeners.get(query) ?? new Set();
+          set.add(listener);
+          mediaListeners.set(query, set);
+        },
+        removeEventListener(_event: string, listener: () => void) {
+          mediaListeners.get(query)?.delete(listener);
+        },
         addListener() {},
         removeListener() {},
         dispatchEvent() {
@@ -110,38 +117,24 @@ function setViewport(width: number) {
       };
     },
   });
+  for (const listeners of mediaListeners.values()) {
+    for (const listener of listeners) listener();
+  }
 }
 
-function scope(root?: HTMLElement) {
-  return within(root ?? document.body);
+function card(title: string) {
+  return screen.getByRole('button', { name: new RegExp(`^${title}:`) });
 }
 
-function fieldButton(name: string, root?: HTMLElement) {
-  return scope(root).getByRole('button', { name: new RegExp(`^${name}:`) });
+function catalogCards() {
+  return ['Откуда', 'Куда', 'Когда', 'Кто едет', 'Курорт и страны', 'Звёзды', 'Питание'] as const;
 }
 
-function groupHeader(name: string, root?: HTMLElement) {
-  return scope(root).getByRole('button', { name: new RegExp(`^${name}`) });
+function hotelCards() {
+  return ['Откуда', 'Когда', 'Кто едет', 'Питание'] as const;
 }
 
-function expectLabelAbove(label: string, root: ParentNode = document.body) {
-  const labels = Array.from(root.querySelectorAll('label, span, p')).filter((node) => node.textContent === label);
-  expect(labels.length).toBeGreaterThan(0);
-  const field = fieldButton(label, root instanceof HTMLElement ? root : undefined);
-  expect(field).not.toHaveTextContent(label);
-  expect(field.getAttribute('aria-label') ?? field.textContent ?? '').toMatch(new RegExp(label));
-  expect(field.getAttribute('aria-label') ?? '').toMatch(/:/);
-}
-
-async function closeDates(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(fieldButton('Даты и ночи'));
-}
-
-async function closeGuests(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(fieldButton('Туристы'));
-}
-
-describe('группы фильтров поиска отелей', () => {
+describe('карточки фильтров поиска отелей', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
@@ -185,77 +178,95 @@ describe('группы фильтров поиска отелей', () => {
     vi.useRealTimers();
   });
 
-  it('ТК-1: в каталоге у полей название над рамкой, доступное имя содержит название и значение', async () => {
+  it('ТК-1: в каталоге семь свёрнутых карточек с названием и значением, групп #617 нет', async () => {
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    for (const label of ['Откуда', 'Куда', 'Курорт', 'Даты и ночи']) {
-      expectLabelAbove(label);
+    for (const title of catalogCards()) {
+      const button = card(title);
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(button).toHaveTextContent(title);
     }
-    expect(fieldButton('Откуда')).toHaveAccessibleName(/Откуда:.*Москва/);
-    expect(fieldButton('Куда')).toHaveAccessibleName(/Куда:.*Турция/);
-    expect(fieldButton('Курорт')).toHaveAccessibleName(/Курорт:.*Все курорты/);
-    expect(fieldButton('Даты и ночи')).toHaveAccessibleName(/Даты и ночи:.*15/);
-    expect(screen.queryByRole('button', { name: /Туристы и питание/ })).not.toBeInTheDocument();
-  });
+    expect(card('Откуда')).toHaveAccessibleName(/Откуда:.*Москва/);
+    expect(card('Куда')).toHaveAccessibleName(/Куда:.*Турция/);
+    expect(card('Когда')).toHaveAccessibleName(/Когда:.*15/);
+    expect(card('Кто едет')).toHaveAccessibleName(/Кто едет:.*2 взрослых/);
+    expect(card('Курорт и страны')).toHaveAccessibleName(/Курорт и страны:.*Все курорты|все курорты/);
+    expect(card('Звёзды')).toHaveAccessibleName(/Звёзды:.*любые звёзды|Любые/);
+    expect(card('Питание')).toHaveAccessibleName(/Питание:.*любое питание|Любое питание/);
 
-  it('ТК-2: в каталоге видны «Направление» и «Когда», «Кто едет» и «Отель» свёрнуты со сводкой', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp('/tours');
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    expect(groupHeader('Направление')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Направление')).toHaveAccessibleName('Направление');
-    expect(groupHeader('Когда')).toHaveAccessibleName('Когда');
-    expect(groupHeader('Направление')).not.toHaveTextContent(/Москва/);
-    expect(groupHeader('Когда')).not.toHaveTextContent(/любая длительность/);
-    expect(groupHeader('Кто едет')).toHaveTextContent(/2 взрослых/);
-    expect(groupHeader('Отель')).toHaveTextContent(/любые звёзды/);
-    expect(groupHeader('Отель')).toHaveTextContent(/любое питание/);
-    expect(screen.getByRole('button', { name: 'Турция' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Направление/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Отель/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Поездка/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Турция' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '4★' })).not.toBeInTheDocument();
+    expect(screen.getByText('Нажмите на любую карточку или начните с «Откуда»')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Туристы:/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '5★' })).not.toBeInTheDocument();
 
-    const who = groupHeader('Кто едет');
-    who.focus();
-    await user.tab();
-    expect(screen.queryByRole('button', { name: /^Туристы:/ })).not.toBeInTheDocument();
-    expect(document.activeElement).not.toHaveAccessibleName(/^Туристы:/);
+    card('Кто едет').focus();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).tab();
+    expect(screen.queryByRole('button', { name: 'Добавить взрослого' })).not.toBeInTheDocument();
   });
 
-  it('ТК-3: после дат раскрывается «Кто едет», после туристов «Отель», ранее открытые группы не сворачиваются', async () => {
+  it('ТК-2: на странице отеля четыре свёрнутые карточки, «Сбросить» и «Найти предложения»', async () => {
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    for (const title of hotelCards()) {
+      expect(card(title)).toHaveAttribute('aria-expanded', 'false');
+      expect(card(title)).toHaveTextContent(title);
+    }
+    expect(card('Откуда')).toHaveAccessibleName(/Откуда:.*Москва/);
+    expect(card('Когда')).toHaveAccessibleName(/Когда:.*7 ноч/);
+    expect(card('Кто едет')).toHaveAccessibleName(/Кто едет:.*2 взрослых/);
+    expect(card('Питание')).toHaveAccessibleName(/Питание:.*любое питание|Любое питание/);
+    expect(screen.queryByRole('button', { name: /^Поездка/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Куда:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Найти предложения' })).toBeInTheDocument();
+    expect(startSupplySearch).not.toHaveBeenCalled();
+  });
+
+  it('ТК-3: выбор 4★ сворачивает «Звёзды» и открывает «Питание», список и адрес обновляются', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await user.click(fieldButton('Даты и ночи'));
-    await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
-    await closeDates(user);
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Направление')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'true');
-    expect(fieldButton('Туристы')).toBeInTheDocument();
+    await user.click(card('Звёзды'));
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: '4★' }));
 
-    await user.click(fieldButton('Туристы'));
-    await user.click(screen.getByRole('button', { name: 'Добавить взрослого' }));
-    await closeGuests(user);
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: '5★' })).toBeInTheDocument();
-
-    await user.click(groupHeader('Кто едет'));
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'false');
-    await user.click(fieldButton('Даты и ночи'));
-    await user.click(screen.getByRole('button', { name: 'Эта неделя' }));
-    await closeDates(user);
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'false');
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'false');
+    expect(card('Звёзды')).toHaveTextContent(/4★/);
+    expect(card('Питание')).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => {
+      expect(listSupplyHotels).toHaveBeenCalledWith(expect.objectContaining({ stars: 4, page: 1 }));
+    });
+    expect(screen.getByTestId('url').textContent).toContain('stars=4');
   });
 
-  it('ТК-4: группы открываются и закрываются в любом порядке, условия и адрес не меняются', async () => {
+  it('ТК-4: «Когда» с неделей и ночами переходит дальше только по «Далее»', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'true');
+    expect(card('Кто едет')).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'false');
+    expect(card('Когда')).toHaveTextContent(/22/);
+    expect(card('Когда')).toHaveTextContent(/6/);
+    expect(card('Кто едет')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Шаг 4 из 7: Кто едет/)).toBeInTheDocument();
+  });
+
+  it('ТК-5: открытие другой карточки сворачивает предыдущую, повторное нажатие сворачивает текущую', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
@@ -264,51 +275,27 @@ describe('группы фильтров поиска отелей', () => {
     });
     const before = screen.getByTestId('url').textContent;
 
-    await user.click(groupHeader('Отель'));
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Отель')).toHaveAccessibleName('Отель');
-    expect(groupHeader('Отель')).not.toHaveTextContent(/любые звёзды/);
-    await user.click(groupHeader('Кто едет'));
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Кто едет')).toHaveAccessibleName('Кто едет');
-    expect(groupHeader('Кто едет')).not.toHaveTextContent(/2 взрослых/);
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'true');
-    await user.click(groupHeader('Отель'));
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(card('Звёзды'));
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(card('Кто едет'));
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'false');
+    expect(card('Кто едет')).toHaveAttribute('aria-expanded', 'true');
+    await user.click(card('Кто едет'));
+    expect(card('Кто едет')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('url').textContent).toBe(before);
-    expect(fieldButton('Откуда')).toHaveAccessibleName(/Москва/);
   });
 
-  it('ТК-5: свёрнутый «Отель» показывает выбранные звёзды и питание, адрес хранит значения', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp('/tours');
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    await user.click(groupHeader('Отель'));
-    await user.click(screen.getByRole('button', { name: '4★' }));
-    await user.click(screen.getByRole('button', { name: 'Всё включено' }));
-    await user.click(groupHeader('Отель'));
-
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Отель')).toHaveTextContent(/4★/);
-    expect(groupHeader('Отель')).toHaveTextContent(/Всё включено|всё включено/);
-    await waitFor(() => {
-      expect(screen.getByTestId('url').textContent).toContain('stars=4');
-    });
-    expect(screen.getByTestId('url').textContent).toContain(`meals=${MEAL_AI}`);
-  });
-
-  it('ТК-6: «Сбросить» возвращает условия по правилам #611 и сворачивает группы к состоянию по умолчанию', async () => {
+  it('ТК-6: «Сбросить» возвращает условия по правилам #611 и сворачивает все карточки', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp(
       `/tours?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}&weekFrom=2026-06-22&nightsBucket=1&stars=5&adults=3&meals=${MEAL_AI}`,
     );
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await user.click(groupHeader('Кто едет'));
-    await user.click(groupHeader('Отель'));
-    await user.click(screen.getByRole('button', { name: 'Сбросить' }));
+    await user.click(card('Кто едет'));
+    const reset = screen.getByRole('button', { name: 'Сбросить' });
+    await user.click(reset);
+    expect(reset).toHaveFocus();
 
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(
@@ -320,131 +307,28 @@ describe('группы фильтров поиска отелей', () => {
       );
     });
     expect(vi.mocked(listSupplyHotels).mock.calls.at(-1)?.[0]?.stars).toBeUndefined();
-    expect(groupHeader('Направление')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Отель')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Кто едет')).toHaveTextContent(/2 взрослых/);
+    for (const title of catalogCards()) {
+      expect(card(title)).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect(card('Кто едет')).toHaveTextContent(/2 взрослых/);
+    expect(card('Звёзды')).toHaveTextContent(/любые звёзды|Любые/);
   });
 
-  it('ТК-7: на телефоне в панели раскрыто «Направление», остальные группы свёрнуты со сводкой', async () => {
-    setViewport(390);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp('/tours');
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    expect(within(sheet).getByRole('button', { name: /^Направление/ })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(sheet).getByRole('button', { name: 'Направление' })).toHaveAccessibleName('Направление');
-    expect(within(sheet).getByRole('button', { name: /^Когда/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(within(sheet).getByRole('button', { name: /^Кто едет/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(within(sheet).getByRole('button', { name: /^Отель/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(within(sheet).getByRole('button', { name: /^Когда/ })).toHaveTextContent(/15/);
-    expect(within(sheet).getByRole('button', { name: /^Кто едет/ })).toHaveTextContent(/2 взрослых/);
-    expectLabelAbove('Откуда', sheet);
-    expect(within(sheet).getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Показать отели' })).toBeInTheDocument();
-    expect(within(sheet).queryByRole('button', { name: /^Даты и ночи:/ })).not.toBeInTheDocument();
-  });
-
-  it('ТК-8: закрытие панели отменяет правки, применение пишет адрес, повторное открытие раскрывает только первую группу', async () => {
-    setViewport(390);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp('/tours');
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    await user.click(within(sheet).getByRole('button', { name: 'Египет' }));
-    await user.click(within(sheet).getByRole('button', { name: 'Закрыть' }));
-    expect(listSupplyHotels).not.toHaveBeenCalledWith(expect.objectContaining({ countryId: COUNTRY_EG }));
-    expect(screen.getByText('Москва, Турция')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const sheetAgain = await screen.findByRole('dialog', { name: 'Фильтры' });
-    expect(within(sheetAgain).getByRole('button', { name: /^Направление/ })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(sheetAgain).getByRole('button', { name: /^Когда/ })).toHaveAttribute('aria-expanded', 'false');
-    await user.click(within(sheetAgain).getByRole('button', { name: 'Египет' }));
-    await user.click(within(sheetAgain).getByRole('button', { name: 'Показать отели' }));
-    await waitFor(() => {
-      expect(screen.getByTestId('url').textContent).toContain('countryId=');
-    });
-    expect(screen.getByTestId('url').textContent).not.toContain('group');
-  });
-
-  it('ТК-9: на странице отеля видна «Поездка», «Питание» свёрнуто, раскрытие не запускает поиск', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    expect(groupHeader('Поездка')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Поездка')).toHaveAccessibleName('Поездка');
-    expect(groupHeader('Поездка')).not.toHaveTextContent(/Москва/);
-    expect(groupHeader('Питание')).toHaveAttribute('aria-expanded', 'false');
-    expect(groupHeader('Питание')).toHaveTextContent(/любое питание/);
-    expectLabelAbove('Откуда');
-    expectLabelAbove('Даты и ночи');
-    expectLabelAbove('Туристы');
-    expect(screen.queryByRole('button', { name: 'Всё включено' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Найти предложения' })).toBeInTheDocument();
-
-    await user.click(groupHeader('Питание'));
-    expect(groupHeader('Питание')).toHaveAttribute('aria-expanded', 'true');
-    expect(groupHeader('Питание')).toHaveAccessibleName('Питание');
-    expect(groupHeader('Питание')).not.toHaveTextContent(/любое питание/);
-    await user.click(screen.getByRole('button', { name: 'Всё включено' }));
-    expect(startSupplySearch).not.toHaveBeenCalled();
-    expect(screen.getByTestId('url').textContent).toContain(`meals=${MEAL_AI}`);
-  });
-
-  it('ТК-10: на телефоне страница отеля открывает панель с «Поездка», поиск идёт из панели', async () => {
-    setViewport(390);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    vi.mocked(startSupplySearch).mockResolvedValue({ searchId: SEARCH_ID, status: 202 });
-    vi.mocked(readSupplySearch).mockResolvedValue({
-      progress: 100,
-      completed: true,
-      offers: [searchOffer()],
-      cursor: '',
-    });
-
-    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Фильтры/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Сбросить' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Найти предложения' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    expect(within(sheet).getByRole('button', { name: /^Поездка/ })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(sheet).getByRole('button', { name: 'Поездка' })).toHaveAccessibleName('Поездка');
-    expect(within(sheet).getByRole('button', { name: /^Питание/ })).toHaveAttribute('aria-expanded', 'false');
-    expectLabelAbove('Даты и ночи', sheet);
-    await user.click(within(sheet).getByRole('button', { name: /^Питание/ }));
-    await user.click(within(sheet).getByRole('button', { name: 'Всё включено' }));
-    await user.click(within(sheet).getByRole('button', { name: 'Найти предложения' }));
-
-    await waitFor(() => {
-      expect(startSupplySearch).toHaveBeenCalledWith(expect.objectContaining({ meals: [MEAL_AI] }));
-    });
-  });
-
-  it('ТК-11: условия сохраняются при переходе, возврате, обновлении, «Назад» и «Вперёд», группы в адрес не пишутся', async () => {
+  it('ТК-7: условия сохраняются при переходе, возврате, обновлении, «Назад» и «Вперёд», карточки в адрес не пишутся', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp(
       `/tours?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}&weekFrom=2026-06-22&stars=4&adults=3&meals=${MEAL_AI}`,
     );
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(screen.getByTestId('url').textContent).not.toMatch(/group|expanded|who|hotelGroup/i);
+    expect(screen.getByTestId('url').textContent).not.toMatch(/card|expanded|filterCard|step/i);
 
-    await user.click(groupHeader('Отель'));
-    expect(screen.getByTestId('url').textContent).not.toMatch(/group|expanded/i);
+    await user.click(card('Звёзды'));
+    expect(screen.getByTestId('url').textContent).not.toMatch(/card|expanded|filterCard/i);
 
     await user.click(screen.getAllByRole('link', { name: 'Sunrise Resort' })[0]!);
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-    expect(fieldButton('Туристы')).toHaveTextContent(/3 взрослых/);
-    expect(groupHeader('Питание')).toHaveTextContent(/Всё включено|всё включено/);
+    expect(card('Кто едет')).toHaveTextContent(/3 взрослых/);
+    expect(card('Питание')).toHaveTextContent(/Всё включено|всё включено/);
     expect(startSupplySearch).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('link', { name: 'Каталог' }));
@@ -467,69 +351,152 @@ describe('группы фильтров поиска отелей', () => {
     expectNoCatalogRequests();
   });
 
-  it('ТК-12: Enter и Пробел переключают группу, фокус остаётся на заголовке', async () => {
+  it('ТК-8: Enter открывает карточку, Escape сворачивает её и возвращает фокус', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    const hotel = groupHeader('Отель');
-    hotel.focus();
+    const stars = card('Звёзды');
+    stars.focus();
     await user.keyboard('{Enter}');
-    expect(hotel).toHaveAttribute('aria-expanded', 'true');
-    expect(hotel).toHaveAccessibleName('Отель');
-    expect(hotel).not.toHaveTextContent(/любые звёзды/);
-    expect(hotel).toHaveFocus();
-    await user.keyboard(' ');
-    expect(hotel).toHaveAttribute('aria-expanded', 'false');
-    expect(hotel).toHaveTextContent(/любые звёзды/);
-    expect(hotel).toHaveFocus();
-    expect(hotel).toHaveAttribute('aria-controls');
-  });
-
-  it('нажатие на следующую группу при открытом окне дат оставляет группу раскрытой', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp('/tours');
-    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
-
-    await user.click(fieldButton('Даты и ночи'));
-    await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
-    const who = groupHeader('Кто едет');
-    await user.pointer({ keys: '[MouseLeft>]', target: who });
-    await new Promise((resolve) => {
-      window.setTimeout(resolve, 40);
+    expect(stars).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '4★' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(stars);
     });
-    await user.pointer({ keys: '[/MouseLeft]', target: who });
-    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
-    expect(fieldButton('Туристы')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(card('Звёзды')).toHaveFocus();
+    });
+
+    card('Звёзды').focus();
+    await user.keyboard(' ');
+    expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('сворачивание группы с клавиатуры закрывает окно дат', async () => {
+  it('Escape из календаря сворачивает «Когда» и возвращает фокус на карточку', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await user.click(fieldButton('Даты и ночи'));
-    expect(screen.getByRole('dialog', { name: 'Даты и ночи' })).toBeInTheDocument();
-    groupHeader('Когда').focus();
-    await user.keyboard('{Enter}');
-    expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('dialog', { name: 'Даты и ночи' })).not.toBeInTheDocument();
+    await user.click(card('Когда'));
+    const day = screen.getByRole('gridcell', { name: '22 июня 2026' });
+    day.focus();
+    expect(day).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(card('Когда')).toHaveFocus();
+    });
   });
 
-  it('сброс нижней панели закрывает раскрытый редактор дат', async () => {
+  it('«Далее» на последней карточке сворачивает её и возвращает фокус', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Питание'));
+    await user.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(card('Питание')).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(card('Питание')).toHaveFocus();
+    });
+  });
+
+  it('ТК-9: на телефоне карточки во всю ширину, нижней панели нет, содержимое внутри карточки', async () => {
     setViewport(390);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp('/tours');
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
-    await user.click(within(sheet).getByRole('button', { name: /^Когда/ }));
-    await user.click(within(sheet).getByRole('button', { name: /^Даты и ночи:/ }));
-    expect(within(sheet).getByRole('button', { name: 'Следующая неделя' })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole('button', { name: 'Сбросить' }));
-    expect(within(sheet).getByRole('button', { name: /^Когда/ })).toHaveAttribute('aria-expanded', 'false');
-    await user.click(within(sheet).getByRole('button', { name: /^Когда/ }));
-    expect(within(sheet).queryByRole('button', { name: 'Следующая неделя' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Фильтры/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Фильтры' })).not.toBeInTheDocument();
+    for (const title of catalogCards()) {
+      expect(card(title)).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect(screen.queryByRole('button', { name: 'Турция' })).not.toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const when = card('Когда');
+    expect(when).toHaveAttribute('aria-expanded', 'true');
+    const host = when.closest('[data-filter-card]') ?? when.parentElement;
+    expect(host).toBeTruthy();
+    expect(within(host as HTMLElement).getByRole('button', { name: 'Следующая неделя' })).toBeInTheDocument();
+    expect(within(host as HTMLElement).getByRole('button', { name: 'Далее' })).toBeInTheDocument();
+    expect(document.querySelector('[data-filter-editor]')).toBeNull();
+  });
+
+  it('на планшете панель открытой карточки стоит сразу под её визуальным рядом', async () => {
+    setViewport(768);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Откуда'));
+    const fromEditor = document.querySelector('[data-filter-editor="from"]');
+    const whenCard = document.querySelector('[data-filter-card="when"]');
+    expect(fromEditor).toBeTruthy();
+    expect(whenCard).toBeTruthy();
+    expect(fromEditor!.compareDocumentPosition(whenCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    await user.click(card('Курорт и страны'));
+    const resortEditor = document.querySelector('[data-filter-editor="resort"]');
+    const starsCard = document.querySelector('[data-filter-card="stars"]');
+    const resortCard = document.querySelector('[data-filter-card="resort"]');
+    expect(resortEditor).toBeTruthy();
+    expect(resortCard!.compareDocumentPosition(resortEditor!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(resortEditor!.compareDocumentPosition(starsCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('на планшете страница отеля открывает панель сразу под рядом карточки «Когда»', async () => {
+    setViewport(768);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const editor = document.querySelector('[data-filter-editor="when"]');
+    const whoCard = document.querySelector('[data-filter-card="who"]');
+    const whenCard = document.querySelector('[data-filter-card="when"]');
+    expect(editor).toBeTruthy();
+    expect(whenCard!.compareDocumentPosition(editor!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(editor!.compareDocumentPosition(whoCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('смена ширины через 1024 не сбрасывает начатый выбор дат в открытой карточке «Когда»', async () => {
+    setViewport(1280);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const day = screen.getByRole('gridcell', { name: '25 июня 2026' });
+    await user.click(day);
+    expect(day.className).toContain('bg-primary');
+    day.focus();
+
+    act(() => {
+      setViewport(768);
+    });
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'true');
+    const kept = screen.getByRole('gridcell', { name: '25 июня 2026' });
+    expect(kept.className).toContain('bg-primary');
+    expect(kept).toHaveFocus();
+    const editor = document.querySelector('[data-filter-editor="when"]');
+    const whoCard = document.querySelector('[data-filter-card="who"]');
+    expect(editor!.compareDocumentPosition(whoCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 });

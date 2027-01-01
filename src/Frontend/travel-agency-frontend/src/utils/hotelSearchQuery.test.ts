@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { nearestCatalogWeek, resolveHotelState, weekRangeFromDate } from './hotelSearchQuery';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  catalogSummary,
+  hotelSummary,
+  nearestCatalogWeek,
+  resolveHotelState,
+  weekRangeFromDate,
+} from './hotelSearchQuery';
 import {
   CITY_MOW,
   COUNTRY_EG,
@@ -37,6 +43,25 @@ describe('ближайшая неделя каталога', () => {
 
   it('дата внутри недели даёт понедельник этой недели', () => {
     expect(weekRangeFromDate('2026-06-24')).toEqual({ monday: '2026-06-22', sunday: '2026-06-28' });
+  });
+});
+
+describe('подпись карточки «Когда»', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('в каталоге дата и длительность стоят на двух строках и помещаются в узкую карточку', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-01T12:00:00.000Z'));
+    expect(catalogSummary('2026-12-28', '')).toBe('1–3 янв\nлюбая длит.');
+    expect(catalogSummary('any', '')).toBe('Любые даты\nлюбая длит.');
+    expect(catalogSummary('2026-06-15', '1')).toBe('15–21 июн\n6–8 ночей');
+  });
+
+  it('на странице отеля дата и ночи стоят на двух строках', () => {
+    expect(hotelSummary('2027-01-01', '2027-01-03', 7, 7)).toBe('1–3 янв\n7 ноч.');
+    expect(hotelSummary('2026-12-28', '2027-01-03', 7, 14)).toBe('28.12.26–03.01.27\n7–14 ноч.');
   });
 });
 
