@@ -69,7 +69,7 @@ function renderHotel(path: string) {
 }
 
 async function fillSearch(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+  await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
   await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
   await user.click(screen.getByRole('gridcell', { name: '24 июня 2026' }));
   expect(screen.getByLabelText('Ночей от')).toHaveValue(7);
@@ -161,14 +161,14 @@ describe('страница отеля', () => {
     });
 
     vi.mocked(startSupplySearch).mockClear();
-    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+    await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
     await user.clear(screen.getByLabelText('Ночей от'));
     await user.type(screen.getByLabelText('Ночей от'), '0');
     await user.click(screen.getByRole('button', { name: 'Найти предложения' }));
     expect(await screen.findByText('Число ночей от 1 до 30')).toBeInTheDocument();
     expect(startSupplySearch).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Туристы' }));
+    await user.click(screen.getByRole('button', { name: /^Туристы:/ }));
     for (let step = 0; step < 5; step += 1) {
       await user.click(screen.getByRole('button', { name: 'Добавить взрослого' }));
     }
@@ -282,7 +282,7 @@ describe('страница отеля', () => {
     });
     const emptyView = renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findAllByRole('heading', { name: 'Sunrise Resort' });
-    const dateButtons = screen.getAllByRole('button', { name: 'Даты и ночи' });
+    const dateButtons = screen.getAllByRole('button', { name: /^Даты и ночи:/ });
     await user.click(dateButtons[dateButtons.length - 1]!);
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
     await user.click(screen.getByRole('gridcell', { name: '24 июня 2026' }));
@@ -516,14 +516,14 @@ describe('страница отеля', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
-    await user.click(screen.getByRole('button', { name: 'Туристы' }));
+    await user.click(screen.getByRole('button', { name: /^Туристы:/ }));
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     await user.selectOptions(screen.getByLabelText('Возраст ребёнка 1'), '17');
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     expect(screen.queryByRole('button', { name: 'Добавить ребёнка' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+    await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
     for (let step = 0; step < 13; step += 1) {
       await user.click(screen.getByRole('button', { name: 'Следующий месяц' }));
     }
@@ -536,7 +536,7 @@ describe('страница отеля', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderHotel(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
     await screen.findByRole('heading', { name: 'Sunrise Resort' });
-    await user.click(screen.getByRole('button', { name: 'Туристы' }));
+    await user.click(screen.getByRole('button', { name: /^Туристы:/ }));
     await user.click(screen.getByRole('button', { name: 'Добавить ребёнка' }));
     expect(screen.getByLabelText('Возраст ребёнка 1')).toHaveValue('7');
   });

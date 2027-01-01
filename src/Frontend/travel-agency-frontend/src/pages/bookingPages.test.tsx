@@ -423,7 +423,7 @@ describe('manager booking notes and invoice stubs', () => {
     expect(await screen.findByText('Предложение отправлено')).toBeInTheDocument();
     expect(screen.queryByText('Скоро', { exact: true })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Изменить статус' }));
+    await user.click(screen.getByRole('button', { name: /^Изменить статус/ }));
     await user.click(await screen.findByRole('button', { name: 'В работе' }));
     await user.click(screen.getByRole('button', { name: 'Применить' }));
     expect(mockApiClient.patch).toHaveBeenCalledWith(

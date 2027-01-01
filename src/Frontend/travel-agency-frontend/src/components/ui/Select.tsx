@@ -49,17 +49,18 @@ export default function Select({
 
       <button
         type="button"
-        aria-label={label}
+        aria-label={label ? `${label}: ${selected?.label ?? placeholder}` : undefined}
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={clsx(
-          "flex w-full items-center justify-between rounded-[12px] border bg-white px-4 py-3 text-left transition-all",
+          "flex h-[50px] w-full items-center justify-between gap-2 rounded-[12px] border bg-white px-4 py-3 text-left transition-all",
+          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
           open
             ? "border-primary ring-2 ring-primary/10"
             : "border-sand hover:border-warm-gray",
         )}
       >
-        <span className={clsx(selected ? "text-dark" : "text-warm-gray")}>
+        <span className={clsx("min-w-0 truncate", selected ? "text-dark" : "text-warm-gray")}>
           {selected?.label ?? placeholder}
         </span>
         <ChevronDown
