@@ -280,7 +280,9 @@ describe('карточки фильтров поиска отелей', () => {
     expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
 
     await user.click(card('Кто едет'));
-    await user.click(screen.getByRole('button', { name: 'Сбросить' }));
+    const reset = screen.getByRole('button', { name: 'Сбросить' });
+    await user.click(reset);
+    expect(reset).toHaveFocus();
 
     await waitFor(() => {
       expect(listSupplyHotels).toHaveBeenCalledWith(

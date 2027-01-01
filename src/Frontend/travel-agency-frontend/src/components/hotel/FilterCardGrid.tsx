@@ -113,7 +113,9 @@ export default function FilterCardGrid<T extends string>({
     }
     const closed = lastOpenId.current;
     lastOpenId.current = null;
-    if (closed) buttons.current.get(closed)?.focus();
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body || !document.contains(active);
+    if (closed && focusLost) buttons.current.get(closed)?.focus();
   }, [openId, phone]);
 
   useEffect(() => {
