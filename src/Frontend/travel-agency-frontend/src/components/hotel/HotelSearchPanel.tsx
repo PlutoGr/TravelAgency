@@ -47,6 +47,7 @@ function HotelFields({
   groups,
   onToggle,
   onStepClosed,
+  dismissKey,
   onChange,
 }: {
   value: HotelSearchState;
@@ -56,6 +57,7 @@ function HotelFields({
   groups: Record<HotelGroupId, boolean>;
   onToggle: (id: HotelGroupId) => void;
   onStepClosed: () => void;
+  dismissKey: number;
   onChange: (next: HotelSearchState) => void;
 }) {
   const desktop = useDesktopBar();
@@ -81,6 +83,7 @@ function HotelFields({
             inline={inline}
             onChange={(next) => onChange({ ...value, ...next })}
             onClosed={() => onStepClosed()}
+            dismissKey={dismissKey}
           />
           <GuestsField
             adults={value.adults}
@@ -91,6 +94,7 @@ function HotelFields({
             inline={inline}
             onChange={({ adults, childAges }) => onChange({ ...value, adults, childAges })}
             onClosed={onStepClosed}
+            dismissKey={dismissKey}
           />
         </div>
       </FilterGroup>
@@ -142,10 +146,13 @@ export default function HotelSearchPanel({
   const cityName = cities.find((item) => item.id === value.departureCityId)?.name ?? 'Город';
   const pageGroups = useFilterGroups(HOTEL_PAGE_DEFAULTS);
   const sheetGroups = useFilterGroups(HOTEL_SHEET_DEFAULTS);
+  const [pageDismiss, setPageDismiss] = useState(0);
+  const [sheetDismiss, setSheetDismiss] = useState(0);
 
   const resetPage = () => {
     onReset();
     pageGroups.reset();
+    setPageDismiss((current) => current + 1);
   };
 
   if (phone) {
@@ -189,6 +196,7 @@ export default function HotelSearchPanel({
           onReset={() => {
             setDraft(resetHotelSearch(draft, moscowToday()));
             sheetGroups.reset();
+            setSheetDismiss((current) => current + 1);
           }}
           onApply={() => {
             onChange(draft);
@@ -204,6 +212,7 @@ export default function HotelSearchPanel({
             groups={sheetGroups.open}
             onToggle={sheetGroups.toggle}
             onStepClosed={() => sheetGroups.autoOpen('meals')}
+            dismissKey={sheetDismiss}
             onChange={setDraft}
           />
         </FilterSheet>
@@ -221,6 +230,7 @@ export default function HotelSearchPanel({
         groups={pageGroups.open}
         onToggle={pageGroups.toggle}
         onStepClosed={() => pageGroups.autoOpen('meals')}
+        dismissKey={pageDismiss}
         onChange={onChange}
       />
       <div className="flex flex-wrap gap-2">

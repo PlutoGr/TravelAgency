@@ -59,6 +59,7 @@ function CatalogFields({
   onToggle,
   onDatesClosed,
   onGuestsClosed,
+  dismissKey,
   onChange,
 }: Omit<CatalogSearchPanelProps, 'dictionariesError' | 'onRetryDictionaries'> & {
   chips: SupplyDictionaryItem[];
@@ -67,6 +68,7 @@ function CatalogFields({
   onToggle: (id: CatalogGroupId) => void;
   onDatesClosed: (changed: boolean) => void;
   onGuestsClosed: () => void;
+  dismissKey: number;
 }) {
   const countryResorts = resorts.filter((item) => item.parentId === value.countryId);
   const cityName = cities.find((item) => item.id === value.departureCityId)?.name ?? 'Город';
@@ -130,9 +132,10 @@ function CatalogFields({
             weekFrom={value.weekFrom}
             nightsBucket={value.nightsBucket}
             inline={inline}
-            onChange={({ weekFrom, nightsBucket }) => onChange({ ...value, weekFrom, nightsBucket, page: 1 })}
-            onClosed={onDatesClosed}
-          />
+          onChange={({ weekFrom, nightsBucket }) => onChange({ ...value, weekFrom, nightsBucket, page: 1 })}
+          onClosed={onDatesClosed}
+          dismissKey={dismissKey}
+        />
         </FilterGroup>
       </div>
 
@@ -153,6 +156,7 @@ function CatalogFields({
             inline={inline}
             onChange={({ adults, childAges }) => onChange({ ...value, adults, childAges, page: 1 })}
             onClosed={onGuestsClosed}
+            dismissKey={dismissKey}
           />
         </FilterGroup>
         <FilterGroup
@@ -238,6 +242,8 @@ export default function CatalogSearchPanel({
   const cityName = cities.find((item) => item.id === value.departureCityId)?.name ?? 'Город';
   const pageGroups = useFilterGroups(CATALOG_PAGE_DEFAULTS);
   const sheetGroups = useFilterGroups(CATALOG_SHEET_DEFAULTS);
+  const [pageDismiss, setPageDismiss] = useState(0);
+  const [sheetDismiss, setSheetDismiss] = useState(0);
 
   if (dictionariesError) {
     return (
@@ -253,6 +259,7 @@ export default function CatalogSearchPanel({
   const resetPage = () => {
     onChange(resetCatalogExtras(value, today));
     pageGroups.reset();
+    setPageDismiss((current) => current + 1);
   };
 
   if (phone) {
@@ -303,6 +310,7 @@ export default function CatalogSearchPanel({
           onReset={() => {
             setDraft(resetCatalogExtras(draft, today));
             sheetGroups.reset();
+            setSheetDismiss((current) => current + 1);
           }}
           onApply={() => {
             onChange({ ...draft, page: 1 });
@@ -323,6 +331,7 @@ export default function CatalogSearchPanel({
               if (changed) sheetGroups.autoOpen('who');
             }}
             onGuestsClosed={() => sheetGroups.autoOpen('hotel')}
+            dismissKey={sheetDismiss}
             onChange={setDraft}
           />
         </FilterSheet>
@@ -346,6 +355,7 @@ export default function CatalogSearchPanel({
           if (changed) pageGroups.autoOpen('who');
         }}
         onGuestsClosed={() => pageGroups.autoOpen('hotel')}
+        dismissKey={pageDismiss}
         onChange={onChange}
       />
       <div className="flex justify-end">

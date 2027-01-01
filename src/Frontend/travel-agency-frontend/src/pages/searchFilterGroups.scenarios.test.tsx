@@ -468,4 +468,46 @@ describe('группы фильтров поиска отелей', () => {
     expect(hotel).toHaveFocus();
     expect(hotel).toHaveAttribute('aria-controls');
   });
+
+  it('нажатие на следующую группу при открытом окне дат оставляет группу раскрытой', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(fieldButton('Даты и ночи'));
+    await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
+    await user.click(groupHeader('Кто едет'));
+    expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
+    expect(fieldButton('Туристы')).toBeInTheDocument();
+  });
+
+  it('сворачивание группы с клавиатуры закрывает окно дат', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(fieldButton('Даты и ночи'));
+    expect(screen.getByRole('dialog', { name: 'Даты и ночи' })).toBeInTheDocument();
+    groupHeader('Когда').focus();
+    await user.keyboard('{Enter}');
+    expect(groupHeader('Когда')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog', { name: 'Даты и ночи' })).not.toBeInTheDocument();
+  });
+
+  it('сброс нижней панели закрывает раскрытый редактор дат', async () => {
+    setViewport(390);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Фильтры/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Фильтры' });
+    await user.click(within(sheet).getByRole('button', { name: /^Когда/ }));
+    await user.click(within(sheet).getByRole('button', { name: /^Даты и ночи:/ }));
+    expect(within(sheet).getByRole('button', { name: 'Следующая неделя' })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Сбросить' }));
+    expect(within(sheet).getByRole('button', { name: /^Когда/ })).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(sheet).getByRole('button', { name: /^Когда/ }));
+    expect(within(sheet).queryByRole('button', { name: 'Следующая неделя' })).not.toBeInTheDocument();
+  });
 });

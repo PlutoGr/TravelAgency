@@ -36,7 +36,7 @@ export default function FilterGroup({ title, summary, expanded, onToggle, childr
         />
       </button>
       <div id={panelId} hidden={!expanded} className={expanded ? 'mt-3' : undefined}>
-        {children}
+        {expanded ? children : null}
       </div>
     </section>
   );

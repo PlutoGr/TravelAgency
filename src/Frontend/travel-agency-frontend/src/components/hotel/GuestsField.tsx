@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import SearchPopup from '@/components/common/SearchPopup';
 import { useWideScreen } from '@/components/common/useWideScreen';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
@@ -16,6 +16,7 @@ interface GuestsFieldProps {
   inline?: boolean;
   onChange: (next: { adults: number; childAges: number[]; meals: string[] }) => void;
   onClosed?: () => void;
+  dismissKey?: number;
 }
 
 export default function GuestsField({
@@ -28,12 +29,14 @@ export default function GuestsField({
   inline = false,
   onChange,
   onClosed,
+  dismissKey,
 }: GuestsFieldProps) {
   const wide = useWideScreen();
   const popupId = useId();
   const anchorRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const dismissSeen = useRef(dismissKey);
   const label = showMeals && catalogHint ? 'Туристы и питание' : 'Туристы';
 
   function close() {
@@ -49,6 +52,12 @@ export default function GuestsField({
     }
     setOpen(true);
   }
+
+  useEffect(() => {
+    if (dismissKey === undefined || dismissSeen.current === dismissKey) return;
+    dismissSeen.current = dismissKey;
+    setOpen(false);
+  }, [dismissKey]);
 
   const mealText =
     meals.length === 0
