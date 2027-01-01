@@ -96,6 +96,7 @@ export default function FilterCardGrid<T extends string>({
   const baseId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const lastOpenId = useRef<T | null>(null);
   const openItem = rows.flat().find((item) => item.id === openId) ?? null;
   const stepIndex = openId ? order.indexOf(openId) : -1;
   const hint =
@@ -103,11 +104,16 @@ export default function FilterCardGrid<T extends string>({
   const isLast = Boolean(openId && order[order.length - 1] === openId);
 
   useEffect(() => {
-    if (!openId) return;
-    const frame = window.requestAnimationFrame(() => {
-      firstControl(contentRef.current)?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
+    if (openId) {
+      lastOpenId.current = openId;
+      const frame = window.requestAnimationFrame(() => {
+        firstControl(contentRef.current)?.focus();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const closed = lastOpenId.current;
+    lastOpenId.current = null;
+    if (closed) buttons.current.get(closed)?.focus();
   }, [openId, phone]);
 
   useEffect(() => {
@@ -119,8 +125,8 @@ export default function FilterCardGrid<T extends string>({
       onClose();
       if (current) buttons.current.get(current)?.focus();
     }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [openId, onClose]);
 
   function panelBody(item: FilterCardItem<T>) {

@@ -360,6 +360,35 @@ describe('карточки фильтров поиска отелей', () => {
     expect(card('Звёзды')).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('Escape из календаря сворачивает «Когда» и возвращает фокус на карточку', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const day = screen.getByRole('gridcell', { name: '22 июня 2026' });
+    day.focus();
+    expect(day).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(card('Когда')).toHaveFocus();
+    });
+  });
+
+  it('«Далее» на последней карточке сворачивает её и возвращает фокус', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Питание'));
+    await user.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(card('Питание')).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => {
+      expect(card('Питание')).toHaveFocus();
+    });
+  });
+
   it('ТК-9: на телефоне карточки во всю ширину, нижней панели нет, содержимое внутри карточки', async () => {
     setViewport(390);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
