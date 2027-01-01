@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -85,6 +85,8 @@ function renderApp(path: string) {
   );
 }
 
+const mediaListeners = new Map<string, Set<() => void>>();
+
 function setViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
   Object.defineProperty(window, 'matchMedia', {
@@ -94,11 +96,19 @@ function setViewport(width: number) {
       const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0);
       const max = Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? Number.POSITIVE_INFINITY);
       return {
-        matches: width >= min && width <= max,
+        get matches() {
+          return window.innerWidth >= min && window.innerWidth <= max;
+        },
         media: query,
         onchange: null,
-        addEventListener() {},
-        removeEventListener() {},
+        addEventListener(_event: string, listener: () => void) {
+          const set = mediaListeners.get(query) ?? new Set();
+          set.add(listener);
+          mediaListeners.set(query, set);
+        },
+        removeEventListener(_event: string, listener: () => void) {
+          mediaListeners.get(query)?.delete(listener);
+        },
         addListener() {},
         removeListener() {},
         dispatchEvent() {
@@ -107,6 +117,9 @@ function setViewport(width: number) {
       };
     },
   });
+  for (const listeners of mediaListeners.values()) {
+    for (const listener of listeners) listener();
+  }
 }
 
 function card(title: string) {
@@ -456,6 +469,32 @@ describe('карточки фильтров поиска отелей', () => {
     expect(whenCard!.compareDocumentPosition(editor!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+    expect(editor!.compareDocumentPosition(whoCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('смена ширины через 1024 не сбрасывает начатый выбор дат в открытой карточке «Когда»', async () => {
+    setViewport(1280);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const day = screen.getByRole('gridcell', { name: '25 июня 2026' });
+    await user.click(day);
+    expect(day.className).toContain('bg-primary');
+    day.focus();
+
+    act(() => {
+      setViewport(768);
+    });
+    expect(card('Когда')).toHaveAttribute('aria-expanded', 'true');
+    const kept = screen.getByRole('gridcell', { name: '25 июня 2026' });
+    expect(kept.className).toContain('bg-primary');
+    expect(kept).toHaveFocus();
+    const editor = document.querySelector('[data-filter-editor="when"]');
+    const whoCard = document.querySelector('[data-filter-card="who"]');
     expect(editor!.compareDocumentPosition(whoCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );

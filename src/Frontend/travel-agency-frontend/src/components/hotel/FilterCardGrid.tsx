@@ -127,8 +127,11 @@ export default function FilterCardGrid<T extends string>({
   const lastOpenId = useRef<T | null>(null);
   const desktop = useDesktopBar();
   const columns = phone ? 1 : desktop ? 4 : 2;
-  const lines = splitVisualRows(rows.flat(), columns);
-  const openItem = lines.flat().find((item) => item.id === openId) ?? null;
+  const items = rows.flat();
+  const lines = splitVisualRows(items, columns);
+  const openItem = items.find((item) => item.id === openId) ?? null;
+  const openLine = openId ? lines.find((line) => line.some((item) => item.id === openId)) : undefined;
+  const panelAfterId = openLine?.at(-1)?.id;
   const stepIndex = openId ? order.indexOf(openId) : -1;
   const hint =
     openItem && stepIndex >= 0 ? `Шаг ${stepIndex + 1} из ${order.length}: ${openItem.title}` : hintIdle;
@@ -184,67 +187,64 @@ export default function FilterCardGrid<T extends string>({
 
   return (
     <div className="flex flex-col gap-4" data-filter-grid>
-      {lines.map((row, rowIndex) => {
-        const openInRow = row.find((item) => item.id === openId) ?? null;
-        return (
-          <div key={row.map((item) => item.id).join('-')} className="flex flex-col gap-4">
-            <div
-              data-filter-row={rowIndex}
-              className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-4"
+      <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {items.flatMap((item) => {
+          const expanded = item.id === openId;
+          const panelId = `${baseId}-${item.id}`;
+          const lineIndex = lines.findIndex((line) => line.some((card) => card.id === item.id));
+          const card = (
+            <section
+              key={item.id}
+              data-filter-card={item.id}
+              data-filter-row={lineIndex}
+              data-filter-size={item.size ?? 's'}
+              className={clsx(
+                'min-w-0 rounded-[16px] border bg-white shadow-card',
+                item.size === 'm' ? 'md:col-span-2' : 'col-span-1',
+                expanded ? 'border-primary bg-primary/5 shadow-[0_0_0_1px_#2C5282]' : 'border-sand',
+              )}
             >
-              {row.map((item) => {
-                const expanded = item.id === openId;
-                const panelId = `${baseId}-${item.id}`;
-                return (
-                  <section
-                    key={item.id}
-                    data-filter-card={item.id}
-                    data-filter-size={item.size ?? 's'}
-                    className={clsx(
-                      'min-w-0 rounded-[16px] border bg-white shadow-card',
-                      item.size === 'm' ? 'md:col-span-2' : 'col-span-1',
-                      expanded ? 'border-primary bg-primary/5 shadow-[0_0_0_1px_#2C5282]' : 'border-sand',
-                    )}
-                  >
-                    <CardFace
-                      title={item.title}
-                      value={item.value}
-                      expanded={expanded}
-                      controls={panelId}
-                      buttonRef={(node) => {
-                        if (node) buttons.current.set(item.id, node);
-                        else buttons.current.delete(item.id);
-                      }}
-                      onToggle={() => onToggle(item.id)}
-                    />
-                    {phone && expanded ? (
-                      <div id={panelId} className="border-t border-sand px-5 pb-4 pt-3">
-                        {panelBody(item)}
-                      </div>
-                    ) : null}
-                  </section>
-                );
-              })}
-            </div>
-            {!phone && openInRow ? (
+              <CardFace
+                title={item.title}
+                value={item.value}
+                expanded={expanded}
+                controls={panelId}
+                buttonRef={(node) => {
+                  if (node) buttons.current.set(item.id, node);
+                  else buttons.current.delete(item.id);
+                }}
+                onToggle={() => onToggle(item.id)}
+              />
+              {phone && expanded ? (
+                <div id={panelId} className="border-t border-sand px-5 pb-4 pt-3">
+                  {panelBody(item)}
+                </div>
+              ) : null}
+            </section>
+          );
+          if (!phone && openItem && item.id === panelAfterId) {
+            return [
+              card,
               <section
-                id={`${baseId}-${openInRow.id}`}
-                data-filter-editor={openInRow.id}
-                className="grid gap-6 rounded-[16px] border border-primary bg-white p-5 shadow-[0_0_0_1px_#2C5282] md:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]"
+                key={`editor-${openItem.id}`}
+                id={`${baseId}-${openItem.id}`}
+                data-filter-editor={openItem.id}
+                className="col-span-1 grid gap-6 rounded-[16px] border border-primary bg-white p-5 shadow-[0_0_0_1px_#2C5282] md:col-span-2 md:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)] lg:col-span-4"
               >
                 <div>
-                  <p className="mb-1 text-xs font-semibold text-primary">{openInRow.title}</p>
-                  <p className="whitespace-pre-line text-lg leading-6 text-dark">{openInRow.value}</p>
+                  <p className="mb-1 text-xs font-semibold text-primary">{openItem.title}</p>
+                  <p className="whitespace-pre-line text-lg leading-6 text-dark">{openItem.value}</p>
                   <p className="mt-3 text-xs text-warm-gray">
                     Выберите значение и нажмите «Далее», чтобы перейти к следующей карточке
                   </p>
                 </div>
-                {panelBody(openInRow)}
-              </section>
-            ) : null}
-          </div>
-        );
-      })}
+                {panelBody(openItem)}
+              </section>,
+            ];
+          }
+          return [card];
+        })}
+      </div>
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <p className="text-sm text-warm-gray md:mr-auto">{hint}</p>
         <div className="flex flex-col gap-2 md:flex-row md:justify-end">{footer}</div>
