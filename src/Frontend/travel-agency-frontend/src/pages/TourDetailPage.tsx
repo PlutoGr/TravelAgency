@@ -538,8 +538,6 @@ export default function TourDetailPage() {
           {errors.children && <p className="mt-2 text-sm text-terracotta">{errors.children}</p>}
         </section>
 
-        <div className="mt-4 h-40 w-full rounded-[16px] bg-sand md:h-64" aria-hidden="true" />
-
         <section className="mt-8">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-heading text-xl font-bold text-dark">Предложения</h2>
