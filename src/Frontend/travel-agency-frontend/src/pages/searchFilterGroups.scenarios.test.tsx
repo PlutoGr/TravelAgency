@@ -476,7 +476,12 @@ describe('группы фильтров поиска отелей', () => {
 
     await user.click(fieldButton('Даты и ночи'));
     await user.click(screen.getByRole('button', { name: 'Следующая неделя' }));
-    await user.click(groupHeader('Кто едет'));
+    const who = groupHeader('Кто едет');
+    await user.pointer({ keys: '[MouseLeft>]', target: who });
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 40);
+    });
+    await user.pointer({ keys: '[/MouseLeft]', target: who });
     expect(groupHeader('Кто едет')).toHaveAttribute('aria-expanded', 'true');
     expect(fieldButton('Туристы')).toBeInTheDocument();
   });

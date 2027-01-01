@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -12,6 +12,7 @@ interface FilterGroupProps {
 
 export default function FilterGroup({ title, summary, expanded, onToggle, children }: FilterGroupProps) {
   const panelId = useId();
+  const pressedWhileCollapsed = useRef(false);
 
   return (
     <section className="min-w-0">
@@ -19,7 +20,17 @@ export default function FilterGroup({ title, summary, expanded, onToggle, childr
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
-        onClick={onToggle}
+        onMouseDown={() => {
+          pressedWhileCollapsed.current = !expanded;
+        }}
+        onClick={() => {
+          if (pressedWhileCollapsed.current && expanded) {
+            pressedWhileCollapsed.current = false;
+            return;
+          }
+          pressedWhileCollapsed.current = false;
+          onToggle();
+        }}
         className={clsx(
           'flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] border px-3 py-2 text-left',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
