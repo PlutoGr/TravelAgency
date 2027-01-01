@@ -1,5 +1,4 @@
 import { addCalendarDays, moscowToday, parseCalendarIso, weekStartMonday } from '@/utils/homeCalendar';
-import { formatHomeDateLabel } from '@/utils/catalogQuery';
 import { NIGHTS_BUCKETS, normalizePlace } from '@/utils/supplyLabels';
 import type { SupplyDictionaryItem } from '@/api/supplyDictionaries';
 
@@ -312,19 +311,43 @@ export function catalogHrefFromHotel(params: URLSearchParams): string {
   return query ? `/tours?${query}` : '/tours';
 }
 
+const CARD_MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'] as const;
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** Короткая дата для свёрнутой карточки: на 1024 значение остаётся в двух строках. */
+export function formatFilterCardDate(dateFrom: string, dateTo?: string): string {
+  const from = parseCalendarIso(dateFrom);
+  if (!from) return '';
+  const to = dateTo ? parseCalendarIso(dateTo) : null;
+  const month = CARD_MONTHS[from.month - 1];
+  if (!to || (to.year === from.year && to.month === from.month && to.day === from.day)) {
+    return `${from.day} ${month}`;
+  }
+  if (from.year !== to.year) {
+    return `${pad2(from.day)}.${pad2(from.month)}.${String(from.year).slice(-2)}–${pad2(to.day)}.${pad2(to.month)}.${String(to.year).slice(-2)}`;
+  }
+  if (from.month !== to.month) {
+    return `${from.day} ${month} – ${to.day} ${CARD_MONTHS[to.month - 1]}`;
+  }
+  return `${from.day}–${to.day} ${month}`;
+}
+
 export function catalogSummary(weekFrom: string, nightsBucket: string): string {
-  const nights = NIGHTS_BUCKETS.find((item) => item.value === nightsBucket)?.label ?? 'любая длительность';
-  if (weekFrom === WEEK_ANY) return `Любые даты, ${nights}`;
+  const nights = NIGHTS_BUCKETS.find((item) => item.value === nightsBucket)?.label ?? 'любая длит.';
+  if (weekFrom === WEEK_ANY) return `Любые даты\n${nights}`;
   const range = weekRangeFromDate(weekFrom);
   const today = moscowToday();
   const from = range.monday < today && range.sunday >= today ? today : range.monday;
-  return `${formatHomeDateLabel(from, range.sunday)}, ${nights}`;
+  return `${formatFilterCardDate(from, range.sunday)}\n${nights}`;
 }
 
 export function hotelSummary(dateFrom: string, dateTo: string, nightsFrom: number, nightsTo: number): string {
-  const dates = formatHomeDateLabel(dateFrom, dateTo) || 'Выберите даты';
+  const dates = formatFilterCardDate(dateFrom, dateTo) || 'Выберите даты';
   const nights = nightsFrom === nightsTo ? `${nightsFrom} ноч.` : `${nightsFrom}–${nightsTo} ноч.`;
-  return `${dates}, ${nights}`;
+  return `${dates}\n${nights}`;
 }
 
 export function mealsLabel(mealIds: string[], options: SupplyDictionaryItem[]): string {

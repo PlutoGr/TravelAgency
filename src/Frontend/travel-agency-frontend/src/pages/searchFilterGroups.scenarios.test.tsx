@@ -413,4 +413,51 @@ describe('карточки фильтров поиска отелей', () => {
     expect(within(host as HTMLElement).getByRole('button', { name: 'Далее' })).toBeInTheDocument();
     expect(document.querySelector('[data-filter-editor]')).toBeNull();
   });
+
+  it('на планшете панель открытой карточки стоит сразу под её визуальным рядом', async () => {
+    setViewport(768);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp('/tours');
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Откуда'));
+    const fromEditor = document.querySelector('[data-filter-editor="from"]');
+    const whenCard = document.querySelector('[data-filter-card="when"]');
+    expect(fromEditor).toBeTruthy();
+    expect(whenCard).toBeTruthy();
+    expect(fromEditor!.compareDocumentPosition(whenCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    await user.click(card('Курорт и страны'));
+    const resortEditor = document.querySelector('[data-filter-editor="resort"]');
+    const starsCard = document.querySelector('[data-filter-card="stars"]');
+    const resortCard = document.querySelector('[data-filter-card="resort"]');
+    expect(resortEditor).toBeTruthy();
+    expect(resortCard!.compareDocumentPosition(resortEditor!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(resortEditor!.compareDocumentPosition(starsCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('на планшете страница отеля открывает панель сразу под рядом карточки «Когда»', async () => {
+    setViewport(768);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(`/tours/${HOTEL_WITH_PRICE}?countryId=${COUNTRY_TR}&departureCityId=${CITY_MOW}`);
+    expect(await screen.findByRole('heading', { name: 'Sunrise Resort' })).toBeInTheDocument();
+
+    await user.click(card('Когда'));
+    const editor = document.querySelector('[data-filter-editor="when"]');
+    const whoCard = document.querySelector('[data-filter-card="who"]');
+    const whenCard = document.querySelector('[data-filter-card="when"]');
+    expect(editor).toBeTruthy();
+    expect(whenCard!.compareDocumentPosition(editor!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(editor!.compareDocumentPosition(whoCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
 });

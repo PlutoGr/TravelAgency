@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { Button } from '@/components/ui';
+import { useDesktopBar } from './useHotelLayout';
 
 export interface FilterCardItem<T extends string> {
   id: T;
@@ -32,6 +33,33 @@ function firstControl(root: HTMLElement | null): HTMLElement | undefined {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).find((node) => node.tabIndex !== -1);
 }
 
+function cardSpan(size: 's' | 'm' | undefined, columns: number): number {
+  if (columns < 2) return 1;
+  return size === 'm' ? Math.min(2, columns) : 1;
+}
+
+function splitVisualRows<T extends string>(items: FilterCardItem<T>[], columns: number): FilterCardItem<T>[][] {
+  const lines: FilterCardItem<T>[][] = [];
+  let current: FilterCardItem<T>[] = [];
+  let used = 0;
+  for (const item of items) {
+    const span = cardSpan(item.size, columns);
+    if (current.length > 0 && used + span > columns) {
+      lines.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(item);
+    used += span;
+  }
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
+function spokenValue(value: string): string {
+  return value.replace(/\n/g, ', ');
+}
+
 function CardFace({
   title,
   value,
@@ -53,7 +81,7 @@ function CardFace({
       type="button"
       aria-expanded={expanded}
       aria-controls={controls}
-      aria-label={`${title}: ${value}`}
+      aria-label={`${title}: ${spokenValue(value)}`}
       onClick={onToggle}
       className={clsx(
         'flex h-[94px] w-full items-start justify-between gap-3 px-5 py-4 text-left',
@@ -64,7 +92,7 @@ function CardFace({
         <span data-filter-title className="mb-1 block text-xs font-semibold text-primary">
           {title}
         </span>
-        <span data-filter-value className="block text-base leading-[21px] text-dark">
+        <span data-filter-value className="block whitespace-pre-line text-base leading-[21px] text-dark">
           {value}
         </span>
       </span>
@@ -97,7 +125,10 @@ export default function FilterCardGrid<T extends string>({
   const contentRef = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<T, HTMLButtonElement>());
   const lastOpenId = useRef<T | null>(null);
-  const openItem = rows.flat().find((item) => item.id === openId) ?? null;
+  const desktop = useDesktopBar();
+  const columns = phone ? 1 : desktop ? 4 : 2;
+  const lines = splitVisualRows(rows.flat(), columns);
+  const openItem = lines.flat().find((item) => item.id === openId) ?? null;
   const stepIndex = openId ? order.indexOf(openId) : -1;
   const hint =
     openItem && stepIndex >= 0 ? `Шаг ${stepIndex + 1} из ${order.length}: ${openItem.title}` : hintIdle;
@@ -153,7 +184,7 @@ export default function FilterCardGrid<T extends string>({
 
   return (
     <div className="flex flex-col gap-4" data-filter-grid>
-      {rows.map((row, rowIndex) => {
+      {lines.map((row, rowIndex) => {
         const openInRow = row.find((item) => item.id === openId) ?? null;
         return (
           <div key={row.map((item) => item.id).join('-')} className="flex flex-col gap-4">
@@ -203,7 +234,7 @@ export default function FilterCardGrid<T extends string>({
               >
                 <div>
                   <p className="mb-1 text-xs font-semibold text-primary">{openInRow.title}</p>
-                  <p className="text-lg leading-6 text-dark">{openInRow.value}</p>
+                  <p className="whitespace-pre-line text-lg leading-6 text-dark">{openInRow.value}</p>
                   <p className="mt-3 text-xs text-warm-gray">
                     Выберите значение и нажмите «Далее», чтобы перейти к следующей карточке
                   </p>
