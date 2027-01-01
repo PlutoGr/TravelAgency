@@ -21,7 +21,6 @@ interface HotelSearchPanelProps {
   value: HotelSearchState;
   cities: SupplyDictionaryItem[];
   meals: SupplyDictionaryItem[];
-  countryName: string;
   onChange: (next: HotelSearchState) => void;
   onSearch: (next?: HotelSearchState) => void;
   onReset: () => void;

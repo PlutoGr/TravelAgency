@@ -337,18 +337,6 @@ export function starsLabel(stars: string): string {
   return stars ? `${stars}★` : 'любые звёзды';
 }
 
-export function catalogHotelSummary(
-  stars: string,
-  mealIds: string[],
-  options: SupplyDictionaryItem[],
-): string {
-  return `${starsLabel(stars)}, ${mealsLabel(mealIds, options)}`;
-}
-
-export function catalogDirectionSummary(city: string, country: string, resort: string): string {
-  return `${city}, ${country}, ${resort || 'все курорты'}`;
-}
-
 export function guestsLabel(adults: number, childAges: number[]): string {
   const adultWord = adults === 1 ? 'взрослый' : adults < 5 ? 'взрослых' : 'взрослых';
   const adultText = `${adults} ${adultWord}`;
