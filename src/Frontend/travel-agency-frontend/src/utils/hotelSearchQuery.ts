@@ -327,6 +327,28 @@ export function hotelSummary(dateFrom: string, dateTo: string, nightsFrom: numbe
   return `${dates}, ${nights}`;
 }
 
+export function mealsLabel(mealIds: string[], options: SupplyDictionaryItem[]): string {
+  if (mealIds.length === 0) return 'любое питание';
+  const names = options.filter((item) => mealIds.includes(item.id)).map((item) => item.name);
+  return names.length > 0 ? names.join(', ') : 'любое питание';
+}
+
+export function starsLabel(stars: string): string {
+  return stars ? `${stars}★` : 'любые звёзды';
+}
+
+export function catalogHotelSummary(
+  stars: string,
+  mealIds: string[],
+  options: SupplyDictionaryItem[],
+): string {
+  return `${starsLabel(stars)}, ${mealsLabel(mealIds, options)}`;
+}
+
+export function catalogDirectionSummary(city: string, country: string, resort: string): string {
+  return `${city}, ${country}, ${resort || 'все курорты'}`;
+}
+
 export function guestsLabel(adults: number, childAges: number[]): string {
   const adultWord = adults === 1 ? 'взрослый' : adults < 5 ? 'взрослых' : 'взрослых';
   const adultText = `${adults} ${adultWord}`;

@@ -57,7 +57,7 @@ function renderCatalog(path = '/tours') {
 }
 
 async function choose(user: ReturnType<typeof userEvent.setup>, field: string, option: string) {
-  await user.click(screen.getByRole('button', { name: field }));
+  await user.click(screen.getByRole('button', { name: new RegExp(`^${field}:`) }));
   await user.click(screen.getByRole('button', { name: option }));
 }
 
@@ -107,17 +107,17 @@ describe('каталог отелей', () => {
     expect(await screen.findByRole('button', { name: 'Турция' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Турция' }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Курорт' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^Курорт:/ })).toBeEnabled();
     });
-    await user.click(screen.getByRole('button', { name: 'Курорт' }));
+    await user.click(screen.getByRole('button', { name: /^Курорт:/ }));
     expect(screen.getByRole('button', { name: 'Анталья' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Хургада' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Анталья' }));
     await choose(user, 'Откуда', 'Москва');
-    await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+    await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
     await user.click(screen.getByRole('gridcell', { name: '22 июня 2026' }));
     if (!screen.queryByRole('button', { name: '6–8 ночей' })) {
-      await user.click(screen.getByRole('button', { name: 'Даты и ночи' }));
+      await user.click(screen.getByRole('button', { name: /^Даты и ночи:/ }));
     }
     await user.click(screen.getByRole('button', { name: '6–8 ночей' }));
 

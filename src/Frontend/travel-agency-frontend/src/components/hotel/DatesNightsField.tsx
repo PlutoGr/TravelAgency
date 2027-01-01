@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import DateRangeCalendar from '@/components/common/DateRangeCalendar';
 import SearchPopup from '@/components/common/SearchPopup';
 import { useWideScreen } from '@/components/common/useWideScreen';
@@ -20,6 +20,8 @@ interface CatalogDatesNightsProps {
   nightsBucket: string;
   inline?: boolean;
   onChange: (next: { weekFrom: string; nightsBucket: string }) => void;
+  onClosed?: (changed: boolean) => void;
+  dismissKey?: number;
 }
 
 interface HotelDatesNightsProps {
@@ -30,6 +32,8 @@ interface HotelDatesNightsProps {
   nightsTo: number;
   inline?: boolean;
   onChange: (next: { dateFrom: string; dateTo: string; nightsFrom: number; nightsTo: number }) => void;
+  onClosed?: (changed: boolean) => void;
+  dismissKey?: number;
 }
 
 type DatesNightsFieldProps = CatalogDatesNightsProps | HotelDatesNightsProps;
@@ -41,19 +45,46 @@ export default function DatesNightsField(props: DatesNightsFieldProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState<{ from?: string; to?: string } | null>(null);
+  const openedValue = useRef('');
+  const dismissSeen = useRef(props.dismissKey);
   const today = moscowToday();
   const nearest = nearestCatalogWeek(today);
   const nextMonday = addCalendarDays(nearest.monday, 7);
-
-  function close() {
-    setOpen(false);
-    buttonRef.current?.focus();
-  }
 
   const summary =
     props.mode === 'catalog'
       ? catalogSummary(props.weekFrom, props.nightsBucket)
       : hotelSummary(props.dateFrom, props.dateTo, props.nightsFrom, props.nightsTo);
+
+  function valueKey() {
+    return props.mode === 'catalog'
+      ? `${props.weekFrom}|${props.nightsBucket}`
+      : `${props.dateFrom}|${props.dateTo}|${props.nightsFrom}|${props.nightsTo}`;
+  }
+
+  function close() {
+    const changed = openedValue.current !== valueKey();
+    setOpen(false);
+    setPicking(null);
+    buttonRef.current?.focus();
+    props.onClosed?.(changed);
+  }
+
+  function toggle() {
+    if (open) {
+      close();
+      return;
+    }
+    openedValue.current = valueKey();
+    setOpen(true);
+  }
+
+  useEffect(() => {
+    if (props.dismissKey === undefined || dismissSeen.current === props.dismissKey) return;
+    dismissSeen.current = props.dismissKey;
+    setOpen(false);
+    setPicking(null);
+  }, [props.dismissKey]);
 
   const panel = (
     <div className="space-y-3 p-1">
@@ -271,7 +302,7 @@ export default function DatesNightsField(props: DatesNightsFieldProps) {
         value={summary}
         aria-expanded={open}
         aria-controls={open ? popupId : undefined}
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggle}
       />
       {open && props.inline ? <div className="mt-2 rounded-[16px] border border-sand bg-cream p-2">{panel}</div> : null}
       {open && !props.inline ? (

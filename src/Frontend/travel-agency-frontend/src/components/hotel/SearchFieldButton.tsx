@@ -1,4 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 
 interface SearchFieldButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -11,24 +12,27 @@ interface SearchFieldButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 const SearchFieldButton = forwardRef<HTMLButtonElement, SearchFieldButtonProps>(
   function SearchFieldButton({ label, value, hint, icon, className, ...rest }, ref) {
     return (
-      <button
-        ref={ref}
-        type="button"
-        aria-label={label}
-        className={clsx(
-          'flex min-h-11 w-full min-w-0 flex-col items-start justify-center rounded-[12px] border border-sand bg-white px-3 py-2 text-left',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-          className,
-        )}
-        {...rest}
-      >
-        <span className="text-xs font-medium text-primary">{label}</span>
-        <span className="flex w-full items-start gap-2 text-sm text-dark">
-          {icon}
-          <span className="whitespace-normal break-words">{value}</span>
-        </span>
-        {hint ? <span className="text-xs text-warm-gray">{hint}</span> : null}
-      </button>
+      <div className="min-w-0">
+        <span className="mb-1.5 block text-xs font-medium text-primary">{label}</span>
+        <button
+          ref={ref}
+          type="button"
+          aria-label={`${label}: ${value}`}
+          className={clsx(
+            'flex h-[50px] w-full min-w-0 items-center justify-between gap-2 rounded-[12px] border border-sand bg-white px-4 py-3 text-left',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+            className,
+          )}
+          {...rest}
+        >
+          <span className="flex min-w-0 items-center gap-2 text-sm text-dark">
+            {icon}
+            <span className="truncate">{value}</span>
+          </span>
+          <ChevronDown size={18} className="shrink-0 text-warm-gray" />
+        </button>
+        {hint ? <span className="mt-1 block text-xs text-warm-gray">{hint}</span> : null}
+      </div>
     );
   },
 );
