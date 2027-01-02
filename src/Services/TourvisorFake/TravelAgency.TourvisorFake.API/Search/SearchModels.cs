@@ -48,6 +48,7 @@ internal sealed class TourKey
     public required int Childs { get; init; }
     public required int Price { get; init; }
     public required string Currency { get; init; }
+    public required bool IsCharter { get; init; }
 }
 
 internal sealed class GeneratedTour

@@ -24,14 +24,11 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
         if (hotels.Length == 0 || operators.Length == 0)
             return [];
 
-        var nights = Math.Clamp(query.NightsFrom, 1, 28);
-        if (nights > query.NightsTo)
+        if (query.NightsFrom > query.NightsTo)
             return [];
 
-        var date = query.DateFrom;
-        if (date < today)
-            date = today;
-        if (date > query.DateTo)
+        var dateFrom = query.DateFrom < today ? today : query.DateFrom;
+        if (dateFrom > query.DateTo)
             return [];
 
         var mealMin = query.Meal ?? 1;
@@ -41,9 +38,9 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
 
         var tours = new List<GeneratedTour>();
         if (catalog.Reduced)
-            FillReduced(tours, query, hotels, operators, meals, date, nights);
+            FillReduced(tours, query, hotels, operators, meals, dateFrom);
         else
-            FillFull(tours, query, hotels, operators, meals, date, nights);
+            FillFull(tours, query, hotels, operators, meals, dateFrom);
 
         tours = tours
             .GroupBy(t => t.Key.TourId)
@@ -80,8 +77,7 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
         HotelRecord[] hotels,
         OperatorItem[] operators,
         MealItem[] meals,
-        DateOnly date,
-        int nights)
+        DateOnly dateFrom)
     {
         // Широкий поиск уменьшенного профиля: 20-40 туров, все пять видов питания.
         var target = 20 + StableHash.Mod(catalog.Seed, "reduced-count:" + query.CountryId, 21);
@@ -92,9 +88,10 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
             var hotel = hotels[i % hotels.Length];
             var op = operators[(i / hotels.Length) % operators.Length];
             var meal = meals[i % meals.Length];
-            var key = $"{hotel.Id}|{op.Id}|{meal.Id}|{i % 5}";
+            var tour = CreateTour(query, hotel, op, meal, dateFrom, i);
+            var key = $"{tour.Key.HotelId}|{tour.Key.OperatorId}|{tour.Key.MealId}|{tour.Key.Date:yyyyMMdd}|{tour.Key.Nights}|{tour.Key.IsCharter}";
             if (seen.Add(key))
-                tours.Add(CreateTour(query, hotel, op, meal, date, nights, i));
+                tours.Add(tour);
             i++;
         }
     }
@@ -105,8 +102,7 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
         HotelRecord[] hotels,
         OperatorItem[] operators,
         MealItem[] meals,
-        DateOnly date,
-        int nights)
+        DateOnly dateFrom)
     {
         var broad = query.HotelIds is null
             && query.RegionIds is null
@@ -132,7 +128,7 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
             {
                 var hotel = hotels[i % hotels.Length];
                 var meal = meals[i % meals.Length];
-                var tour = CreateTour(query, hotel, op, meal, date, nights, i + op.Id * 17);
+                var tour = CreateTour(query, hotel, op, meal, dateFrom, i + op.Id * 17);
                 if (seen.Add(tour.Key.TourId))
                     tours.Add(tour);
                 i++;
@@ -145,10 +141,14 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
         HotelRecord hotel,
         OperatorItem op,
         MealItem meal,
-        DateOnly date,
-        int nights,
+        DateOnly dateFrom,
         int salt)
     {
+        var dateSpan = query.DateTo.DayNumber - dateFrom.DayNumber + 1;
+        var date = dateFrom.AddDays(salt % Math.Max(1, dateSpan));
+        var nightSpan = query.NightsTo - query.NightsFrom + 1;
+        var nights = query.NightsFrom + salt % Math.Max(1, nightSpan);
+        var isCharter = query.OnlyCharter || salt % 5 == 0;
         var roomIndex = salt % hotel.RoomTypes.Count;
         var price = 40000
             + hotel.Category * 7000
@@ -171,7 +171,8 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
             Adults = query.Adults,
             Childs = query.ChildAges.Count,
             Price = price,
-            Currency = query.Currency
+            Currency = query.Currency,
+            IsCharter = isCharter
         };
         var id = tourIds.Allocate(provisional);
         var key = new TourKey
@@ -187,7 +188,8 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
             Adults = provisional.Adults,
             Childs = provisional.Childs,
             Price = provisional.Price,
-            Currency = provisional.Currency
+            Currency = provisional.Currency,
+            IsCharter = provisional.IsCharter
         };
         return new GeneratedTour { Key = key, RoomType = hotel.RoomTypes[roomIndex] };
     }
@@ -203,19 +205,29 @@ internal sealed class OfferGenerator(CatalogSnapshot catalog, TourIdMap tourIds)
     };
 }
 
-internal sealed class TourIdMap
+internal sealed class TourIdMap(TimeProvider clock, Microsoft.Extensions.Options.IOptions<Options.TourvisorFakeOptions> options)
 {
     private readonly object _gate = new();
     private readonly Dictionary<int, TourKey> _byId = [];
     private readonly Dictionary<string, int> _byKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, DateTimeOffset> _touched = [];
+
+    public int Count
+    {
+        get { lock (_gate) return _byId.Count; }
+    }
 
     public int Allocate(TourKey key)
     {
         var canonical = Canonical(key);
         lock (_gate)
         {
+            PruneUnlocked();
             if (_byKey.TryGetValue(canonical, out var existing))
+            {
+                _touched[existing] = clock.GetUtcNow();
                 return existing;
+            }
 
             var id = (int)(StableHash.Of(596, canonical) & 0x7FFFFFFF);
             if (id == 0)
@@ -240,10 +252,12 @@ internal sealed class TourIdMap
                 Adults = key.Adults,
                 Childs = key.Childs,
                 Price = key.Price,
-                Currency = key.Currency
+                Currency = key.Currency,
+                IsCharter = key.IsCharter
             };
             _byId[id] = stored;
             _byKey[canonical] = id;
+            _touched[id] = clock.GetUtcNow();
             return id;
         }
     }
@@ -254,6 +268,7 @@ internal sealed class TourIdMap
     {
         lock (_gate)
         {
+            PruneUnlocked();
             if (_byId.TryGetValue(tourId, out var found))
             {
                 key = found;
@@ -266,5 +281,18 @@ internal sealed class TourIdMap
     }
 
     private static string Canonical(TourKey key) =>
-        $"{key.HotelId}|{key.OperatorId}|{key.DepartureId}|{key.Date:yyyyMMdd}|{key.Nights}|{key.MealId}|{key.RoomIndex}|{key.Adults}|{key.Childs}|{key.Currency}";
+        $"{key.HotelId}|{key.OperatorId}|{key.DepartureId}|{key.Date:yyyyMMdd}|{key.Nights}|{key.MealId}|{key.RoomIndex}|{key.Adults}|{key.Childs}|{key.Currency}|{key.IsCharter}";
+
+    private void PruneUnlocked()
+    {
+        var ttl = TimeSpan.FromMinutes(options.Value.SearchTtlMinutes);
+        var now = clock.GetUtcNow();
+        var expired = _touched.Where(pair => now - pair.Value >= ttl).Select(pair => pair.Key).ToArray();
+        foreach (var id in expired)
+        {
+            if (_byId.Remove(id, out var stored))
+                _byKey.Remove(Canonical(stored));
+            _touched.Remove(id);
+        }
+    }
 }

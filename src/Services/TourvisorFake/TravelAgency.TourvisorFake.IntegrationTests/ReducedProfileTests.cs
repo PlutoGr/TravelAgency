@@ -479,6 +479,35 @@ public sealed class ReducedProfileTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SearchHonoursDateNightAndCharterFilters()
+    {
+        var from = Today().AddDays(14);
+        var to = from.AddDays(6);
+        var start = await _client.GetFromJsonAsync<JsonElement>(
+            $"/search/api/v1/tours/search?departureId={await MoscowIdAsync()}&countryId={await TurkeyIdAsync()}&dateFrom={from:yyyy-MM-dd}&dateTo={to:yyyy-MM-dd}&nightsFrom=7&nightsTo=10&adults=2&currency=RUB&onlyCharter=true");
+        var searchId = start.GetProperty("searchId").GetInt32();
+        _factory.Clock.Advance(TimeSpan.FromMilliseconds(500));
+        var results = await _client.GetFromJsonAsync<JsonElement>($"/search/api/v1/tours/search/{searchId}?limit=1000");
+        var tours = results.EnumerateArray().SelectMany(h => h.GetProperty("tours").EnumerateArray()).ToArray();
+        tours.Should().NotBeEmpty();
+        tours.Select(t => t.GetProperty("date").GetString()).Distinct().Should().HaveCountGreaterThan(1);
+        tours.Should().OnlyContain(t =>
+            DateOnly.Parse(t.GetProperty("date").GetString()!) >= from
+            && DateOnly.Parse(t.GetProperty("date").GetString()!) <= to);
+        tours.Select(t => t.GetProperty("nights").GetInt32()).Distinct().Should().HaveCountGreaterThan(1);
+        tours.Should().OnlyContain(t => t.GetProperty("nights").GetInt32() >= 7 && t.GetProperty("nights").GetInt32() <= 10);
+        tours.Should().OnlyContain(t => t.GetProperty("isCharter").GetBoolean());
+
+        (await _client.GetAsync(BroadSearchUrl(await TurkeyIdAsync()) + "&meal=abc")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.GetAsync(BroadSearchUrl(await TurkeyIdAsync()) + "&priceFrom=nope")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.GetAsync(BroadSearchUrl(await TurkeyIdAsync()) + "&onlyDirect=maybe")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var rub = await _client.GetFromJsonAsync<JsonElement>("/search/api/v1/currencies/RUB/rates");
+        var usd = await _client.GetFromJsonAsync<JsonElement>("/search/api/v1/currencies/USD/rates");
+        rub[0].GetProperty("usd").GetDouble().Should().NotBe(usd[0].GetProperty("usd").GetDouble());
+    }
+
+    [Fact]
     public async Task Tk31_TourDetailsMatchSearchOffer()
     {
         var searchId = await CompletedBroadSearchAsync();

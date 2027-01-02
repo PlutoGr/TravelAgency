@@ -93,18 +93,18 @@ internal static class ApiEndpoints
             {
                 if (!catalog.Currencies.Any(c => string.Equals(c.Id, currencyId, StringComparison.OrdinalIgnoreCase)))
                     return Results.Json(new { error = "Валюта не найдена" }, statusCode: 404);
-                var rates = catalog.Operators.Select(o => new
+                var shift = currencyId.ToUpperInvariant() switch
                 {
-                    operator_ = o,
-                    usd = 90.0 + o.Id % 5,
-                    eur = 98.0 + o.Id % 5
-                }).Select(x => new { operator_ = new { id = x.operator_.Id, name = x.operator_.Name, fullName = x.operator_.FullName, russianName = x.operator_.RussianName }, usd = x.usd, eur = x.eur });
-                // JSON name must be "operator"
+                    "USD" => 0.0,
+                    "EUR" => 1.5,
+                    "CU" => 2.5,
+                    _ => 0.5
+                };
                 return Results.Json(catalog.Operators.Select(o => new Dictionary<string, object?>
                 {
                     ["operator"] = new { id = o.Id, name = o.Name, fullName = o.FullName, russianName = o.RussianName },
-                    ["usd"] = 90.0 + o.Id % 5,
-                    ["eur"] = 98.0 + o.Id % 5
+                    ["usd"] = 90.0 + o.Id % 5 + shift,
+                    ["eur"] = 98.0 + o.Id % 5 + shift
                 }));
             }));
 
@@ -347,7 +347,7 @@ internal static class ApiEndpoints
             hotelDescription = CatalogBuilder.BuildDescription(catalog, hotel),
             departure = new { id = departure.Id, name = departure.Name, nameGenitive = departure.NameGenitive },
             hotel = HotelCompact(catalog, hotel),
-            isCharter = false,
+            isCharter = tour.Key.IsCharter,
             isPromo = false,
             flightNights = 0,
             flightPlace = 2,
@@ -365,7 +365,7 @@ internal static class ApiEndpoints
         if (tour is null)
             return Results.Json(new { error = "Тур не найден" }, statusCode: 404);
 
-        var kind = tour.Key.TourId % 20;
+        var kind = Catalog.StableHash.Mod(596, tour.Key.TourId + ":" + tour.Key.HotelId + ":" + tour.Key.Date.DayNumber, 10);
         var unavailable = kind == 0;
         var changed = kind == 1;
         var price = changed ? tour.Key.Price + 1500 : tour.Key.Price;
@@ -456,7 +456,7 @@ internal static class ApiEndpoints
                 ["roomId"] = t.Key.RoomIndex + 1,
                 ["roomType"] = t.RoomType,
                 ["placement"] = "2ADL",
-                ["isCharter"] = false,
+                ["isCharter"] = t.Key.IsCharter,
                 ["isPromo"] = false,
                 ["flightNights"] = 0,
                 ["flightPlace"] = 2,
@@ -625,15 +625,16 @@ internal static class ApiEndpoints
             return false;
         }
 
-        TryOptionalInt(http, "meal", out var meal, out _);
-        TryOptionalInt(http, "hotelCategory", out var hotelCategory, out _);
-        TryOptionalInt(http, "hotelRating", out var hotelRating, out _);
-        TryOptionalInt(http, "arrivalId", out var arrivalId, out _);
-        TryOptionalInt(http, "priceFrom", out var priceFrom, out _);
-        TryOptionalInt(http, "priceTo", out var priceTo, out _);
+        if (!TryOptionalInt(http, "meal", out var meal, out error)) return false;
+        if (!TryOptionalInt(http, "hotelCategory", out var hotelCategory, out error)) return false;
+        if (!TryOptionalInt(http, "hotelRating", out var hotelRating, out error)) return false;
+        if (!TryOptionalInt(http, "arrivalId", out var arrivalId, out error)) return false;
+        if (!TryOptionalInt(http, "priceFrom", out var priceFrom, out error)) return false;
+        if (!TryOptionalInt(http, "priceTo", out var priceTo, out error)) return false;
         var onlyDirect = false;
-        if (http.Request.Query.ContainsKey("onlyDirect"))
-            TryRequiredBool(http, "onlyDirect", out onlyDirect, out _);
+        if (http.Request.Query.ContainsKey("onlyDirect")
+            && !TryRequiredBool(http, "onlyDirect", out onlyDirect, out error))
+            return false;
 
         query = new SearchQuery
         {
