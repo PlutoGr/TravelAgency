@@ -148,6 +148,7 @@ public sealed class ScenarioSourceAdapter : ISourceAdapter
     public List<DictionaryItem> Meals { get; set; } = [];
     public List<DictionaryItem> Operators { get; set; } = [];
     public List<SourceHotel> Hotels { get; set; } = [];
+    public int HotelPageSize { get; set; }
 
     public void ResetDefaults()
     {
@@ -169,6 +170,7 @@ public sealed class ScenarioSourceAdapter : ISourceAdapter
             new SourceHotel("H001", "Отель TR 1", "TR", "TR1", 5, 36.80, 30.70),
             new SourceHotel("H002", "Отель EG 1", "EG", "EG1", 4, 27.20, 33.80)
         ];
+        HotelPageSize = 0;
     }
 
     public Task<DictionaryPage> GetDictionaryAsync(DictionaryKind kind, string? cursor, CancellationToken ct)
@@ -192,7 +194,17 @@ public sealed class ScenarioSourceAdapter : ISourceAdapter
         var hotels = string.IsNullOrWhiteSpace(countryCode)
             ? Hotels
             : Hotels.Where(h => h.CountryCode == countryCode).ToList();
-        return Task.FromResult(new HotelPage(hotels, null));
+        if (HotelPageSize <= 0)
+            return Task.FromResult(new HotelPage(hotels, null));
+
+        var offset = 0;
+        if (!string.IsNullOrEmpty(cursor) && (!int.TryParse(cursor, out offset) || offset < 0 || offset > hotels.Count))
+            throw new SourceContractException("Курсор страницы задан неверно.");
+
+        var slice = hotels.Skip(offset).Take(HotelPageSize).ToList();
+        var nextOffset = offset + slice.Count;
+        var next = nextOffset < hotels.Count ? nextOffset.ToString() : null;
+        return Task.FromResult(new HotelPage(slice, next));
     }
 
     public Task<SearchHandle> StartSearchAsync(SourceSearchQuery query, CancellationToken ct)

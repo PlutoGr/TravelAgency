@@ -69,6 +69,9 @@ public sealed class HotelConfiguration : IEntityTypeConfiguration<Hotel>
         builder.Property(x => x.Latitude).HasColumnName("latitude");
         builder.Property(x => x.Longitude).HasColumnName("longitude");
         builder.HasIndex(x => x.NormalizedName).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.CountryId);
+        builder.HasIndex(x => new { x.CountryId, x.Latitude, x.Longitude })
+            .HasFilter("latitude IS NOT NULL AND longitude IS NOT NULL");
         builder.HasOne<Country>().WithMany().HasForeignKey(x => x.CountryId);
         builder.HasOne<Resort>().WithMany().HasForeignKey(x => x.ResortId);
     }

@@ -111,6 +111,9 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ResortId");
 
+                    b.HasIndex("CountryId", "Latitude", "Longitude")
+                        .HasFilter("latitude IS NOT NULL AND longitude IS NOT NULL");
+
                     b.ToTable("hotels", (string)null);
                 });
 

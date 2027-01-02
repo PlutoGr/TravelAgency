@@ -78,6 +78,29 @@ public sealed class HotelMatchScorerTests
             .Kind.Should().Be(HotelMatchKind.New);
     }
 
+    [Fact]
+    public void Score_WithoutResortCoordinatesOrCloseName_StaysBelowPending()
+    {
+        var source = Hotel("Alpha Palace", Country, Resort, 5, 36.85, 30.75);
+        var starsOnly = Hotel("Zeta Garden", Country, OtherResort, 5, 37.50, 31.50);
+        var score = HotelMatchScorer.Score(source, starsOnly);
+        score.Should().BeApproximately(0.1, 0.001);
+        score.Should().BeLessThan(0.60);
+        HotelMatchDecision.Decide([(Guid.NewGuid(), score)], 0.85, 0.60)
+            .Kind.Should().Be(HotelMatchKind.New);
+    }
+
+    [Fact]
+    public void Score_ExactNameAndStarsWithoutResort_ReachesPending()
+    {
+        var source = Hotel("Rixos Premium", Country, Resort, 5, null, null);
+        var candidate = Hotel("Rixos Premium", Country, OtherResort, 5, null, null);
+        var score = HotelMatchScorer.Score(source, candidate);
+        score.Should().BeApproximately(0.6, 0.001);
+        HotelMatchDecision.Decide([(Guid.NewGuid(), score)], 0.85, 0.60)
+            .Kind.Should().Be(HotelMatchKind.Pending);
+    }
+
     private static HotelMatchInput Hotel(
         string name, Guid countryId, Guid resortId, int? stars, double? lat, double? lon)
         => new(name, HotelNameNormalizer.Normalize(name), countryId, resortId, stars, lat, lon);

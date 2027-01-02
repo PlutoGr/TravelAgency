@@ -288,6 +288,108 @@ public sealed class DictionaryHotelScenarioTests : IClassFixture<DictionaryHotel
     }
 
     [Fact]
+    public async Task PagedHotelLoad_MatchesAcrossPages_AndCreatesNoDuplicates()
+    {
+        await _factory.ResetCatalogAsync();
+        await RunJobAsync(JobKinds.Dictionaries);
+
+        Guid confidentHotelId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var country = await db.Countries.SingleAsync(c => c.Name == "Турция");
+            var resort = await db.Resorts.SingleAsync(r => r.Name == "Анталья" && r.CountryId == country.Id);
+            confidentHotelId = Guid.NewGuid();
+            db.Hotels.Add(new Domain.Entities.Hotel
+            {
+                Id = confidentHotelId,
+                Name = "Rixos Premium",
+                NormalizedName = "rixos premium",
+                CountryId = country.Id,
+                ResortId = resort.Id,
+                Stars = 5,
+                Latitude = 36.8500,
+                Longitude = 30.7500
+            });
+            await db.SaveChangesAsync();
+        }
+
+        _factory.Adapter.HotelPageSize = 1;
+        _factory.Adapter.Hotels =
+        [
+            new("HX1", "Hotel Rixos Premium 5*", "TR", "TR1", 5, 36.8501, 30.7501),
+            new("HX3", "Completely Different Lodge", "TR", "TR1", 3, 37.5, 31.5),
+            new("HX6", "Hotel Rixos Premium 5*", "TR", "TR1", 5, 36.8501, 30.7501)
+        ];
+
+        await RunJobAsync(JobKinds.Hotels);
+        var first = await CountsAsync();
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var confident = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "HX1");
+            confident.State.Should().Be(MappingStates.Auto);
+            confident.HotelId.Should().Be(confidentHotelId);
+
+            var later = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "HX6");
+            later.State.Should().Be(MappingStates.Auto);
+            later.HotelId.Should().Be(confidentHotelId);
+
+            var weak = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "HX3");
+            weak.State.Should().Be(MappingStates.Auto);
+            weak.HotelId.Should().NotBe(confidentHotelId);
+        }
+
+        await RunJobAsync(JobKinds.Hotels);
+        var second = await CountsAsync();
+        second.Hotels.Should().Be(first.Hotels);
+        second.HotelMaps.Should().Be(first.HotelMaps);
+        first.HotelMaps.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task RepeatedHotelLoad_PreservesSourceDetails()
+    {
+        await _factory.ResetCatalogAsync();
+        await LoadDictionariesAndHotelsAsync();
+
+        Guid mappingId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var mapping = await db.HotelMappings.SingleAsync(m => m.SourceHotelCode == "H001");
+            mappingId = mapping.Id;
+            mapping.Description = "Описание источника";
+            mapping.DetailsLatitude = 36.81;
+            mapping.DetailsLongitude = 30.71;
+            mapping.RoomTypes = """[{"code":"STD","name":"Стандарт"}]""";
+            db.HotelMappingPhotos.Add(new Domain.Entities.HotelMappingPhoto
+            {
+                Id = Guid.NewGuid(),
+                HotelMappingId = mapping.Id,
+                SourceUrl = "https://src.example/h001.jpg",
+                Position = 0
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await RunJobAsync(JobKinds.Hotels);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var mapping = await db.HotelMappings.SingleAsync(m => m.Id == mappingId);
+            mapping.Description.Should().Be("Описание источника");
+            mapping.DetailsLatitude.Should().Be(36.81);
+            mapping.DetailsLongitude.Should().Be(30.71);
+            mapping.RoomTypes.Should().Contain("STD");
+            var photo = await db.HotelMappingPhotos.SingleAsync(p => p.HotelMappingId == mappingId);
+            photo.SourceUrl.Should().Be("https://src.example/h001.jpg");
+        }
+    }
+
+    [Fact]
     public async Task CaseVariantCountryName_ReusesExistingCountry()
     {
         await _factory.ResetCatalogAsync();
