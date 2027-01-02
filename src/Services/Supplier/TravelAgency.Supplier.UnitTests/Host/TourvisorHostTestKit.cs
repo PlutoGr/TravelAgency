@@ -152,6 +152,7 @@ public sealed class TourvisorProbeAdapter : ISourceAdapter
     public int Continues;
     public int AdapterCalls;
     public int EstimateStarts { get; set; } = 1;
+    public int? ActualStarts { get; set; }
     public int HttpPerCall { get; set; } = 1;
     public SourceHttpGroup DefaultGroup { get; set; } = SourceHttpGroup.Search;
     public bool FailNextStart { get; set; }
@@ -163,6 +164,7 @@ public sealed class TourvisorProbeAdapter : ISourceAdapter
         Continues = 0;
         AdapterCalls = 0;
         EstimateStarts = 1;
+        ActualStarts = null;
         HttpPerCall = 1;
         DefaultGroup = SourceHttpGroup.Search;
         FailNextStart = false;
@@ -192,7 +194,7 @@ public sealed class TourvisorProbeAdapter : ISourceAdapter
 
     public async Task<SearchHandle> StartSearchAsync(SourceSearchQuery query, CancellationToken ct)
     {
-        var starts = EstimateSearchStarts(query);
+        var starts = Math.Max(1, ActualStarts ?? EstimateSearchStarts(query));
         for (var i = 0; i < starts; i++)
         {
             await AccountAsync(SourceHttpGroup.Search, ct);

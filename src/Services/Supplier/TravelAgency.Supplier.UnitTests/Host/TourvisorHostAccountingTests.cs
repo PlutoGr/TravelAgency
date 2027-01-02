@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TravelAgency.Supplier.Application.Adapters;
 using TravelAgency.Supplier.Application.Hosting;
+using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Domain.Sources;
 
 namespace TravelAgency.Supplier.UnitTests.Host;
@@ -194,4 +195,62 @@ public sealed class TourvisorHostAccountingTests : IClassFixture<TourvisorHostTe
         await HostWait.PumpUntilAsync(_kit.Clock, Task.WhenAll(tasks), TimeSpan.FromSeconds(5));
         _kit.Demo.Calls.Should().Be(4);
     }
+
+    [Fact]
+    public async Task ExtraStarts_AfterSuccessfulSearch_KeepResultAndChargePerformedStarts()
+    {
+        await _kit.ResetAsync();
+        await SeedVisitorUsedAsync(1799);
+        _kit.Tourvisor.EstimateStarts = 1;
+        _kit.Tourvisor.ActualStarts = 3;
+        var query = SearchQuery();
+
+        var handle = await _kit.Host.ExecuteAsync(_kit.TourvisorId, BudgetShareKind.Visitors, "StartSearch",
+            SourceCapabilities.OnlineSearch, (a, ct) => a.StartSearchAsync(query, ct), CancellationToken.None, 1);
+
+        handle.SourceSearchId.Should().Be("tv-search");
+        _kit.Tourvisor.SearchStarts.Should().Be(3);
+        (await VisitorUsedAsync()).Should().Be(1802);
+    }
+
+    [Fact]
+    public async Task ExtraStarts_AfterFailedSearch_KeepOriginalFailureAndChargePerformedStarts()
+    {
+        await _kit.ResetAsync();
+        await SeedVisitorUsedAsync(1799);
+        _kit.Tourvisor.EstimateStarts = 1;
+        _kit.Tourvisor.ActualStarts = 3;
+        _kit.Tourvisor.FailNextStart = true;
+        var query = SearchQuery();
+
+        var call = async () => await _kit.Host.ExecuteAsync(_kit.TourvisorId, BudgetShareKind.Visitors, "StartSearch",
+            SourceCapabilities.OnlineSearch, (a, ct) => a.StartSearchAsync(query, ct), CancellationToken.None, 1);
+
+        await call.Should().ThrowAsync<SourceUnavailableException>();
+        _kit.Tourvisor.SearchStarts.Should().Be(3);
+        (await VisitorUsedAsync()).Should().Be(1802);
+    }
+
+    private static SourceSearchQuery SearchQuery() =>
+        new("MOW", "TR", [], [], new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 31), 7, 10, 2, [], ["AI"], 3);
+
+    private Task SeedVisitorUsedAsync(int used) =>
+        _kit.WithDbAsync(async db =>
+        {
+            db.SourceBudgetDays.Add(new SourceBudgetDay
+            {
+                SourceId = _kit.TourvisorId,
+                Day = new DateOnly(2026, 3, 10),
+                Share = BudgetShareNames.Visitors,
+                Used = used
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+    private Task<int> VisitorUsedAsync() =>
+        _kit.WithDbAsync(async db =>
+            await db.SourceBudgetDays
+                .Where(x => x.SourceId == _kit.TourvisorId && x.Share == BudgetShareNames.Visitors)
+                .SumAsync(x => x.Used));
 }

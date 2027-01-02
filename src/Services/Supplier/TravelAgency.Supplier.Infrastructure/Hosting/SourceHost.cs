@@ -476,7 +476,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
                         {
                             var extra = sink.Consumed - charged;
-                            budgetDay = await ReserveBudgetAsync(source, item.Share, extra, item.CancellationToken, budgetDay);
+                            await ChargePerformedStartsAsync(source, item.Share, extra, budgetDay);
                             charged += extra;
                         }
                         return value;
@@ -528,7 +528,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                     if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
                     {
                         var extra = sink.Consumed - charged;
-                        budgetDay = await ReserveBudgetAsync(source, item.Share, extra, item.CancellationToken, budgetDay);
+                        await ChargePerformedStartsAsync(source, item.Share, extra, budgetDay);
                         charged += extra;
                     }
 
@@ -699,6 +699,34 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             for (var i = 0; i < amount; i++)
                 _metrics.RecordBudget(fresh.Code, shareName);
             return day;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ChargePerformedStartsAsync(Source source, BudgetShareKind share, int amount, DateOnly? reservedDay)
+    {
+        if (amount <= 0)
+            return;
+
+        var gate = _budgetLocks.GetOrAdd(source.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var day = reservedDay ?? BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
+            var shareName = share.ToStoreName();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO source_budget_days (source_id, day, share, used)
+                VALUES ({source.Id}, {day}, {shareName}, {amount})
+                ON CONFLICT (source_id, day, share)
+                DO UPDATE SET used = source_budget_days.used + {amount}
+                """);
+            for (var i = 0; i < amount; i++)
+                _metrics.RecordBudget(source.Code, shareName);
         }
         finally
         {
@@ -1005,6 +1033,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         private int _consumed;
         private CancellationTokenSource _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
         private CancellationTokenSource? _httpTimeout;
+        private int _timeoutGeneration;
         public int Consumed => Volatile.Read(ref _consumed);
         public bool Background => share == BudgetShareKind.Background;
         public CancellationToken CallerToken => callerToken;
@@ -1012,7 +1041,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
         public void BeginAttempt()
         {
-            _httpTimeout?.Dispose();
+            DisarmHttpTimeout();
             _attempt.Dispose();
             _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
             ArmHttpTimeout();
@@ -1020,19 +1049,31 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
         public async Task AccountHttpAsync(SourceHttpGroup group, CancellationToken cancellationToken)
         {
-            _httpTimeout?.Dispose();
-            _httpTimeout = null;
+            DisarmHttpTimeout();
             await host.WaitTourvisorHttpAsync(runtime, source, group, Background, callerToken);
             ArmHttpTimeout();
         }
 
+        private void DisarmHttpTimeout()
+        {
+            Interlocked.Increment(ref _timeoutGeneration);
+            var timeout = _httpTimeout;
+            _httpTimeout = null;
+            timeout?.Dispose();
+        }
+
         private void ArmHttpTimeout()
         {
-            _httpTimeout?.Dispose();
-            _httpTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)), TimeProvider.System);
-            _httpTimeout.Token.Register(() =>
+            DisarmHttpTimeout();
+            var generation = Volatile.Read(ref _timeoutGeneration);
+            var target = _attempt;
+            var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)), TimeProvider.System);
+            _httpTimeout = timeout;
+            timeout.Token.Register(() =>
             {
-                try { _attempt.Cancel(); }
+                if (Volatile.Read(ref _timeoutGeneration) != generation)
+                    return;
+                try { target.Cancel(); }
                 catch (ObjectDisposedException) { }
             });
         }
@@ -1045,7 +1086,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
         public void Dispose()
         {
-            _httpTimeout?.Dispose();
+            DisarmHttpTimeout();
             _attempt.Dispose();
         }
     }
