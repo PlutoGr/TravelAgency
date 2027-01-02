@@ -124,6 +124,7 @@ public sealed class FakeServerUnitTests
         Near("Кортина-д-Ампеццо", 46.54, 12.14);
         Near("Анталья", 36.90, 30.71);
         Near("Фуджейра", 25.13, 56.33, 0.08);
+        Near("Юлляс", 67.56, 24.23, 0.15);
     }
 
     private static void Near(string name, double latitude, double longitude, double tolerance = 0.35)
