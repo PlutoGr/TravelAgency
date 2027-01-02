@@ -27,6 +27,10 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Attribution")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
                     b.Property<bool>("ChatAsFile")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -39,6 +43,10 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ChatClientId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("ContentType")
                         .IsRequired()
@@ -55,6 +63,10 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("LastScanAttemptAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("License")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<string>("OriginalFileName")
                         .IsRequired()
@@ -85,6 +97,10 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
                     b.Property<long>("SizeBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Source")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -102,6 +118,10 @@ namespace TravelAgency.Media.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ContentHash")
+                        .IsUnique()
+                        .HasFilter("\"Purpose\" = 'hotel-image' AND \"Status\" = 'Active' AND \"ContentHash\" IS NOT NULL");
 
                     b.ToTable("MediaFiles", (string)null);
                 });

@@ -119,7 +119,10 @@ public class MinioUploadTests(MinioStorageFixture fixture) : IClassFixture<Minio
             media.Thumbnails.Select(thumb => thumb.StorageKey).Should().OnlyHaveUniqueItems();
             storageKey = media.StorageKey;
 
-            var grpc = new MediaGrpcService(scope.ServiceProvider.GetRequiredService<IMediaFileRepository>());
+            var grpc = new MediaGrpcService(
+                scope.ServiceProvider.GetRequiredService<IMediaFileRepository>(),
+                scope.ServiceProvider.GetRequiredService<TravelAgency.Media.Application.Features.HotelImages.HotelImageUploadService>(),
+                Microsoft.Extensions.Options.Options.Create(new TravelAgency.Media.Application.Settings.HotelImageUploadSettings()));
             var listed = await grpc.GetMediaFiles(
                 new GetMediaFilesRequest { Ids = { body.Id.ToString() } },
                 new StubServerCallContext());

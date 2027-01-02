@@ -34,7 +34,8 @@ internal static class TourImageFileLocator
             || file.Status == MediaFileStatus.Deleted
             || !(MediaPurposes.IsTourImage(file.Purpose)
                 || MediaPurposes.IsAvatar(file.Purpose)
-                || MediaPurposes.IsTripPhoto(file.Purpose)))
+                || MediaPurposes.IsTripPhoto(file.Purpose)
+                || MediaPurposes.IsHotelImage(file.Purpose)))
         {
             throw new MediaNotFoundException(id);
         }
@@ -47,6 +48,11 @@ internal static class TourImageFileLocator
         if (MediaPurposes.IsAvatar(file.Purpose))
         {
             if (!AvatarSizes.IsKnown(size))
+                throw new MediaNotFoundException(file.Id);
+        }
+        else if (MediaPurposes.IsHotelImage(file.Purpose))
+        {
+            if (!HotelImageSizes.IsKnown(size))
                 throw new MediaNotFoundException(file.Id);
         }
         else if (!TourImageSizes.IsKnown(size))

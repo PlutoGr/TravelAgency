@@ -15,6 +15,15 @@ public static class MediaPurposes
     /// <summary>Вложение чата. Любой тип, до выдачи лежит в карантине.</summary>
     public const string ChatAttachment = "chat-attachment";
 
+    /// <summary>Публичное фото отеля. Загружается только внутренним методом gRPC.</summary>
+    public const string HotelImage = "hotel-image";
+
+    /// <summary>Владелец файлов hotel-image: внутренний вызывающий Supplier.</summary>
+    public const string HotelImageOwnerId = "supplier";
+
+    /// <summary>Ровно 10 МБ. Больше этого внутренняя загрузка hotel-image не принимает.</summary>
+    public const long HotelImageMaxFileSizeBytes = 10_485_760;
+
     /// <summary>Ровно 25 МиБ. Больше этого загрузка вложения не принимает.</summary>
     public const long ChatAttachmentMaxFileSizeBytes = 25L * 1024 * 1024;
 
@@ -35,4 +44,7 @@ public static class MediaPurposes
 
     public static bool IsTripPhoto(string? purpose) =>
         string.Equals(purpose, TripPhoto, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsHotelImage(string? purpose) =>
+        string.Equals(purpose, HotelImage, StringComparison.OrdinalIgnoreCase);
 }
