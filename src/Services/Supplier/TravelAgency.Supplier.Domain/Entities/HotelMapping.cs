@@ -12,4 +12,8 @@ public sealed class HotelMapping
     public string Raw { get; set; } = "{}";
     public Guid? ReviewedBy { get; set; }
     public DateTimeOffset? ReviewedAt { get; set; }
+    public string? Description { get; set; }
+    public double? DetailsLatitude { get; set; }
+    public double? DetailsLongitude { get; set; }
+    public string? RoomTypes { get; set; }
 }

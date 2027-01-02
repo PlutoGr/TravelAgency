@@ -17,6 +17,7 @@ public sealed class SupplierDbContext : DbContext
     public DbSet<Hotel> Hotels => Set<Hotel>();
     public DbSet<SourceDictionaryMap> SourceDictionaryMaps => Set<SourceDictionaryMap>();
     public DbSet<HotelMapping> HotelMappings => Set<HotelMapping>();
+    public DbSet<HotelMappingPhoto> HotelMappingPhotos => Set<HotelMappingPhoto>();
     public DbSet<SearchSession> SearchSessions => Set<SearchSession>();
     public DbSet<SearchOffer> SearchOffers => Set<SearchOffer>();
     public DbSet<PriceFromSnapshot> PriceFromSnapshots => Set<PriceFromSnapshot>();

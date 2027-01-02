@@ -17,6 +17,21 @@ public interface ISourceAdapter
     Task<HotOfferPage> GetHotOffersAsync(HotOfferScope scope, CancellationToken ct);
     Task<ActualizeResult> ActualizeAsync(SourceOfferRef offer, CancellationToken ct);
     Task<SourceHealth> CheckHealthAsync(CancellationToken ct);
+
+    /// <summary>Описание, координаты, типы номеров и адреса фото источника.</summary>
+    Task<HotelDetails> GetHotelDetailsAsync(string hotelCode, CancellationToken ct)
+        => throw new NotSupportedException();
+
+    /// <summary>Данные тура по непрозрачной ссылке источника.</summary>
+    Task<TourDetails> GetTourAsync(SourceOfferRef tourRef, CancellationToken ct)
+        => throw new NotSupportedException();
+
+    /// <summary>Продолжение поиска. В части 1 хост учитывает вызов, если он произошёл.</summary>
+    Task<SearchHandle> ContinueSearchAsync(SearchHandle handle, CancellationToken ct)
+        => throw new NotSupportedException();
+
+    /// <summary>Число стартов поиска, которое нужно зарезервировать до обращения к источнику.</summary>
+    int EstimateSearchStarts(SourceSearchQuery query) => 1;
 }
 
 [Flags]
@@ -28,7 +43,9 @@ public enum SourceCapabilities
     OnlineSearch = 4,
     PriceList = 8,
     Actualize = 16,
-    HotOffers = 32
+    HotOffers = 32,
+    HotelDetails = 64,
+    TourDetails = 128
 }
 
 public enum DictionaryKind { Countries, Resorts, DepartureCities, Meals, Operators, HotelCategories, Currencies }
@@ -39,6 +56,17 @@ public sealed record DictionaryPage(IReadOnlyList<DictionaryItem> Items, string?
 public sealed record SourceHotel(string Code, string Name, string CountryCode, string ResortCode,
     int? Stars, double? Latitude, double? Longitude);
 public sealed record HotelPage(IReadOnlyList<SourceHotel> Items, string? NextCursor);
+
+public sealed record HotelRoomType(string Code, string Name);
+public sealed record HotelDetails(
+    string HotelCode,
+    string? Description,
+    double? Latitude,
+    double? Longitude,
+    IReadOnlyList<HotelRoomType> RoomTypes,
+    IReadOnlyList<string> PhotoUrls);
+
+public sealed record TourDetails(string TourRef, SourceOffer? Offer, string? Description);
 
 public sealed record SourceSearchQuery(string DepartureCityCode, string CountryCode,
     IReadOnlyList<string> ResortCodes, IReadOnlyList<string> HotelCodes,

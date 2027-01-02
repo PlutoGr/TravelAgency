@@ -31,7 +31,8 @@ public interface ISourceHost
         string method,
         SourceCapabilities requiredCapability,
         Func<ISourceAdapter, CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        int reservedStarts = 1);
 
     Task<Guid> StartRunAsync(Guid sourceId, string jobKind, CancellationToken cancellationToken);
 

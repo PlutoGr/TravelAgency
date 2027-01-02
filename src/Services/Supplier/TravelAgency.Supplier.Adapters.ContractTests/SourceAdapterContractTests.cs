@@ -50,6 +50,12 @@ public abstract class SourceAdapterContractTests
         if (!adapter.Capabilities.HasFlag(SourceCapabilities.Actualize))
             await adapter.Invoking(a => a.ActualizeAsync(new SourceOfferRef("ref"), ct))
                 .Should().ThrowAsync<NotSupportedException>();
+        if (!adapter.Capabilities.HasFlag(SourceCapabilities.HotelDetails))
+            await adapter.Invoking(a => a.GetHotelDetailsAsync("H1", ct))
+                .Should().ThrowAsync<NotSupportedException>();
+        if (!adapter.Capabilities.HasFlag(SourceCapabilities.TourDetails))
+            await adapter.Invoking(a => a.GetTourAsync(new SourceOfferRef("ref"), ct))
+                .Should().ThrowAsync<NotSupportedException>();
     }
 
     [Fact]
@@ -100,6 +106,20 @@ public abstract class SourceAdapterContractTests
         {
             var result = await adapter.ActualizeAsync(new SourceOfferRef("offer-1"), ct);
             result.Status.Should().BeDefined();
+        }
+
+        if (adapter.Capabilities.HasFlag(SourceCapabilities.HotelDetails))
+        {
+            var details = await adapter.GetHotelDetailsAsync("H1", ct);
+            details.HotelCode.Should().NotBeNullOrWhiteSpace();
+            details.RoomTypes.Should().NotBeNull();
+            details.PhotoUrls.Should().NotBeNull();
+        }
+
+        if (adapter.Capabilities.HasFlag(SourceCapabilities.TourDetails))
+        {
+            var tour = await adapter.GetTourAsync(new SourceOfferRef("offer-1"), ct);
+            tour.TourRef.Should().NotBeNullOrWhiteSpace();
         }
     }
 

@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TravelAgency.Supplier.UnitTests" />
+    <InternalsVisibleTo Include="TravelAgency.Supplier.IntegrationTests" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -108,9 +108,29 @@ public sealed class HotelMappingConfiguration : IEntityTypeConfiguration<HotelMa
         builder.Property(x => x.Raw).HasColumnName("raw").HasColumnType("jsonb").IsRequired();
         builder.Property(x => x.ReviewedBy).HasColumnName("reviewed_by");
         builder.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        builder.Property(x => x.Description).HasColumnName("description");
+        builder.Property(x => x.DetailsLatitude).HasColumnName("details_latitude");
+        builder.Property(x => x.DetailsLongitude).HasColumnName("details_longitude");
+        builder.Property(x => x.RoomTypes).HasColumnName("room_types").HasColumnType("jsonb");
         builder.HasIndex(x => new { x.SourceId, x.SourceHotelCode }).IsUnique();
         builder.HasIndex(x => x.State);
         builder.HasOne<Source>().WithMany().HasForeignKey(x => x.SourceId);
         builder.HasOne<Hotel>().WithMany().HasForeignKey(x => x.HotelId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class HotelMappingPhotoConfiguration : IEntityTypeConfiguration<HotelMappingPhoto>
+{
+    public void Configure(EntityTypeBuilder<HotelMappingPhoto> builder)
+    {
+        builder.ToTable("hotel_mapping_photos");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(x => x.HotelMappingId).HasColumnName("hotel_mapping_id");
+        builder.Property(x => x.SourceUrl).HasColumnName("source_url").HasMaxLength(2048).IsRequired();
+        builder.Property(x => x.Position).HasColumnName("position");
+        builder.Property(x => x.MediaFileId).HasColumnName("media_file_id");
+        builder.HasIndex(x => new { x.HotelMappingId, x.Position }).IsUnique();
+        builder.HasOne<HotelMapping>().WithMany().HasForeignKey(x => x.HotelMappingId).OnDelete(DeleteBehavior.Cascade);
     }
 }

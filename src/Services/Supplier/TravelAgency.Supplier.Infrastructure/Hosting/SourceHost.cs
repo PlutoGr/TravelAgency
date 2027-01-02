@@ -71,10 +71,11 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         string method,
         SourceCapabilities requiredCapability,
         Func<ISourceAdapter, CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int reservedStarts = 1)
     {
         var source = await LoadSourceAsync(sourceId, cancellationToken);
-        EnsureCallable(source);
+        EnsureCallable(source, method, SourceCallScope.AllowsDisabledLoad);
 
         var adapter = _registry.FindAdapter(source.AdapterType)
             ?? throw new SourceContractException($"Переходник {source.AdapterType} не зарегистрирован.");
@@ -86,7 +87,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         if (!runtime.TryAdmit(_options.QueueCapacity))
             throw new SourceQueueFullException("Очередь источника переполнена.", _options.QueueRetryAfterSeconds);
 
-        var work = new HostWorkItem<T>(share, method, call, cancellationToken, RunRequestCounter.Value);
+        var work = new HostWorkItem<T>(share, method, call, cancellationToken, RunRequestCounter.Value, reservedStarts,
+            SourceCallScope.AllowsDisabledLoad);
         if (!runtime.Queue.Writer.TryWrite(work))
         {
             runtime.ReleaseAdmit();
@@ -118,6 +120,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             throw new AppValidationException("Неизвестный вид задачи.");
 
         var source = await LoadSourceAsync(sourceId, cancellationToken);
+        EnsureManualRunAllowed(source, jobKind);
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var runId = Guid.NewGuid();
@@ -218,6 +221,10 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             if (adapter is null)
                 throw new SourceContractException($"Переходник {source.AdapterType} не зарегистрирован.");
 
+            using var disabledLoad = AllowsDisabledLoad(source, jobKind)
+                ? SourceCallScope.AllowDisabledLoad()
+                : null;
+
             switch (jobKind)
             {
                 case JobKinds.Health:
@@ -255,6 +262,10 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                     requests += hot.RequestsUsed;
                     itemsIn += hot.ItemsIn;
                     itemsUpserted += hot.ItemsUpserted;
+                    break;
+                case JobKinds.HotelDetails:
+                    // Конвейер загрузки описаний относится к #598: запуск принимается и не отклоняется.
+                    EnsureCapability(adapter, SourceCapabilities.HotelDetails);
                     break;
             }
         }
@@ -382,6 +393,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     internal int PendingForTests(Guid sourceId)
         => _runtimes.TryGetValue(sourceId, out var runtime) ? runtime.Pending : 0;
 
+    internal int SearchWindowCountForTests(Guid sourceId)
+    {
+        if (!_runtimes.TryGetValue(sourceId, out var runtime))
+            return 0;
+        lock (runtime.RateLock)
+            return runtime.SearchWindow.Count;
+    }
+
     private async Task ProcessAsync(Guid sourceId, IHostWorkItem item)
     {
         try
@@ -404,7 +423,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     private async Task<object?> InvokeWithPolicyAsync(Guid sourceId, IHostWorkItem item)
     {
         var source = await LoadSourceAsync(sourceId, item.CancellationToken);
-        EnsureCallable(source);
+        EnsureCallable(source, item.Method, item.AllowDisabledLoad);
         var runtime = GetOrCreateRuntime(source);
         var adapter = _registry.FindAdapter(source.AdapterType)
             ?? throw new SourceContractException($"Переходник {source.AdapterType} не зарегистрирован.");
@@ -415,67 +434,129 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             var delays = _options.RetryDelaysSeconds;
             var maxAttempts = 1 + Math.Min(_options.MaxRetries, delays.Length);
             Exception? last = null;
-
-            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            var tourvisor = IsTourvisor(source);
+            var chargeDaily = !tourvisor || ChargesTourvisorBudget(item.Method);
+            var reserved = 0;
+            var charged = 0;
+            DateOnly? budgetDay = null;
+            using TourvisorCallSink? sink = tourvisor
+                ? new TourvisorCallSink(this, runtime, source, item.Share, item.CancellationToken, _options.AdapterTimeoutSeconds)
+                : null;
+            if (tourvisor && chargeDaily)
             {
-                source = await LoadSourceAsync(sourceId, item.CancellationToken);
-                EnsureCallable(source);
-                await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
-                await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
-                item.Counter?.Increment();
-
-                var started = Stopwatch.GetTimestamp();
-                try
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.AdapterTimeoutSeconds), _clock);
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(item.CancellationToken, timeout.Token);
-                    var value = await item.InvokeAsync(adapter, linked.Token);
-                    var latency = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                    _metrics.RecordRequest(source.Code, item.Method, "ok", latency);
-                    _logger.LogInformation(
-                        "Вызов переходника {Source} {Method} {DurationMs} {Outcome} бюджет {Share}",
-                        source.Code, item.Method, (int)latency, "ok", item.Share.ToStoreName());
-                    await ResetFailuresAsync(source.Id);
-                    return value;
-                }
-                catch (OperationCanceledException) when (!item.CancellationToken.IsCancellationRequested)
-                {
-                    last = new SourceTimeoutException("Таймаут вызова переходника.");
-                    RecordFailure(source, item, started, "timeout");
-                }
-                catch (SourceRateLimitedException ex)
-                {
-                    RecordFailure(source, item, started, "rate_limited");
-                    await PauseUntilWindowResetAsync(source, runtime, ex);
-                    throw;
-                }
-                catch (SourceContractException)
-                {
-                    RecordFailure(source, item, started, "contract");
-                    throw;
-                }
-                catch (SourceUnavailableException ex)
-                {
-                    last = ex;
-                    RecordFailure(source, item, started, "unavailable");
-                }
-                catch (NotSupportedException)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    last = new SourceContractException("Ответ источника не по контракту.", ex);
-                    RecordFailure(source, item, started, "contract");
-                    throw last;
-                }
-
-                if (attempt < maxAttempts)
-                    await Task.Delay(TimeSpan.FromSeconds(delays[attempt - 1]), _clock, item.CancellationToken);
+                reserved = Math.Max(1, item.ReservedStarts);
+                budgetDay = await ReserveBudgetAsync(source, item.Share, reserved, item.CancellationToken);
+                charged = reserved;
             }
 
-            await RegisterFailureAsync(source.Id);
-            throw last ?? new SourceUnavailableException("Источник недоступен.");
+            try
+            {
+                for (var attempt = 1; attempt <= maxAttempts; attempt++)
+                {
+                    source = await LoadSourceAsync(sourceId, item.CancellationToken);
+                    EnsureCallable(source, item.Method, item.AllowDisabledLoad);
+                    if (!tourvisor)
+                        await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
+                    if (!tourvisor)
+                        await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
+                    item.Counter?.Increment();
+                    sink?.BeginAttempt();
+                    using var callScope = sink is null ? null : SourceCallScope.Push(sink);
+
+                    var started = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        using var timeout = new CancellationTokenSource(
+                            TimeSpan.FromSeconds(_options.AdapterTimeoutSeconds),
+                            tourvisor ? TimeProvider.System : _clock);
+                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                            item.CancellationToken,
+                            tourvisor ? sink!.AttemptToken : timeout.Token);
+                        var value = await item.InvokeAsync(adapter, linked.Token);
+                        var latency = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        _metrics.RecordRequest(source.Code, item.Method, "ok", latency);
+                        _logger.LogInformation(
+                            "Вызов переходника {Source} {Method} {DurationMs} {Outcome} бюджет {Share}",
+                            source.Code, item.Method, (int)latency, "ok", item.Share.ToStoreName());
+                        await ResetFailuresAsync(source.Id);
+                        if (sink is not null && chargeDaily && sink.Consumed == 0)
+                            sink.ConsumeFallback(reserved);
+                        if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
+                        {
+                            var extra = sink.Consumed - charged;
+                            await ChargePerformedStartsAsync(source, item.Share, extra, budgetDay);
+                            charged += extra;
+                        }
+                        return value;
+                    }
+                    catch (OperationCanceledException) when (!item.CancellationToken.IsCancellationRequested)
+                    {
+                        last = new SourceTimeoutException("Таймаут вызова переходника.");
+                        RecordFailure(source, item, started, "timeout");
+                    }
+                    catch (SourceCircuitOpenException)
+                    {
+                        throw;
+                    }
+                    catch (SourceBudgetExceededException)
+                    {
+                        throw;
+                    }
+                    catch (SourceDisabledException)
+                    {
+                        throw;
+                    }
+                    catch (SourceRateLimitedException ex)
+                    {
+                        RecordFailure(source, item, started, "rate_limited");
+                        await PauseUntilWindowResetAsync(source, runtime, ex);
+                        throw;
+                    }
+                    catch (SourceContractException)
+                    {
+                        RecordFailure(source, item, started, "contract");
+                        throw;
+                    }
+                    catch (SourceUnavailableException ex)
+                    {
+                        last = ex;
+                        RecordFailure(source, item, started, "unavailable");
+                    }
+                    catch (NotSupportedException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        last = new SourceContractException("Ответ источника не по контракту.", ex);
+                        RecordFailure(source, item, started, "contract");
+                        throw last;
+                    }
+
+                    if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
+                    {
+                        var extra = sink.Consumed - charged;
+                        await ChargePerformedStartsAsync(source, item.Share, extra, budgetDay);
+                        charged += extra;
+                    }
+
+                    if (attempt < maxAttempts)
+                        await Task.Delay(TimeSpan.FromSeconds(delays[attempt - 1]), _clock, item.CancellationToken);
+                }
+
+                await RegisterFailureAsync(source.Id);
+                throw last ?? new SourceUnavailableException("Источник недоступен.");
+            }
+            finally
+            {
+                if (charged > 0)
+                {
+                    var consumed = sink?.Consumed ?? 0;
+                    var unused = Math.Max(0, charged - consumed);
+                    if (unused > 0)
+                        await ReleaseBudgetAsync(source, item.Share, unused, budgetDay);
+                }
+            }
         }
         finally
         {
@@ -574,18 +655,176 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
     private static async Task<bool> TryIncrementAsync(
         SupplierDbContext db, Guid sourceId, DateOnly day, string share, int limit, CancellationToken ct)
+        => await TryIncrementByAsync(db, sourceId, day, share, 1, limit, ct);
+
+    private static async Task<bool> TryIncrementByAsync(
+        SupplierDbContext db, Guid sourceId, DateOnly day, string share, int amount, int limit, CancellationToken ct)
     {
-        if (limit <= 0)
+        if (limit <= 0 || amount <= 0 || amount > limit)
             return false;
 
         var updated = await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO source_budget_days (source_id, day, share, used)
-            VALUES ({sourceId}, {day}, {share}, 1)
+            VALUES ({sourceId}, {day}, {share}, {amount})
             ON CONFLICT (source_id, day, share)
-            DO UPDATE SET used = source_budget_days.used + 1
-            WHERE source_budget_days.used < {limit}
+            DO UPDATE SET used = source_budget_days.used + {amount}
+            WHERE source_budget_days.used + {amount} <= {limit}
             """, ct);
         return updated > 0;
+    }
+
+    private async Task<DateOnly> ReserveBudgetAsync(
+        Source source, BudgetShareKind share, int amount, CancellationToken ct, DateOnly? dayOverride = null)
+    {
+        var gate = _budgetLocks.GetOrAdd(source.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var fresh = await db.Sources.AsNoTracking().FirstAsync(s => s.Id == source.Id, ct);
+            var shares = BudgetSharesParser.Parse(fresh.BudgetShares);
+            var day = dayOverride ?? BudgetCalendar.LocalDay(_clock, fresh.BudgetTimezone);
+            var shareName = share.ToStoreName();
+            var limit = shares.LimitOf(shareName, fresh.DailyBudget);
+
+            var visitorsUsed = await ReadUsedAsync(db, fresh.Id, day, BudgetShareNames.Visitors, ct);
+            var backgroundUsed = await ReadUsedAsync(db, fresh.Id, day, BudgetShareNames.Background, ct);
+            var visitorLimit = shares.LimitOf(BudgetShareNames.Visitors, fresh.DailyBudget);
+            var backgroundLimit = shares.LimitOf(BudgetShareNames.Background, fresh.DailyBudget);
+            var released = BudgetCalendar.IsAfterReleaseHour(_clock, fresh.BudgetTimezone, _options.BackgroundShareReleaseHour);
+            var borrowed = released ? Math.Max(0, visitorsUsed - visitorLimit) : 0;
+
+            if (share == BudgetShareKind.Visitors && released)
+                limit += Math.Max(0, backgroundLimit - backgroundUsed - borrowed);
+            if (share == BudgetShareKind.Background && released)
+                limit = Math.Max(0, backgroundLimit - borrowed);
+
+            var consumed = await TryIncrementByAsync(db, fresh.Id, day, shareName, amount, limit, ct);
+            if (!consumed)
+                throw new SourceBudgetExceededException("Доля суточного бюджета исчерпана.");
+
+            for (var i = 0; i < amount; i++)
+                _metrics.RecordBudget(fresh.Code, shareName);
+            return day;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ChargePerformedStartsAsync(Source source, BudgetShareKind share, int amount, DateOnly? reservedDay)
+    {
+        // Фактически выполненные старты списываются даже сверх лимита доли:
+        // обращение к источнику уже состоялось, отменить его нельзя.
+        if (amount <= 0)
+            return;
+
+        var gate = _budgetLocks.GetOrAdd(source.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var day = reservedDay ?? BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
+            var shareName = share.ToStoreName();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO source_budget_days (source_id, day, share, used)
+                VALUES ({source.Id}, {day}, {shareName}, {amount})
+                ON CONFLICT (source_id, day, share)
+                DO UPDATE SET used = source_budget_days.used + {amount}
+                """);
+            for (var i = 0; i < amount; i++)
+                _metrics.RecordBudget(source.Code, shareName);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ReleaseBudgetAsync(Source source, BudgetShareKind share, int amount, DateOnly? reservedDay)
+    {
+        if (amount <= 0)
+            return;
+
+        var gate = _budgetLocks.GetOrAdd(source.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+            var day = reservedDay ?? BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
+            var shareName = share.ToStoreName();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE source_budget_days
+                SET used = GREATEST(0, used - {amount})
+                WHERE source_id = {source.Id} AND day = {day} AND share = {shareName}
+                """);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task WaitTourvisorHttpAsync(
+        SourceRuntime runtime, Source source, SourceHttpGroup group, bool background, CancellationToken ct)
+    {
+        const int referenceLimit = 120;
+        const int backgroundReferenceLimit = 100;
+        const int searchLimit = 300;
+
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (source.DisabledUntil is { } until && until > _clock.GetUtcNow())
+                throw new SourceCircuitOpenException("Источник временно отключён.");
+
+            TimeSpan wait;
+            lock (runtime.RateLock)
+            {
+                var now = _clock.GetUtcNow();
+                runtime.ReferenceWindow.RemoveAll(t => now - t.At >= TimeSpan.FromMinutes(1));
+                runtime.SearchWindow.RemoveAll(t => now - t >= TimeSpan.FromMinutes(1));
+                if (runtime.PausedUntil is { } paused && paused > now)
+                {
+                    wait = paused - now;
+                }
+                else if (group == SourceHttpGroup.Reference)
+                {
+                    var backgroundUsed = runtime.ReferenceWindow.Count(t => t.Background);
+                    var total = runtime.ReferenceWindow.Count;
+                    if (total < referenceLimit && (!background || backgroundUsed < backgroundReferenceLimit))
+                    {
+                        runtime.ReferenceWindow.Add((now, background));
+                        return;
+                    }
+
+                    DateTimeOffset oldest;
+                    if (background && backgroundUsed >= backgroundReferenceLimit)
+                        oldest = runtime.ReferenceWindow.Where(t => t.Background).Select(t => t.At).Min();
+                    else
+                        oldest = runtime.ReferenceWindow[0].At;
+                    wait = oldest + TimeSpan.FromMinutes(1) - now;
+                }
+                else if (runtime.SearchWindow.Count < searchLimit)
+                {
+                    runtime.SearchWindow.Add(now);
+                    return;
+                }
+                else
+                {
+                    wait = runtime.SearchWindow[0] + TimeSpan.FromMinutes(1) - now;
+                }
+            }
+
+            if (wait < TimeSpan.Zero)
+                wait = TimeSpan.Zero;
+            await Task.Delay(wait, _clock, ct);
+            source = await LoadSourceAsync(source.Id, ct);
+        }
     }
 
     private async Task PauseUntilWindowResetAsync(Source source, SourceRuntime runtime, SourceRateLimitedException ex)
@@ -669,13 +908,40 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             ?? throw new NotFoundException("Источник не найден.");
     }
 
-    private void EnsureCallable(Source source)
+    private void EnsureCallable(Source source, string? method = null, bool allowDisabledLoad = false)
     {
         if (!source.Enabled)
-            throw new SourceDisabledException("Источник выключен.");
+        {
+            if (!(IsTourvisor(source) && allowDisabledLoad && IsTourvisorLoadMethod(method)))
+                throw new SourceDisabledException("Источник выключен.");
+        }
+
         if (source.DisabledUntil is { } until && until > _clock.GetUtcNow())
             throw new SourceCircuitOpenException("Источник временно отключён.");
     }
+
+    private static void EnsureManualRunAllowed(Source source, string jobKind)
+    {
+        if (source.Enabled || !IsTourvisor(source))
+            return;
+        if (jobKind is JobKinds.Dictionaries or JobKinds.Hotels or JobKinds.HotelDetails)
+            return;
+        throw new SourceDisabledException("Источник выключен.");
+    }
+
+    private static bool AllowsDisabledLoad(Source source, string jobKind)
+        => IsTourvisor(source) && !source.Enabled
+           && jobKind is JobKinds.Dictionaries or JobKinds.Hotels or JobKinds.HotelDetails;
+
+    private static bool IsTourvisor(Source source)
+        => string.Equals(source.AdapterType, "tourvisor", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(source.Code, "tourvisor", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ChargesTourvisorBudget(string method)
+        => method is "StartSearch" or "ContinueSearch" or "Actualize";
+
+    private static bool IsTourvisorLoadMethod(string? method)
+        => method is "GetDictionary" or "GetHotels" or "GetHotelDetails";
 
     private static void EnsureCapability(ISourceAdapter adapter, SourceCapabilities capability)
     {
@@ -735,6 +1001,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         string Method { get; }
         CancellationToken CancellationToken { get; }
         RequestCounter? Counter { get; }
+        int ReservedStarts { get; }
+        bool AllowDisabledLoad { get; }
         Task<object?> InvokeAsync(ISourceAdapter adapter, CancellationToken ct);
         void SetResult(object? value);
         void SetException(Exception ex);
@@ -745,12 +1013,16 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         string method,
         Func<ISourceAdapter, CancellationToken, Task<T>> call,
         CancellationToken cancellationToken,
-        RequestCounter? counter) : IHostWorkItem
+        RequestCounter? counter,
+        int reservedStarts,
+        bool allowDisabledLoad) : IHostWorkItem
     {
         public BudgetShareKind Share { get; } = share;
         public string Method { get; } = method;
         public CancellationToken CancellationToken { get; } = cancellationToken;
         public RequestCounter? Counter { get; } = counter;
+        public int ReservedStarts { get; } = reservedStarts;
+        public bool AllowDisabledLoad { get; } = allowDisabledLoad;
         public TaskCompletionSource<T> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<object?> InvokeAsync(ISourceAdapter adapter, CancellationToken ct)
@@ -758,6 +1030,75 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
         public void SetResult(object? value) => Completion.TrySetResult((T)value!);
         public void SetException(Exception ex) => Completion.TrySetException(ex);
+    }
+
+    private sealed class TourvisorCallSink(
+        SourceHost host,
+        SourceRuntime runtime,
+        Source source,
+        BudgetShareKind share,
+        CancellationToken callerToken,
+        int timeoutSeconds) : ISourceCallSink, IDisposable
+    {
+        private int _consumed;
+        private CancellationTokenSource _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        private CancellationTokenSource? _httpTimeout;
+        private int _timeoutGeneration;
+        public int Consumed => Volatile.Read(ref _consumed);
+        public bool Background => share == BudgetShareKind.Background;
+        public CancellationToken CallerToken => callerToken;
+        public CancellationToken AttemptToken => _attempt.Token;
+
+        public void BeginAttempt()
+        {
+            DisarmHttpTimeout();
+            _attempt.Dispose();
+            _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+            ArmHttpTimeout();
+        }
+
+        public async Task AccountHttpAsync(SourceHttpGroup group, CancellationToken cancellationToken)
+        {
+            DisarmHttpTimeout();
+            await host.WaitTourvisorHttpAsync(runtime, source, group, Background, callerToken);
+            ArmHttpTimeout();
+        }
+
+        private void DisarmHttpTimeout()
+        {
+            Interlocked.Increment(ref _timeoutGeneration);
+            var timeout = _httpTimeout;
+            _httpTimeout = null;
+            timeout?.Dispose();
+        }
+
+        private void ArmHttpTimeout()
+        {
+            DisarmHttpTimeout();
+            var generation = Volatile.Read(ref _timeoutGeneration);
+            var target = _attempt;
+            var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)), TimeProvider.System);
+            _httpTimeout = timeout;
+            timeout.Token.Register(() =>
+            {
+                if (Volatile.Read(ref _timeoutGeneration) != generation)
+                    return;
+                try { target.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
+        }
+
+        public void ReportSearchStart() => Interlocked.Increment(ref _consumed);
+
+        public void ReportSearchContinue() => Interlocked.Increment(ref _consumed);
+
+        public void ConsumeFallback(int reserved) => Interlocked.Exchange(ref _consumed, Math.Max(Consumed, reserved));
+
+        public void Dispose()
+        {
+            DisarmHttpTimeout();
+            _attempt.Dispose();
+        }
     }
 
     private sealed class SourceRuntime : IAsyncDisposable
@@ -769,6 +1110,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         public Channel<IHostWorkItem> Queue { get; }
         public ConcurrencyGate Concurrency { get; }
         public List<DateTimeOffset> Window { get; } = [];
+        public List<(DateTimeOffset At, bool Background)> ReferenceWindow { get; } = [];
+        public List<DateTimeOffset> SearchWindow { get; } = [];
         public object RateLock { get; } = new();
         public DateTimeOffset? PausedUntil { get; set; }
         private int _admitted;
@@ -778,6 +1121,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             lock (RateLock)
             {
                 Window.Clear();
+                ReferenceWindow.Clear();
+                SearchWindow.Clear();
                 PausedUntil = null;
             }
         }
