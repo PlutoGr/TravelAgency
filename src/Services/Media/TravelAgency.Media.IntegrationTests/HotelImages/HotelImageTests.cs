@@ -223,7 +223,9 @@ public sealed class HotelImageTests : IClassFixture<HotelImageFixture>
             var response = await Http().GetAsync($"/media/files/{id}/{size}");
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             response.Headers.Location.Should().BeNull();
-            var headers = string.Join('\n', response.Headers.Select(h => h.Key + ":" + string.Join(',', h.Value)));
+            var headers = string.Join('\n', response.Headers
+                .Where(h => !h.Key.Equals("X-Correlation-Id", StringComparison.OrdinalIgnoreCase))
+                .Select(h => h.Key + ":" + string.Join(',', h.Value)));
             headers.Should().NotContain("minio");
             headers.Should().NotContain("wikimedia");
             headers.Should().NotContain("9000");

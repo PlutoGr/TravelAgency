@@ -198,6 +198,76 @@ public sealed class HotelPhotoSetTests
     }
 
     [Fact]
+    public void Tk49_LicenseUrlMatchesExactLicenseText()
+    {
+        var manifest = ReadManifest(HotelPhotoSetChecker.DefaultSetDirectory());
+        var real = manifest.Files.Where(HotelPhotoSetChecker.IsReal).ToList();
+        var generated = manifest.Files.Where(HotelPhotoSetChecker.IsGenerated).ToList();
+        real.Should().HaveCount(219);
+        generated.Should().HaveCount(81);
+        foreach (var entry in real)
+        {
+            entry.LicenseUrl.Should().NotBeNullOrWhiteSpace();
+            var uri = new Uri(entry.LicenseUrl!);
+            uri.Scheme.Should().Be(Uri.UriSchemeHttps);
+        }
+
+        foreach (var entry in generated)
+        {
+            entry.License.Should().Be("собственная генерация");
+            entry.CreationMethod.Should().NotBeNullOrWhiteSpace();
+            entry.LicenseUrl.Should().BeNullOrWhiteSpace();
+        }
+
+        HotelPhotoSetChecker.Check(HotelPhotoSetChecker.DefaultSetDirectory()).Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Tk50_LicenseUrlCheckerRejectsMissingWhitespaceMismatchedAndHttp()
+    {
+        var set = HotelPhotoSetChecker.DefaultSetDirectory();
+        HotelPhotoSetChecker.Check(set).Ok.Should().BeTrue();
+
+        using var copies = new TempSetCopy(set);
+
+        var missing = copies.Clone();
+        MutateManifest(missing, files => files.First(HotelPhotoSetChecker.IsReal).LicenseUrl = null);
+        HotelPhotoSetChecker.Check(missing).Ok.Should().BeFalse();
+
+        var whitespace = copies.Clone();
+        MutateManifest(whitespace, files => files.First(HotelPhotoSetChecker.IsReal).LicenseUrl = "   ");
+        HotelPhotoSetChecker.Check(whitespace).Ok.Should().BeFalse();
+
+        var mismatched = copies.Clone();
+        MutateManifest(mismatched, files => files.First(HotelPhotoSetChecker.IsReal).LicenseUrl = "https://creativecommons.org/licenses/by/4.0/");
+        var real = ReadManifest(mismatched).Files.First(HotelPhotoSetChecker.IsReal);
+        if (string.Equals(real.License, "CC BY 4.0", StringComparison.OrdinalIgnoreCase))
+        {
+            MutateManifest(mismatched, files => files.First(HotelPhotoSetChecker.IsReal).LicenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/");
+        }
+        HotelPhotoSetChecker.Check(mismatched).Ok.Should().BeFalse();
+
+        var http = copies.Clone();
+        MutateManifest(http, files =>
+        {
+            var entry = files.First(HotelPhotoSetChecker.IsReal);
+            entry.LicenseUrl = entry.LicenseUrl!.Replace("https://", "http://", StringComparison.OrdinalIgnoreCase);
+        });
+        HotelPhotoSetChecker.Check(http).Ok.Should().BeFalse();
+
+        var generated = copies.Clone();
+        MutateManifest(generated, files =>
+        {
+            foreach (var entry in files.Where(HotelPhotoSetChecker.IsGenerated))
+            {
+                entry.LicenseUrl = "";
+                entry.CreationMethod.Should().NotBeNullOrWhiteSpace();
+            }
+        });
+        HotelPhotoSetChecker.Check(generated).Ok.Should().BeTrue();
+    }
+
+    [Fact]
     public void Tk11_GeneratedCreationMethodDistinguishesFromRealPhoto()
     {
         var generated = ReadManifest(HotelPhotoSetChecker.DefaultSetDirectory())

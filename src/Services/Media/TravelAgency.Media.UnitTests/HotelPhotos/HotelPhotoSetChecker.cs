@@ -48,6 +48,23 @@ public static class HotelPhotoSetChecker
         "собственная генерация"
     };
 
+    private static readonly Dictionary<string, string> ExpectedLicenseUrls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CC BY 4.0"] = "https://creativecommons.org/licenses/by/4.0/",
+        ["CC BY 3.0"] = "https://creativecommons.org/licenses/by/3.0/",
+        ["CC BY 2.5"] = "https://creativecommons.org/licenses/by/2.5/",
+        ["CC BY 2.0"] = "https://creativecommons.org/licenses/by/2.0/",
+        ["CC BY-SA 4.0"] = "https://creativecommons.org/licenses/by-sa/4.0/",
+        ["CC BY-SA 3.0"] = "https://creativecommons.org/licenses/by-sa/3.0/",
+        ["CC BY-SA 2.5"] = "https://creativecommons.org/licenses/by-sa/2.5/",
+        ["CC BY-SA 2.0"] = "https://creativecommons.org/licenses/by-sa/2.0/",
+        ["CC0"] = "https://creativecommons.org/publicdomain/zero/1.0/",
+        ["CC0 1.0"] = "https://creativecommons.org/publicdomain/zero/1.0/",
+        ["CC0-1.0"] = "https://creativecommons.org/publicdomain/zero/1.0/",
+        ["Public Domain"] = "https://creativecommons.org/publicdomain/mark/1.0/",
+        ["PD"] = "https://creativecommons.org/publicdomain/mark/1.0/"
+    };
+
     public static string DefaultSetDirectory()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -225,6 +242,47 @@ public static class HotelPhotoSetChecker
     public static bool LicenseRequiresAttribution(string? license) =>
         !string.IsNullOrWhiteSpace(license) && AttributionRequired.Contains(license.Trim());
 
+    public static bool RequiresExternalLicenseUrl(HotelPhotoManifestEntry entry) =>
+        IsReal(entry) || (!IsGenerated(entry) && !string.Equals(entry.License?.Trim(), "собственная генерация", StringComparison.OrdinalIgnoreCase));
+
+    private static void CheckLicenseUrl(HotelPhotoManifestEntry entry, string name, List<string> errors)
+    {
+        var generatedOwn = IsGenerated(entry)
+            || string.Equals(entry.License?.Trim(), "собственная генерация", StringComparison.OrdinalIgnoreCase);
+        if (generatedOwn)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.LicenseUrl))
+                errors.Add($"У {name} для собственной генерации не должно быть внешнего адреса лицензии.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(entry.LicenseUrl))
+        {
+            errors.Add($"У {name} пустой licenseUrl.");
+            return;
+        }
+
+        if (!Uri.TryCreate(entry.LicenseUrl.Trim(), UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            errors.Add($"У {name} licenseUrl не абсолютный HTTPS-адрес.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(entry.License)
+            || !ExpectedLicenseUrls.TryGetValue(entry.License.Trim(), out var expected))
+        {
+            errors.Add($"У {name} licenseUrl не указывает на текст лицензии {entry.License}.");
+            return;
+        }
+
+        var actual = uri.GetLeftPart(UriPartial.Path);
+        if (!actual.EndsWith('/'))
+            actual += "/";
+        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            errors.Add($"У {name} licenseUrl не указывает на текст лицензии {entry.License}.");
+    }
+
     private static void CheckRequiredFields(HotelPhotoManifestEntry entry, List<string> errors)
     {
         var name = string.IsNullOrWhiteSpace(entry.FileName) ? "(без имени)" : entry.FileName;
@@ -244,6 +302,8 @@ public static class HotelPhotoSetChecker
             errors.Add($"У {name} нет поля указания авторства.");
         if (LicenseRequiresAttribution(entry.License) && string.IsNullOrWhiteSpace(entry.Attribution))
             errors.Add($"У {name} лицензия требует указания авторства.");
+
+        CheckLicenseUrl(entry, name, errors);
 
         if (IsReal(entry))
         {
