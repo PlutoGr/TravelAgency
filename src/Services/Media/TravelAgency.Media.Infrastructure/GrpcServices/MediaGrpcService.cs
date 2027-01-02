@@ -66,6 +66,7 @@ public sealed class MediaGrpcService(
     {
         if (!await requestStream.MoveNext(context.CancellationToken) || requestStream.Current.Header is null)
         {
+            await DrainUnreadAsync(requestStream, 0, context.CancellationToken);
             throw new RpcException(new Status(
                 StatusCode.InvalidArgument,
                 "Первое сообщение должно содержать заголовок загрузки."));
@@ -88,8 +89,20 @@ public sealed class MediaGrpcService(
         }
         catch (TravelAgency.Media.Application.Exceptions.ValidationException ex)
         {
+            // Клиентская потоковая загрузка: если закрыть вызов до конца потока, клиент может увидеть Cancelled вместо InvalidArgument.
+            await DrainUnreadAsync(requestStream, first.Chunk.Length, context.CancellationToken);
             throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
         }
+    }
+
+    private static async Task DrainUnreadAsync(
+        IAsyncStreamReader<UploadHotelImageRequest> requestStream,
+        int alreadyRead,
+        CancellationToken ct)
+    {
+        var read = alreadyRead;
+        while (read <= MediaPurposes.HotelImageMaxFileSizeBytes && await requestStream.MoveNext(ct))
+            read += requestStream.Current.Chunk.Length;
     }
 
     private static void EnsureBatchSize(int count)

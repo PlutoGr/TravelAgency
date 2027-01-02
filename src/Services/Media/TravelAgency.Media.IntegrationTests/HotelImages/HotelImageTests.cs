@@ -526,13 +526,7 @@ public sealed class HotelImageTests : IClassFixture<HotelImageFixture>
         string fileName)
     {
         using var call = client.UploadHotelImage();
-        await call.RequestStream.WriteAsync(HeaderMessage(fileName, contentType));
-        await call.RequestStream.WriteAsync(new UploadHotelImageRequest
-        {
-            Chunk = ByteString.CopyFrom(bytes)
-        });
-        await call.RequestStream.CompleteAsync();
-        await call.ResponseAsync;
+        await FinishRejectedOrAcceptedUploadAsync(call, bytes, HeaderMessage(fileName, contentType));
     }
 
     private async Task<string> UploadAsync(
@@ -550,21 +544,40 @@ public sealed class HotelImageTests : IClassFixture<HotelImageFixture>
         using var call = headers is null
             ? client.UploadHotelImage()
             : client.UploadHotelImage(headers);
-        await call.RequestStream.WriteAsync(HeaderMessage(fileName, contentType, source, license, attribution));
-        const int chunk = 64 * 1024;
-        for (var offset = 0; offset < bytes.Length; offset += chunk)
-        {
-            var length = Math.Min(chunk, bytes.Length - offset);
-            await call.RequestStream.WriteAsync(new UploadHotelImageRequest
-            {
-                Chunk = ByteString.CopyFrom(bytes, offset, length)
-            });
-        }
-
-        await call.RequestStream.CompleteAsync();
-        var response = await call.ResponseAsync;
+        var response = await FinishRejectedOrAcceptedUploadAsync(
+            call,
+            bytes,
+            HeaderMessage(fileName, contentType, source, license, attribution));
         response.Id.Should().NotBeNullOrWhiteSpace();
         return response.Id;
+    }
+
+    private static async Task<UploadHotelImageResponse> FinishRejectedOrAcceptedUploadAsync(
+        AsyncClientStreamingCall<UploadHotelImageRequest, UploadHotelImageResponse> call,
+        byte[] bytes,
+        UploadHotelImageRequest header)
+    {
+        try
+        {
+            await call.RequestStream.WriteAsync(header);
+            const int chunk = 64 * 1024;
+            for (var offset = 0; offset < bytes.Length; offset += chunk)
+            {
+                var length = Math.Min(chunk, bytes.Length - offset);
+                await call.RequestStream.WriteAsync(new UploadHotelImageRequest
+                {
+                    Chunk = ByteString.CopyFrom(bytes, offset, length)
+                });
+            }
+
+            await call.RequestStream.CompleteAsync();
+        }
+        catch (RpcException)
+        {
+            // Сервер мог завершить вызов, пока клиент ещё писал поток: итоговый статус берётся из ответа.
+        }
+
+        return await call.ResponseAsync;
     }
 
     private static UploadHotelImageRequest HeaderMessage(
