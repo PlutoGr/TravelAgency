@@ -119,8 +119,7 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         do
         {
             var page = await fetch(cursor, cancellationToken);
-            foreach (var hotel in page.Items)
-                upserted += await IngestHotelAsync(sourceId, hotel, cancellationToken);
+            upserted += await IngestHotelPageAsync(sourceId, page.Items, cancellationToken);
             cursor = page.NextCursor;
         } while (!string.IsNullOrEmpty(cursor));
 
@@ -316,123 +315,238 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
             },
             cancellationToken);
 
-    private async Task<int> IngestHotelAsync(Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
+    private async Task<int> IngestHotelPageAsync(
+        Guid sourceId, IReadOnlyList<SourceHotel> items, CancellationToken cancellationToken)
     {
+        if (items.Count == 0)
+            return 0;
+
         for (var attempt = 1; attempt <= DeadlockAttempts; attempt++)
         {
             try
             {
-                return await IngestHotelOnceAsync(sourceId, source, cancellationToken);
+                return await IngestHotelPageOnceAsync(sourceId, items, cancellationToken);
             }
-            catch (DbUpdateException ex) when (IsDeadlock(ex) && attempt < DeadlockAttempts)
+            catch (DbUpdateException ex) when ((IsDeadlock(ex) || IsUniqueViolation(ex)) && attempt < DeadlockAttempts)
             {
                 db.ChangeTracker.Clear();
             }
         }
 
-        throw new InvalidOperationException("Не удалось записать отель после повторных попыток.");
+        throw new InvalidOperationException("Не удалось записать страницу отелей после повторных попыток.");
     }
 
-    private async Task<int> IngestHotelOnceAsync(Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
+    private async Task<int> IngestHotelPageOnceAsync(
+        Guid sourceId, IReadOnlyList<SourceHotel> items, CancellationToken cancellationToken)
     {
-        var existing = await db.HotelMappings
-            .FirstOrDefaultAsync(m => m.SourceId == sourceId && m.SourceHotelCode == source.Code, cancellationToken);
-        if (existing is not null)
-        {
-            if (existing.State == MappingStates.Pending)
-                return 0;
+        var codes = items.Select(h => h.Code).Distinct(StringComparer.Ordinal).ToList();
+        var existingMaps = await db.HotelMappings
+            .Where(m => m.SourceId == sourceId && codes.Contains(m.SourceHotelCode))
+            .ToListAsync(cancellationToken);
+        var existingByCode = existingMaps.ToDictionary(m => m.SourceHotelCode, StringComparer.Ordinal);
 
-            if (existing.HotelId is { } hotelId && existing.State is MappingStates.Auto or MappingStates.Confirmed or MappingStates.Rejected)
-                await RefreshHotelAsync(hotelId, sourceId, source, cancellationToken);
-            return 0;
+        var countryCodes = items.Select(h => h.CountryCode).Distinct(StringComparer.Ordinal).ToList();
+        var resortCodes = items.Select(h => h.ResortCode).Distinct(StringComparer.Ordinal).ToList();
+        var dictionaryMaps = await db.SourceDictionaryMaps.AsNoTracking()
+            .Where(m => m.SourceId == sourceId
+                        && ((m.Kind == DictionaryMapKinds.Country && countryCodes.Contains(m.SourceCode))
+                            || (m.Kind == DictionaryMapKinds.Resort && resortCodes.Contains(m.SourceCode))))
+            .ToListAsync(cancellationToken);
+        var countryByCode = dictionaryMaps
+            .Where(m => m.Kind == DictionaryMapKinds.Country && m.TargetId is not null)
+            .ToDictionary(m => m.SourceCode, m => m.TargetId!.Value, StringComparer.Ordinal);
+        var resortByCode = dictionaryMaps
+            .Where(m => m.Kind == DictionaryMapKinds.Resort && m.TargetId is not null)
+            .ToDictionary(m => m.SourceCode, m => m.TargetId!.Value, StringComparer.Ordinal);
+
+        var pendingPlaceholders = (await db.HotelMappings
+                .Where(m => m.State == MappingStates.Pending && m.HotelId != null)
+                .Select(m => m.HotelId!.Value)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        var newHotels = new List<(SourceHotel Source, Guid CountryId, Guid ResortId)>();
+        foreach (var source in items)
+        {
+            if (existingByCode.ContainsKey(source.Code))
+                continue;
+            if (!countryByCode.TryGetValue(source.CountryCode, out var countryId)
+                || !resortByCode.TryGetValue(source.ResortCode, out var resortId))
+                throw new SourceContractException("Отель ссылается на несопоставленную страну или курорт.");
+            newHotels.Add((source, countryId, resortId));
         }
 
-        var countryId = await ResolveMappedIdAsync(sourceId, DictionaryMapKinds.Country, source.CountryCode, cancellationToken);
-        var resortId = await ResolveMappedIdAsync(sourceId, DictionaryMapKinds.Resort, source.ResortCode, cancellationToken);
-        if (countryId is null || resortId is null)
-            throw new SourceContractException("Отель ссылается на несопоставленную страну или курорт.");
+        var candidates = await LoadMatchCandidatesAsync(newHotels, pendingPlaceholders, cancellationToken);
+        var candidatesById = candidates.ToDictionary(h => h.Id);
 
-        var pendingPlaceholders = await db.HotelMappings
-            .Where(m => m.State == MappingStates.Pending && m.HotelId != null)
+        var refreshHotelIds = existingMaps
+            .Where(m => m.HotelId is not null
+                        && m.State is MappingStates.Auto or MappingStates.Confirmed or MappingStates.Rejected)
             .Select(m => m.HotelId!.Value)
-            .ToListAsync(cancellationToken);
-        var hotels = await db.Hotels
-            .Where(h => h.CountryId == countryId && !pendingPlaceholders.Contains(h.Id))
-            .ToListAsync(cancellationToken);
-        var input = ToInput(source, countryId.Value, resortId.Value);
-        var scored = hotels
-            .Select(h => (h.Id, HotelMatchScorer.Score(input, ToInput(h))))
-            .Where(x => x.Item2 > 0)
+            .Distinct()
             .ToList();
-        var decision = HotelMatchDecision.Decide(scored, options.Value.AutoThreshold, options.Value.PendingThreshold);
-        var raw = JsonSerializer.Serialize(source, Json);
-
-        if (decision.Kind == HotelMatchKind.Auto && decision.CandidateHotelId is { } matched)
+        var ownerCounts = refreshHotelIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await db.HotelMappings
+                .Where(m => m.HotelId != null && refreshHotelIds.Contains(m.HotelId.Value))
+                .GroupBy(m => m.HotelId!.Value)
+                .Select(g => new { HotelId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.HotelId, x => x.Count, cancellationToken);
+        if (refreshHotelIds.Count > 0)
         {
-            db.HotelMappings.Add(NewMapping(sourceId, source.Code, matched, matched, decision.Score, MappingStates.Auto, raw));
-            try
+            var refreshHotels = await db.Hotels
+                .Where(h => refreshHotelIds.Contains(h.Id))
+                .ToListAsync(cancellationToken);
+            foreach (var hotel in refreshHotels)
+                candidatesById[hotel.Id] = hotel;
+        }
+
+        var upserted = 0;
+        foreach (var source in items)
+        {
+            if (existingByCode.TryGetValue(source.Code, out var existing))
             {
-                await db.SaveChangesAsync(cancellationToken);
-                return 1;
+                ApplyExistingMapping(existing, source, countryByCode, resortByCode, ownerCounts, candidatesById);
+                continue;
             }
-            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+
+            var countryId = countryByCode[source.CountryCode];
+            var resortId = resortByCode[source.ResortCode];
+            var input = ToInput(source, countryId, resortId);
+            var scored = candidatesById.Values
+                .Where(h => h.CountryId == countryId && !pendingPlaceholders.Contains(h.Id))
+                .Select(h => (h.Id, HotelMatchScorer.Score(input, ToInput(h))))
+                .Where(x => x.Item2 > 0)
+                .ToList();
+            var decision = HotelMatchDecision.Decide(scored, options.Value.AutoThreshold, options.Value.PendingThreshold);
+            var raw = JsonSerializer.Serialize(source, Json);
+
+            HotelMapping mapping;
+            if (decision.Kind == HotelMatchKind.Auto && decision.CandidateHotelId is { } matched)
             {
-                db.ChangeTracker.Clear();
-                return 0;
+                mapping = NewMapping(sourceId, source.Code, matched, matched, decision.Score, MappingStates.Auto, raw);
+                ownerCounts[matched] = ownerCounts.GetValueOrDefault(matched) + 1;
             }
+            else
+            {
+                var created = CreateHotel(source, countryId, resortId);
+                db.Hotels.Add(created);
+                candidatesById[created.Id] = created;
+                ownerCounts[created.Id] = 1;
+                if (decision.Kind == HotelMatchKind.Pending)
+                {
+                    pendingPlaceholders.Add(created.Id);
+                    mapping = NewMapping(
+                        sourceId, source.Code, created.Id, decision.CandidateHotelId, decision.Score, MappingStates.Pending, raw);
+                }
+                else
+                {
+                    mapping = NewMapping(
+                        sourceId, source.Code, created.Id, null, decision.Score, MappingStates.Auto, raw);
+                }
+            }
+
+            db.HotelMappings.Add(mapping);
+            existingByCode[source.Code] = mapping;
+            upserted++;
         }
 
-        var created = CreateHotel(source, countryId.Value, resortId.Value);
-        db.Hotels.Add(created);
-
-        if (decision.Kind == HotelMatchKind.Pending)
-        {
-            db.HotelMappings.Add(NewMapping(
-                sourceId, source.Code, created.Id, decision.CandidateHotelId, decision.Score, MappingStates.Pending, raw));
-        }
-        else
-        {
-            db.HotelMappings.Add(NewMapping(
-                sourceId, source.Code, created.Id, null, decision.Score, MappingStates.Auto, raw));
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return 1;
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            db.ChangeTracker.Clear();
-            return 0;
-        }
+        await db.SaveChangesAsync(cancellationToken);
+        return upserted;
     }
 
-    private async Task RefreshHotelAsync(Guid hotelId, Guid sourceId, SourceHotel source, CancellationToken cancellationToken)
+    private async Task<List<Hotel>> LoadMatchCandidatesAsync(
+        List<(SourceHotel Source, Guid CountryId, Guid ResortId)> newHotels,
+        HashSet<Guid> pendingPlaceholders,
+        CancellationToken cancellationToken)
     {
-        var owners = await db.HotelMappings.CountAsync(m => m.HotelId == hotelId, cancellationToken);
-        if (owners != 1)
+        if (newHotels.Count == 0)
+            return [];
+
+        var countryIds = newHotels.Select(h => h.CountryId).Distinct().ToList();
+        var resortIds = newHotels.Select(h => h.ResortId).Distinct().ToList();
+        var names = newHotels
+            .Select(h => HotelNameNormalizer.Normalize(h.Source.Name))
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var coordinates = newHotels
+            .Where(h => h.Source.Latitude is not null && h.Source.Longitude is not null)
+            .Select(h => (Lat: h.Source.Latitude!.Value, Lon: h.Source.Longitude!.Value))
+            .Distinct()
+            .ToList();
+
+        var found = new Dictionary<Guid, Hotel>();
+        var countryHotels = db.Hotels.Where(h => countryIds.Contains(h.CountryId));
+        if (pendingPlaceholders.Count > 0)
+            countryHotels = countryHotels.Where(h => !pendingPlaceholders.Contains(h.Id));
+
+        foreach (var hotel in await countryHotels.Where(h => resortIds.Contains(h.ResortId)).ToListAsync(cancellationToken))
+            found[hotel.Id] = hotel;
+
+        foreach (var (lat, lon) in coordinates)
+        {
+            var box = CoordinateBox(lat, lon);
+            var nearby = await countryHotels
+                .Where(h => h.Latitude != null && h.Longitude != null
+                            && h.Latitude >= box.LatMin && h.Latitude <= box.LatMax
+                            && h.Longitude >= box.LonMin && h.Longitude <= box.LonMax)
+                .ToListAsync(cancellationToken);
+            foreach (var hotel in nearby)
+                found[hotel.Id] = hotel;
+        }
+
+        foreach (var name in names)
+        {
+            var similar = await countryHotels
+                .Where(h => EF.Functions.TrigramsAreSimilar(h.NormalizedName, name))
+                .ToListAsync(cancellationToken);
+            foreach (var hotel in similar)
+                found[hotel.Id] = hotel;
+        }
+
+        return found.Values.ToList();
+    }
+
+    private static void ApplyExistingMapping(
+        HotelMapping existing,
+        SourceHotel source,
+        IReadOnlyDictionary<string, Guid> countryByCode,
+        IReadOnlyDictionary<string, Guid> resortByCode,
+        IDictionary<Guid, int> ownerCounts,
+        IReadOnlyDictionary<Guid, Hotel> hotelsById)
+    {
+        if (existing.State == MappingStates.Pending)
+            return;
+        if (existing.HotelId is not { } hotelId
+            || existing.State is not (MappingStates.Auto or MappingStates.Confirmed or MappingStates.Rejected))
+            return;
+        if (!ownerCounts.TryGetValue(hotelId, out var owners) || owners != 1)
+            return;
+        if (!hotelsById.TryGetValue(hotelId, out var hotel))
             return;
 
-        var hotel = await db.Hotels.FirstOrDefaultAsync(h => h.Id == hotelId, cancellationToken);
-        if (hotel is null)
-            return;
-
-        var countryId = await ResolveMappedIdAsync(sourceId, DictionaryMapKinds.Country, source.CountryCode, cancellationToken);
-        var resortId = await ResolveMappedIdAsync(sourceId, DictionaryMapKinds.Resort, source.ResortCode, cancellationToken);
         hotel.Name = source.Name;
         hotel.NormalizedName = HotelNameNormalizer.Normalize(source.Name);
-        if (countryId is { } c)
-            hotel.CountryId = c;
-        if (resortId is { } r)
-            hotel.ResortId = r;
+        if (countryByCode.TryGetValue(source.CountryCode, out var countryId))
+            hotel.CountryId = countryId;
+        if (resortByCode.TryGetValue(source.ResortCode, out var resortId))
+            hotel.ResortId = resortId;
         if (source.Stars is not null)
             hotel.Stars = source.Stars;
         if (source.Latitude is not null)
             hotel.Latitude = source.Latitude;
         if (source.Longitude is not null)
             hotel.Longitude = source.Longitude;
-        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static (double LatMin, double LatMax, double LonMin, double LonMax) CoordinateBox(double lat, double lon)
+    {
+        const double padMeters = HotelMatchScorer.CoordinateMeters + 50;
+        var latDelta = padMeters / 111_320d;
+        var lonScale = Math.Max(0.01, Math.Cos(lat * Math.PI / 180d));
+        var lonDelta = padMeters / (111_320d * lonScale);
+        return (lat - latDelta, lat + latDelta, lon - lonDelta, lon + lonDelta);
     }
 
     private async Task<Guid> GetOrCreateAsync(
@@ -481,13 +595,6 @@ public sealed class ReferenceIngestor(SupplierDbContext db, IOptions<HotelMatchO
         }
 
         return false;
-    }
-
-    private async Task<Guid?> ResolveMappedIdAsync(Guid sourceId, string kind, string code, CancellationToken cancellationToken)
-    {
-        var map = await db.SourceDictionaryMaps.AsNoTracking()
-            .FirstOrDefaultAsync(m => m.SourceId == sourceId && m.Kind == kind && m.SourceCode == code, cancellationToken);
-        return map?.TargetId;
     }
 
     private static Hotel CreateHotel(SourceHotel source, Guid countryId, Guid resortId) => new()
