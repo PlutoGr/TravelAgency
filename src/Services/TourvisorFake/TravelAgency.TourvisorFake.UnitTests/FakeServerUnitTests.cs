@@ -114,6 +114,25 @@ public sealed class FakeServerUnitTests
     }
 
     [Fact]
+    public void ResortCoordinatesMatchNamedPlaces()
+    {
+        Geography.Resorts.Should().HaveCount(1000);
+        Near("Александрия", 31.20, 29.92);
+        Near("Чианграй", 19.91, 99.83);
+        Near("Дубай-Марина", 25.08, 55.14);
+        Near("Измир", 38.42, 27.14);
+        Near("Кортина-д-Ампеццо", 46.54, 12.14);
+        Near("Анталья", 36.90, 30.71);
+    }
+
+    private static void Near(string name, double latitude, double longitude)
+    {
+        var resort = Geography.Resorts.Should().ContainSingle(r => r.Name == name).Subject;
+        resort.Latitude.Should().BeApproximately(latitude, 0.35);
+        resort.Longitude.Should().BeApproximately(longitude, 0.35);
+    }
+
+    [Fact]
     public void Tk80_ServiceSourcesDoNotCallLiveTourvisor()
     {
         var dir = Path.Combine(RepoRoot(), "src", "Services", "TourvisorFake", "TravelAgency.TourvisorFake.API");
