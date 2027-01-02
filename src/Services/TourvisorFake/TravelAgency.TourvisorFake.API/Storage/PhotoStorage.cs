@@ -102,7 +102,7 @@ internal sealed class PhotoStorage : IPhotoStorage
                     Key = _prefix + fileName
                 }, token),
                 ct);
-            return response.ResponseStream;
+            return new S3ResponseStream(response);
         }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
