@@ -429,13 +429,16 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             var tourvisor = IsTourvisor(source);
             var chargeDaily = !tourvisor || ChargesTourvisorBudget(item.Method);
             var reserved = 0;
-            TourvisorCallSink? sink = tourvisor
-                ? new TourvisorCallSink(this, runtime, source, item.Share, item.CancellationToken)
+            var charged = 0;
+            DateOnly? budgetDay = null;
+            using TourvisorCallSink? sink = tourvisor
+                ? new TourvisorCallSink(this, runtime, source, item.Share, item.CancellationToken, _options.AdapterTimeoutSeconds)
                 : null;
             if (tourvisor && chargeDaily)
             {
                 reserved = Math.Max(1, item.ReservedStarts);
-                await ReserveBudgetAsync(source, item.Share, reserved, item.CancellationToken);
+                budgetDay = await ReserveBudgetAsync(source, item.Share, reserved, item.CancellationToken);
+                charged = reserved;
             }
 
             try
@@ -448,9 +451,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         await WaitForRateSlotAsync(runtime, source, item.CancellationToken);
                     if (!tourvisor)
                         await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
-                    else if (chargeDaily && attempt > 1)
-                        await ConsumeBudgetAsync(source, item.Share, item.CancellationToken);
                     item.Counter?.Increment();
+                    sink?.BeginAttempt();
                     using var callScope = sink is null ? null : SourceCallScope.Push(sink);
 
                     var started = Stopwatch.GetTimestamp();
@@ -459,7 +461,9 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         using var timeout = new CancellationTokenSource(
                             TimeSpan.FromSeconds(_options.AdapterTimeoutSeconds),
                             tourvisor ? TimeProvider.System : _clock);
-                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(item.CancellationToken, timeout.Token);
+                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                            item.CancellationToken,
+                            tourvisor ? sink!.AttemptToken : timeout.Token);
                         var value = await item.InvokeAsync(adapter, linked.Token);
                         var latency = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                         _metrics.RecordRequest(source.Code, item.Method, "ok", latency);
@@ -469,12 +473,30 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         await ResetFailuresAsync(source.Id);
                         if (sink is not null && chargeDaily && sink.Consumed == 0)
                             sink.ConsumeFallback(reserved);
+                        if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
+                        {
+                            var extra = sink.Consumed - charged;
+                            budgetDay = await ReserveBudgetAsync(source, item.Share, extra, item.CancellationToken, budgetDay);
+                            charged += extra;
+                        }
                         return value;
                     }
                     catch (OperationCanceledException) when (!item.CancellationToken.IsCancellationRequested)
                     {
                         last = new SourceTimeoutException("Таймаут вызова переходника.");
                         RecordFailure(source, item, started, "timeout");
+                    }
+                    catch (SourceCircuitOpenException)
+                    {
+                        throw;
+                    }
+                    catch (SourceBudgetExceededException)
+                    {
+                        throw;
+                    }
+                    catch (SourceDisabledException)
+                    {
+                        throw;
                     }
                     catch (SourceRateLimitedException ex)
                     {
@@ -503,6 +525,13 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
                         throw last;
                     }
 
+                    if (tourvisor && chargeDaily && sink is not null && sink.Consumed > charged)
+                    {
+                        var extra = sink.Consumed - charged;
+                        budgetDay = await ReserveBudgetAsync(source, item.Share, extra, item.CancellationToken, budgetDay);
+                        charged += extra;
+                    }
+
                     if (attempt < maxAttempts)
                         await Task.Delay(TimeSpan.FromSeconds(delays[attempt - 1]), _clock, item.CancellationToken);
                 }
@@ -512,12 +541,12 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             }
             finally
             {
-                if (reserved > 0)
+                if (charged > 0)
                 {
                     var consumed = sink?.Consumed ?? 0;
-                    var unused = Math.Max(0, reserved - consumed);
+                    var unused = Math.Max(0, charged - consumed);
                     if (unused > 0)
-                        await ReleaseBudgetAsync(source, item.Share, unused);
+                        await ReleaseBudgetAsync(source, item.Share, unused, budgetDay);
                 }
             }
         }
@@ -636,7 +665,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         return updated > 0;
     }
 
-    private async Task ReserveBudgetAsync(Source source, BudgetShareKind share, int amount, CancellationToken ct)
+    private async Task<DateOnly> ReserveBudgetAsync(
+        Source source, BudgetShareKind share, int amount, CancellationToken ct, DateOnly? dayOverride = null)
     {
         var gate = _budgetLocks.GetOrAdd(source.Id, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -646,7 +676,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
             var fresh = await db.Sources.AsNoTracking().FirstAsync(s => s.Id == source.Id, ct);
             var shares = BudgetSharesParser.Parse(fresh.BudgetShares);
-            var day = BudgetCalendar.LocalDay(_clock, fresh.BudgetTimezone);
+            var day = dayOverride ?? BudgetCalendar.LocalDay(_clock, fresh.BudgetTimezone);
             var shareName = share.ToStoreName();
             var limit = shares.LimitOf(shareName, fresh.DailyBudget);
 
@@ -668,6 +698,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
             for (var i = 0; i < amount; i++)
                 _metrics.RecordBudget(fresh.Code, shareName);
+            return day;
         }
         finally
         {
@@ -675,7 +706,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         }
     }
 
-    private async Task ReleaseBudgetAsync(Source source, BudgetShareKind share, int amount)
+    private async Task ReleaseBudgetAsync(Source source, BudgetShareKind share, int amount, DateOnly? reservedDay)
     {
         if (amount <= 0)
             return;
@@ -686,7 +717,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         {
             await using var scope = _scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-            var day = BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
+            var day = reservedDay ?? BudgetCalendar.LocalDay(_clock, source.BudgetTimezone);
             var shareName = share.ToStoreName();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE source_budget_days
@@ -968,21 +999,55 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
         SourceRuntime runtime,
         Source source,
         BudgetShareKind share,
-        CancellationToken callerToken) : ISourceCallSink
+        CancellationToken callerToken,
+        int timeoutSeconds) : ISourceCallSink, IDisposable
     {
         private int _consumed;
+        private CancellationTokenSource _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        private CancellationTokenSource? _httpTimeout;
         public int Consumed => Volatile.Read(ref _consumed);
         public bool Background => share == BudgetShareKind.Background;
         public CancellationToken CallerToken => callerToken;
+        public CancellationToken AttemptToken => _attempt.Token;
 
-        public Task AccountHttpAsync(SourceHttpGroup group, CancellationToken cancellationToken)
-            => host.WaitTourvisorHttpAsync(runtime, source, group, Background, callerToken);
+        public void BeginAttempt()
+        {
+            _httpTimeout?.Dispose();
+            _attempt.Dispose();
+            _attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+            ArmHttpTimeout();
+        }
+
+        public async Task AccountHttpAsync(SourceHttpGroup group, CancellationToken cancellationToken)
+        {
+            _httpTimeout?.Dispose();
+            _httpTimeout = null;
+            await host.WaitTourvisorHttpAsync(runtime, source, group, Background, callerToken);
+            ArmHttpTimeout();
+        }
+
+        private void ArmHttpTimeout()
+        {
+            _httpTimeout?.Dispose();
+            _httpTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)), TimeProvider.System);
+            _httpTimeout.Token.Register(() =>
+            {
+                try { _attempt.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
+        }
 
         public void ReportSearchStart() => Interlocked.Increment(ref _consumed);
 
         public void ReportSearchContinue() => Interlocked.Increment(ref _consumed);
 
         public void ConsumeFallback(int reserved) => Interlocked.Exchange(ref _consumed, Math.Max(Consumed, reserved));
+
+        public void Dispose()
+        {
+            _httpTimeout?.Dispose();
+            _attempt.Dispose();
+        }
     }
 
     private sealed class SourceRuntime : IAsyncDisposable

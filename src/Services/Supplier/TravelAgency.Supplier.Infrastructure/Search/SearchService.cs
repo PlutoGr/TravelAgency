@@ -853,7 +853,9 @@ public sealed class SearchService : ISearchService
         return offers.Where(offer =>
         {
             var price = offer.PriceRub ?? offer.Price;
-            return !known.TryGetValue(offer.SourceOfferRef, out var previous) || previous != price;
+            if (!known.TryGetValue(offer.SourceOfferRef, out var previous))
+                return true;
+            return price < previous;
         }).ToList();
     }
 
@@ -953,7 +955,10 @@ public sealed class SearchService : ISearchService
             if (sameSource is not null)
             {
                 var freshness = TimeSpan.FromMinutes(Math.Max(1, _options.OfferFreshnessMinutes));
-                if (sameSource.PriceRub == price && OfferChoice.IsFresh(sameSource, _clock.GetUtcNow(), freshness))
+                var actualizedFresh = sameSource.ActualizedUntil is { } until && until > _clock.GetUtcNow();
+                if (actualizedFresh)
+                    continue;
+                if (sameSource.PriceRub <= price && OfferChoice.IsFresh(sameSource, _clock.GetUtcNow(), freshness))
                     continue;
                 sameSource.PriceRub = price;
                 sameSource.ReceivedAt = _clock.GetUtcNow();
