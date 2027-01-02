@@ -130,7 +130,9 @@ public sealed class HotelImageFixture : IAsyncLifetime
             ["Storage:ForcePathStyle"] = "true",
             ["ASPNETCORE_RUN_MIGRATIONS"] = "true",
             ["QuarantineScan:Enabled"] = "false",
-            ["UnsentChatAttachmentCleanup:Enabled"] = "false"
+            ["UnsentChatAttachmentCleanup:Enabled"] = "false",
+            ["HotelImageUpload:RejectedDrainMaxBytes"] = "33554432",
+            ["HotelImageUpload:RejectedDrainTimeout"] = "00:00:02"
         });
 
         Program.ConfigureServices(builder.Services, builder.Configuration);

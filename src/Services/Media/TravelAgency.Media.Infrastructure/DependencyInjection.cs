@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.Configure<ClamAvSettings>(configuration.GetSection("ClamAv"));
         services.Configure<QuarantineScanSettings>(configuration.GetSection("QuarantineScan"));
         services.Configure<UnsentChatAttachmentCleanupSettings>(configuration.GetSection("UnsentChatAttachmentCleanup"));
+        services.Configure<HotelImageUploadSettings>(configuration.GetSection("HotelImageUpload"));
         services.AddUploadSettings(configuration);
         services.AddSingleton(TimeProvider.System);
 

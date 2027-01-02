@@ -1,6 +1,8 @@
 using Grpc.Core;
+using Microsoft.Extensions.Options;
 using TravelAgency.Contracts.Grpc.Media;
 using TravelAgency.Media.Application.Features.HotelImages;
+using TravelAgency.Media.Application.Settings;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Enums;
@@ -10,7 +12,8 @@ namespace TravelAgency.Media.Infrastructure.GrpcServices;
 
 public sealed class MediaGrpcService(
     IMediaFileRepository repository,
-    HotelImageUploadService hotelImages) : MediaService.MediaServiceBase
+    HotelImageUploadService hotelImages,
+    IOptions<HotelImageUploadSettings> hotelImageUpload) : MediaService.MediaServiceBase
 {
     public const int MaxIdsPerCall = 100;
 
@@ -64,12 +67,16 @@ public sealed class MediaGrpcService(
         IAsyncStreamReader<UploadHotelImageRequest> requestStream,
         ServerCallContext context)
     {
-        if (!await requestStream.MoveNext(context.CancellationToken) || requestStream.Current.Header is null)
+        var hasMessage = await requestStream.MoveNext(context.CancellationToken);
+        if (!hasMessage || requestStream.Current.Header is null)
         {
-            await DrainUnreadAsync(requestStream, context.CancellationToken);
-            throw new RpcException(new Status(
+            var received = hasMessage ? requestStream.Current.Chunk.Length : 0;
+            throw await RejectAfterBoundedDrainAsync(
+                requestStream,
+                received,
+                context.CancellationToken,
                 StatusCode.InvalidArgument,
-                "Первое сообщение должно содержать заголовок загрузки."));
+                "Первое сообщение должно содержать заголовок загрузки.");
         }
 
         var first = requestStream.Current;
@@ -90,18 +97,58 @@ public sealed class MediaGrpcService(
         catch (TravelAgency.Media.Application.Exceptions.ValidationException ex)
         {
             // Клиентская потоковая загрузка: если закрыть вызов до конца потока, клиент может увидеть Cancelled вместо InvalidArgument.
-            await DrainUnreadAsync(requestStream, context.CancellationToken);
-            throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
+            throw await RejectAfterBoundedDrainAsync(
+                requestStream,
+                body.BytesRead > 0 ? body.BytesRead : first.Chunk.Length,
+                context.CancellationToken,
+                StatusCode.InvalidArgument,
+                ex.Message);
         }
     }
 
-    private static async Task DrainUnreadAsync(
+    private async Task<RpcException> RejectAfterBoundedDrainAsync(
         IAsyncStreamReader<UploadHotelImageRequest> requestStream,
+        long alreadyRead,
+        CancellationToken ct,
+        StatusCode completedStatus,
+        string completedDetail)
+    {
+        if (await DrainUnreadAsync(requestStream, alreadyRead, ct))
+            return new RpcException(new Status(completedStatus, completedDetail));
+
+        return new RpcException(new Status(
+            StatusCode.ResourceExhausted,
+            "Отклонённая загрузка превысила предел дочитывания потока."));
+    }
+
+    private async Task<bool> DrainUnreadAsync(
+        IAsyncStreamReader<UploadHotelImageRequest> requestStream,
+        long alreadyRead,
         CancellationToken ct)
     {
-        // Дочитывание до конца потока, без сохранения: иначе отказ проверки может прийти клиенту как Cancelled.
-        while (await requestStream.MoveNext(ct))
+        var settings = hotelImageUpload.Value;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(settings.RejectedDrainTimeout);
+        var read = alreadyRead;
+        try
         {
+            while (read <= settings.RejectedDrainMaxBytes)
+            {
+                if (!await requestStream.MoveNext(timeout.Token))
+                    return true;
+
+                read += requestStream.Current.Chunk.Length;
+            }
+
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.Cancelled && !ct.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

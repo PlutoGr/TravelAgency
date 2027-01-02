@@ -446,6 +446,63 @@ public sealed class HotelImageTests : IClassFixture<HotelImageFixture>
     }
 
     [Fact]
+    public async Task RejectedUpload_ThatKeepsSendingPastDrainLimit_FinishesWithoutStoring()
+    {
+        var beforeFiles = await _fixture.CountMediaFilesAsync();
+        var beforeObjects = await _fixture.CountStoredObjectsAsync();
+        var client = CreateClient();
+        using var call = client.UploadHotelImage(AuthHeaders());
+        await call.RequestStream.WriteAsync(HeaderMessage("flood.jpg", "image/jpeg", source: "", license: LicenseCc0));
+
+        var chunk = new byte[64 * 1024];
+        var sent = 0;
+        var limit = 32 * 1024 * 1024;
+        RpcException? failure = null;
+        try
+        {
+            while (sent <= limit + chunk.Length)
+            {
+                await call.RequestStream.WriteAsync(new UploadHotelImageRequest
+                {
+                    Chunk = ByteString.CopyFrom(chunk)
+                });
+                sent += chunk.Length;
+            }
+
+            await call.RequestStream.CompleteAsync();
+            await call.ResponseAsync;
+        }
+        catch (RpcException ex)
+        {
+            failure = ex;
+        }
+
+        failure.Should().NotBeNull();
+        failure!.StatusCode.Should().BeOneOf(StatusCode.Cancelled, StatusCode.ResourceExhausted, StatusCode.InvalidArgument);
+        if (sent <= limit)
+            failure.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        (await _fixture.CountMediaFilesAsync()).Should().Be(beforeFiles);
+        (await _fixture.CountStoredObjectsAsync()).Should().Be(beforeObjects);
+    }
+
+    [Fact]
+    public async Task RejectedUpload_ThatStopsSending_FinishesWithinDrainTimeout_WithoutStoring()
+    {
+        var beforeFiles = await _fixture.CountMediaFilesAsync();
+        var beforeObjects = await _fixture.CountStoredObjectsAsync();
+        var client = CreateClient();
+        using var call = client.UploadHotelImage(AuthHeaders());
+        await call.RequestStream.WriteAsync(HeaderMessage("hang.jpg", "image/jpeg", source: "", license: LicenseCc0));
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var finished = call.ResponseAsync.WaitAsync(deadline.Token);
+        var ex = await Assert.ThrowsAsync<RpcException>(() => finished);
+        ex.StatusCode.Should().BeOneOf(StatusCode.Cancelled, StatusCode.ResourceExhausted);
+        (await _fixture.CountMediaFilesAsync()).Should().Be(beforeFiles);
+        (await _fixture.CountStoredObjectsAsync()).Should().Be(beforeObjects);
+    }
+
+    [Fact]
     public async Task Tk50_AttributionRequiredOnlyWhenLicenseRequiresIt()
     {
         var cc0 = await UploadAsync(

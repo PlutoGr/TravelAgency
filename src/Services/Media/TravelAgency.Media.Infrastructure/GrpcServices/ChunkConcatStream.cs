@@ -12,6 +12,9 @@ internal sealed class ChunkConcatStream : Stream
     private int _offset;
     private bool _completed;
 
+    /// <summary>Сколько байт уже отдано читателю, включая кусок из первого сообщения.</summary>
+    public long BytesRead { get; private set; }
+
     public ChunkConcatStream(
         IAsyncStreamReader<UploadHotelImageRequest> reader,
         CancellationToken cancellationToken,
@@ -61,6 +64,7 @@ internal sealed class ChunkConcatStream : Stream
         var take = Math.Min(buffer.Length, _current.Length - _offset);
         _current.AsMemory(_offset, take).CopyTo(buffer);
         _offset += take;
+        BytesRead += take;
         return take;
     }
 
