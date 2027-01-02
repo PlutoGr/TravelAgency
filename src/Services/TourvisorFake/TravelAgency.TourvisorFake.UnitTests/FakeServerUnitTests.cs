@@ -123,13 +123,14 @@ public sealed class FakeServerUnitTests
         Near("Измир", 38.42, 27.14);
         Near("Кортина-д-Ампеццо", 46.54, 12.14);
         Near("Анталья", 36.90, 30.71);
+        Near("Фуджейра", 25.13, 56.33, 0.08);
     }
 
-    private static void Near(string name, double latitude, double longitude)
+    private static void Near(string name, double latitude, double longitude, double tolerance = 0.35)
     {
         var resort = Geography.Resorts.Should().ContainSingle(r => r.Name == name).Subject;
-        resort.Latitude.Should().BeApproximately(latitude, 0.35);
-        resort.Longitude.Should().BeApproximately(longitude, 0.35);
+        resort.Latitude.Should().BeApproximately(latitude, tolerance);
+        resort.Longitude.Should().BeApproximately(longitude, tolerance);
     }
 
     [Fact]
