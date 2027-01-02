@@ -130,6 +130,8 @@ public sealed class PriceFromCollector(
         if (codes is null)
             return new PriceFromCollectResult(0, 0, 0);
 
+        var adapter = registry.FindAdapter(source.AdapterType)
+            ?? throw new SourceContractException($"Переходник {source.AdapterType} не зарегистрирован.");
         var itemsIn = 0;
         var upserted = 0;
         var requests = 0;
@@ -139,7 +141,7 @@ public sealed class PriceFromCollector(
                 codes.CityCode, codes.CountryCode, codes.ResortCodes, codes.HotelCodes,
                 slice.From, slice.To, 6, 14, 2, [], [], null);
             var handle = await CallAsync(source.Id, direction.Id, day, "StartSearch", SourceCapabilities.OnlineSearch,
-                (a, ct) => a.StartSearchAsync(query, ct), cancellationToken);
+                (a, ct) => a.StartSearchAsync(query, ct), cancellationToken, adapter.EstimateSearchStarts(query));
             requests++;
             var deadline = clock.GetUtcNow().AddSeconds(options.Value.SearchTimeoutSeconds);
             var completed = false;
@@ -191,9 +193,10 @@ public sealed class PriceFromCollector(
         string method,
         SourceCapabilities capability,
         Func<ISourceAdapter, CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int reservedStarts = 1)
     {
-        var result = await Host.ExecuteAsync(sourceId, BudgetShareKind.Background, method, capability, call, cancellationToken);
+        var result = await Host.ExecuteAsync(sourceId, BudgetShareKind.Background, method, capability, call, cancellationToken, reservedStarts);
         await AddSpendAsync(directionId, sourceId, day, 1, cancellationToken);
         return result;
     }

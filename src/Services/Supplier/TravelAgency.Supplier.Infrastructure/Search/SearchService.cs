@@ -722,13 +722,16 @@ public sealed class SearchService : ISearchService
         CancellationToken searchToken,
         CancellationToken caller)
     {
-        var handle = await _host.ExecuteAsync(
+            var startAdapter = _registry.FindAdapter(source.AdapterType);
+            var reservedStarts = startAdapter?.EstimateSearchStarts(sourceQuery) ?? 1;
+            var handle = await _host.ExecuteAsync(
             source.Id,
             BudgetShareKind.Visitors,
             "StartSearch",
             SourceCapabilities.OnlineSearch,
             (adapter, ct) => adapter.StartSearchAsync(sourceQuery, ct),
-            searchToken);
+            searchToken,
+            reservedStarts);
 
         while (!searchToken.IsCancellationRequested)
         {
@@ -740,7 +743,8 @@ public sealed class SearchService : ISearchService
                 (adapter, ct) => adapter.PollSearchAsync(handle, ct),
                 searchToken);
             progresses[source.Id] = Math.Clamp(poll.ProgressPercent, 0, 100);
-            await StoreOffersAsync(sessionId, source, query, poll.Offers, searchToken);
+            var delta = await SelectChangedOffersAsync(sessionId, source, query, poll.Offers, searchToken);
+            await StoreOffersAsync(sessionId, source, query, delta, searchToken);
             await PublishProgressAsync(sessionId, progresses, caller);
             if (poll.Completed)
             {
@@ -817,6 +821,40 @@ public sealed class SearchService : ISearchService
     {
         var progress = progresses.Count == 0 ? 100 : (int)Math.Round(progresses.Values.Average());
         await UpdateProgressAsync(sessionId, progress, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<SourceOffer>> SelectChangedOffersAsync(
+        Guid sessionId,
+        Source source,
+        NormalizedQuery query,
+        IReadOnlyList<SourceOffer> offers,
+        CancellationToken cancellationToken)
+    {
+        if (offers.Count == 0)
+            return offers;
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var existing = await db.SearchOffers.AsNoTracking()
+            .Where(o => o.SessionId == sessionId && o.SourceId == source.Id)
+            .ToListAsync(cancellationToken);
+        if (existing.Count == 0)
+            return offers;
+
+        var known = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var row in existing)
+        {
+            var staff = JsonSerializer.Deserialize<OfferStaffDto>(row.StaffJson, Json);
+            if (staff is null || string.IsNullOrWhiteSpace(staff.SourceOfferRef))
+                continue;
+            known[staff.SourceOfferRef] = row.PriceRub;
+        }
+
+        return offers.Where(offer =>
+        {
+            var price = offer.PriceRub ?? offer.Price;
+            return !known.TryGetValue(offer.SourceOfferRef, out var previous) || previous != price;
+        }).ToList();
     }
 
     private async Task StoreOffersAsync(
@@ -915,12 +953,23 @@ public sealed class SearchService : ISearchService
             if (sameSource is not null)
             {
                 var freshness = TimeSpan.FromMinutes(Math.Max(1, _options.OfferFreshnessMinutes));
-                if (sameSource.PriceRub <= price && OfferChoice.IsFresh(sameSource, _clock.GetUtcNow(), freshness))
+                if (sameSource.PriceRub == price && OfferChoice.IsFresh(sameSource, _clock.GetUtcNow(), freshness))
                     continue;
-                db.SearchOffers.Remove(sameSource);
-                removed.Add(sameSource);
-                existing.Remove(sameSource);
+                sameSource.PriceRub = price;
+                sameSource.ReceivedAt = _clock.GetUtcNow();
+                sameSource.PublicJson = JsonSerializer.Serialize(new OfferPublicDto(
+                    sameSource.OfferId, hotelId, hotel.Name, incoming.DepartureDate, incoming.Nights, incoming.RoomName,
+                    mealName, incoming.FlightIncluded, price, AvailabilityText(incoming.Hotel), incoming.InstantConfirm), Json);
+                sameSource.StaffJson = JsonSerializer.Serialize(new OfferStaffDto(
+                    sameSource.OfferId, hotelId, hotel.Name, incoming.DepartureDate, incoming.Nights, incoming.RoomName,
+                    mealName, incoming.FlightIncluded, price, AvailabilityText(incoming.Hotel), incoming.InstantConfirm,
+                    new NamedCodeDto(source.Code, source.Name),
+                    new NamedCodeDto(incoming.OperatorCode, op.Name),
+                    incoming.SourceOfferRef,
+                    incoming.SourceTourUrl,
+                    []), Json);
                 _metrics.RecordOfferMerged();
+                continue;
             }
             else if (existing.Any(o => o.MergeKey == mergeKey))
             {

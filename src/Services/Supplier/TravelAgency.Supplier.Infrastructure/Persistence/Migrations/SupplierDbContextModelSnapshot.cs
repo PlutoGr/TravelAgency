@@ -124,6 +124,18 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("candidate_hotel_id");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<double?>("DetailsLatitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("details_latitude");
+
+                    b.Property<double?>("DetailsLongitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("details_longitude");
+
                     b.Property<Guid?>("HotelId")
                         .HasColumnType("uuid")
                         .HasColumnName("hotel_id");
@@ -140,6 +152,10 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReviewedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("reviewed_by");
+
+                    b.Property<string>("RoomTypes")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("room_types");
 
                     b.Property<double?>("Score")
                         .HasColumnType("double precision")
@@ -171,6 +187,38 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("hotel_mappings", (string)null);
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.HotelMappingPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("HotelMappingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hotel_mapping_id");
+
+                    b.Property<Guid?>("MediaFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_file_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("SourceUrl")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("source_url");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HotelMappingId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("hotel_mapping_photos", (string)null);
                 });
 
             modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.MealType", b =>
@@ -1003,6 +1051,15 @@ namespace TravelAgency.Supplier.Infrastructure.Persistence.Migrations
                     b.HasOne("TravelAgency.Supplier.Domain.Entities.Source", null)
                         .WithMany()
                         .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TravelAgency.Supplier.Domain.Entities.HotelMappingPhoto", b =>
+                {
+                    b.HasOne("TravelAgency.Supplier.Domain.Entities.HotelMapping", null)
+                        .WithMany()
+                        .HasForeignKey("HotelMappingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
