@@ -393,6 +393,14 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
     internal int PendingForTests(Guid sourceId)
         => _runtimes.TryGetValue(sourceId, out var runtime) ? runtime.Pending : 0;
 
+    internal int SearchWindowCountForTests(Guid sourceId)
+    {
+        if (!_runtimes.TryGetValue(sourceId, out var runtime))
+            return 0;
+        lock (runtime.RateLock)
+            return runtime.SearchWindow.Count;
+    }
+
     private async Task ProcessAsync(Guid sourceId, IHostWorkItem item)
     {
         try
@@ -414,7 +422,7 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
     private async Task<object?> InvokeWithPolicyAsync(Guid sourceId, IHostWorkItem item)
     {
-            var source = await LoadSourceAsync(sourceId, item.CancellationToken);
+        var source = await LoadSourceAsync(sourceId, item.CancellationToken);
         EnsureCallable(source, item.Method, item.AllowDisabledLoad);
         var runtime = GetOrCreateRuntime(source);
         var adapter = _registry.FindAdapter(source.AdapterType)
@@ -708,6 +716,8 @@ public sealed class SourceHost : ISourceHost, IAsyncDisposable
 
     private async Task ChargePerformedStartsAsync(Source source, BudgetShareKind share, int amount, DateOnly? reservedDay)
     {
+        // Фактически выполненные старты списываются даже сверх лимита доли:
+        // обращение к источнику уже состоялось, отменить его нельзя.
         if (amount <= 0)
             return;
 

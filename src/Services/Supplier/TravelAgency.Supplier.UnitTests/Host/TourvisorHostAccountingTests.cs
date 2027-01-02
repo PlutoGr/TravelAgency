@@ -197,7 +197,7 @@ public sealed class TourvisorHostAccountingTests : IClassFixture<TourvisorHostTe
     }
 
     [Fact]
-    public async Task ExtraStarts_AfterSuccessfulSearch_KeepResultAndChargePerformedStarts()
+    public async Task ExtraStarts_AfterSuccessfulSearch_KeepResultAndMayExceedShareLimit()
     {
         await _kit.ResetAsync();
         await SeedVisitorUsedAsync(1799);
@@ -214,7 +214,7 @@ public sealed class TourvisorHostAccountingTests : IClassFixture<TourvisorHostTe
     }
 
     [Fact]
-    public async Task ExtraStarts_AfterFailedSearch_KeepOriginalFailureAndChargePerformedStarts()
+    public async Task ExtraStarts_AfterFailedSearch_KeepOriginalFailureAndMayExceedShareLimit()
     {
         await _kit.ResetAsync();
         await SeedVisitorUsedAsync(1799);

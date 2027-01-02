@@ -11,6 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.PostgreSql;
 using TravelAgency.Supplier.Application.Adapters;
+using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Domain.Sources;
 using TravelAgency.Supplier.Infrastructure.Hosting;
@@ -31,6 +32,8 @@ public sealed class TourvisorHostApiFactory : WebApplicationFactory<Program>, IA
 
     public FakeTimeProvider Clock { get; } = new(NoonMoscowUtc);
     public TourvisorIntegrationAdapter Tourvisor { get; } = new();
+    public CountingSourceAdapter DemoAggregator { get; private set; } = null!;
+    public CountingSourceAdapter DemoPricelist { get; private set; } = null!;
     public Guid TourvisorId { get; private set; }
     public Guid DemoAggregatorId { get; private set; }
     public Guid DemoPricelistId { get; private set; }
@@ -47,6 +50,9 @@ public sealed class TourvisorHostApiFactory : WebApplicationFactory<Program>, IA
         TourvisorId = (await db.Sources.SingleAsync(s => s.Code == "tourvisor")).Id;
         DemoAggregatorId = (await db.Sources.SingleAsync(s => s.Code == "demo-aggregator")).Id;
         DemoPricelistId = (await db.Sources.SingleAsync(s => s.Code == "demo-pricelist")).Id;
+        var registry = Services.GetRequiredService<ISourceRegistry>();
+        DemoAggregator = (CountingSourceAdapter)registry.FindAdapter("demo-aggregator")!;
+        DemoPricelist = (CountingSourceAdapter)registry.FindAdapter("demo-pricelist")!;
         Tourvisor.Reset(Today);
     }
 
@@ -57,6 +63,8 @@ public sealed class TourvisorHostApiFactory : WebApplicationFactory<Program>, IA
         int visitorUsed = 0)
     {
         Tourvisor.Reset(Today);
+        DemoAggregator.ResetCounts();
+        DemoPricelist.ResetCounts();
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM search_offers; DELETE FROM search_sessions;");
@@ -159,6 +167,7 @@ public sealed class TourvisorHostApiFactory : WebApplicationFactory<Program>, IA
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
+            WrapDemoAdapters(services);
             services.AddSingleton<ISourceAdapter>(Tourvisor);
 
             services.RemoveAll<DbContextOptions<SupplierDbContext>>();
@@ -185,6 +194,26 @@ public sealed class TourvisorHostApiFactory : WebApplicationFactory<Program>, IA
             });
         });
     }
+
+    private static void WrapDemoAdapters(IServiceCollection services)
+    {
+        var descriptors = services.Where(d => d.ServiceType == typeof(ISourceAdapter)).ToList();
+        foreach (var descriptor in descriptors)
+            services.Remove(descriptor);
+
+        foreach (var descriptor in descriptors)
+        {
+            services.AddSingleton<ISourceAdapter>(sp =>
+            {
+                var inner = descriptor.ImplementationInstance as ISourceAdapter
+                    ?? descriptor.ImplementationFactory?.Invoke(sp) as ISourceAdapter
+                    ?? throw new InvalidOperationException("Переходник источника не зарегистрирован.");
+                return inner.AdapterType.StartsWith("demo-", StringComparison.OrdinalIgnoreCase)
+                    ? new CountingSourceAdapter(inner)
+                    : inner;
+            });
+        }
+    }
 }
 
 public sealed class TourvisorIntegrationAdapter : ISourceAdapter
@@ -207,6 +236,8 @@ public sealed class TourvisorIntegrationAdapter : ISourceAdapter
     public bool HoldAfterFirstStart { get; set; }
     public TaskCompletionSource? StartHold { get; set; }
     public bool AccumulateOffers { get; set; } = true;
+    public int PauseBeforePoll { get; set; }
+    private TaskCompletionSource _pollRelease = NewRelease();
 
     public List<DictionaryItem> Countries { get; set; } = [];
     public List<DictionaryItem> Resorts { get; set; } = [];
@@ -237,6 +268,9 @@ public sealed class TourvisorIntegrationAdapter : ISourceAdapter
         HoldAfterFirstStart = false;
         StartHold = null;
         AccumulateOffers = true;
+        PauseBeforePoll = 0;
+        _pollRelease.TrySetResult();
+        _pollRelease = NewRelease();
         _polls.Clear();
         _startFailuresLeft = 0;
         _actualizeFailuresLeft = 0;
@@ -323,9 +357,6 @@ public sealed class TourvisorIntegrationAdapter : ISourceAdapter
     public async Task<SearchPoll> PollSearchAsync(SearchHandle handle, CancellationToken ct)
     {
         Interlocked.Increment(ref PollSearchCalls);
-        for (var i = 0; i < Math.Max(1, HttpPerPoll); i++)
-            await HttpAsync(SourceHttpGroup.Search, ct);
-
         int poll;
         lock (_polls)
         {
@@ -333,6 +364,12 @@ public sealed class TourvisorIntegrationAdapter : ISourceAdapter
             poll++;
             _polls[handle.SourceSearchId] = poll;
         }
+
+        if (PauseBeforePoll > 0 && poll >= PauseBeforePoll)
+            await _pollRelease.Task.WaitAsync(ct);
+
+        for (var i = 0; i < Math.Max(1, HttpPerPoll); i++)
+            await HttpAsync(SourceHttpGroup.Search, ct);
 
         var index = Math.Min(poll - 1, Math.Max(0, PollScript.Count - 1));
         IReadOnlyList<SourceOffer> offers;
@@ -397,6 +434,18 @@ public sealed class TourvisorIntegrationAdapter : ISourceAdapter
         await HttpAsync(SourceHttpGroup.Reference, ct);
         return new SourceHealth(true, null);
     }
+
+    public void ReleasePolls()
+    {
+        var current = _pollRelease;
+        _pollRelease = NewRelease();
+        current.TrySetResult();
+    }
+
+    public void HoldFromPoll(int poll) => PauseBeforePoll = poll;
+
+    private static TaskCompletionSource NewRelease() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public SourceOffer Offer(string room, decimal price, string offerRef, int nights = 7)
         => new(

@@ -722,9 +722,9 @@ public sealed class SearchService : ISearchService
         CancellationToken searchToken,
         CancellationToken caller)
     {
-            var startAdapter = _registry.FindAdapter(source.AdapterType);
-            var reservedStarts = startAdapter?.EstimateSearchStarts(sourceQuery) ?? 1;
-            var handle = await _host.ExecuteAsync(
+        var startAdapter = _registry.FindAdapter(source.AdapterType);
+        var reservedStarts = startAdapter?.EstimateSearchStarts(sourceQuery) ?? 1;
+        var handle = await _host.ExecuteAsync(
             source.Id,
             BudgetShareKind.Visitors,
             "StartSearch",
@@ -923,7 +923,6 @@ public sealed class SearchService : ISearchService
         var priorities = await db.Sources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Priority, cancellationToken);
         var previousOffers = existing.Select(o => o.OfferId).ToHashSet();
         var previousVisible = FoldClient(SelectVisible(existing, priorities)).ToDictionary(o => o.FoldKey, o => o.OfferId);
-        var removed = new List<SearchOffer>();
 
         foreach (var incoming in offers)
         {
@@ -1023,21 +1022,6 @@ public sealed class SearchService : ISearchService
             {
                 session.NextOfferSeq++;
                 visible.ArrivalSeq = session.NextOfferSeq;
-            }
-        }
-
-        // Удаление выполняется до вставки замены с тем же уникальным ключом источника.
-        var deletedIds = removed
-            .Where(o => db.Entry(o).State == EntityState.Deleted)
-            .Select(o => o.OfferId)
-            .ToArray();
-        if (deletedIds.Length > 0)
-        {
-            await db.SearchOffers.Where(o => deletedIds.Contains(o.OfferId)).ExecuteDeleteAsync(cancellationToken);
-            foreach (var o in removed)
-            {
-                if (db.Entry(o).State == EntityState.Deleted)
-                    db.Entry(o).State = EntityState.Detached;
             }
         }
 

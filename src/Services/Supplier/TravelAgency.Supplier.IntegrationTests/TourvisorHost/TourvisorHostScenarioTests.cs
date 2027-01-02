@@ -1,3 +1,4 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -12,6 +13,7 @@ using TravelAgency.Supplier.Application.Admin;
 using TravelAgency.Supplier.Application.Exceptions;
 using TravelAgency.Supplier.Application.Hosting;
 using TravelAgency.Supplier.Application.Hotels;
+using TravelAgency.Supplier.Domain.Entities;
 using TravelAgency.Supplier.Domain.Sources;
 using TravelAgency.Supplier.Infrastructure.Hosting;
 using TravelAgency.Supplier.Infrastructure.Persistence;
@@ -36,13 +38,23 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         var started = await client.PostAsJsonAsync("/supply/searches", await DemoQueryAsync());
         started.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var searchId = (await started.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId;
-        await WaitCompletedAsync(client, searchId);
+        var page = await WaitCompletedAsync(client, searchId);
+        page.Offers.Should().NotBeEmpty();
 
+        using var loggedIn = Client(AppRoles.Client);
+        var actualize = await loggedIn.PostAsync($"/supply/offers/{page.Offers[0].OfferId}/actualize", null);
+        actualize.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var admin = Client(AppRoles.Admin);
+        await RunJobAsync(admin, _factory.DemoAggregatorId, JobKinds.Dictionaries);
+        await RunJobAsync(admin, _factory.DemoAggregatorId, JobKinds.Hotels);
+
+        _factory.DemoAggregator.HotelDetailsCalls.Should().Be(0);
+        _factory.DemoAggregator.TourDetailsCalls.Should().Be(0);
+        _factory.DemoPricelist.HotelDetailsCalls.Should().Be(0);
+        _factory.DemoPricelist.TourDetailsCalls.Should().Be(0);
         var registry = _factory.Services.GetRequiredService<ISourceRegistry>();
-        var demo = registry.FindAdapter("demo-aggregator")!;
-        demo.Capabilities.HasFlag(SourceCapabilities.HotelDetails).Should().BeFalse();
-        await demo.Invoking(a => a.GetHotelDetailsAsync("H1", CancellationToken.None))
-            .Should().ThrowAsync<NotSupportedException>();
+        registry.FindAdapter("demo-aggregator")!.Capabilities.HasFlag(SourceCapabilities.HotelDetails).Should().BeFalse();
     }
 
     [Fact]
@@ -91,7 +103,6 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         await _factory.ResetAsync(tourvisorEnabled: false, demoEnabled: true);
         await FillDemoCatalogAsync();
         await SetEnabledAsync(_factory.DemoAggregatorId, false);
-        await SetEnabledAsync(_factory.DemoPricelistId, false);
 
         using var admin = Client(AppRoles.Admin);
         var dict = await admin.PostAsJsonAsync($"/supply/admin/sources/{_factory.DemoAggregatorId}/runs",
@@ -111,12 +122,24 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
             failed.Should().BeGreaterThan(0);
         }
 
+        await MakeSchedulesDueAsync(_factory.DemoAggregatorId);
+        var runsBeforeTick = await CountRunsAsync(_factory.DemoAggregatorId);
         await TickSchedulerAsync();
+        (await CountRunsAsync(_factory.DemoAggregatorId)).Should().Be(runsBeforeTick);
+
+        var starts = _factory.DemoAggregator.StartSearchCalls;
+        using var client = Anonymous();
+        var started = await client.PostAsJsonAsync("/supply/searches", await DemoQueryAsync());
+        started.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var searchId = (await started.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId;
+        var page = await WaitCompletedAsync(client, searchId);
+        page.Offers.Should().NotBeEmpty();
+        _factory.DemoAggregator.StartSearchCalls.Should().Be(starts);
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-            var scheduled = await db.Runs.CountAsync(r => r.SourceId == _factory.DemoAggregatorId && r.Status == "running");
-            scheduled.Should().Be(0);
+            (await db.SearchOffers.CountAsync(o => o.SessionId == searchId && o.SourceId == _factory.DemoAggregatorId))
+                .Should().Be(0);
         }
     }
 
@@ -295,22 +318,29 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
     {
         await PrepareTourvisorOnlyAsync();
         _factory.Tourvisor.HttpPerPoll = 2;
-        var host = _factory.Services.GetRequiredService<ISourceHost>();
-        var before = _factory.Tourvisor.HttpCalls;
+        var host = (SourceHost)_factory.Services.GetRequiredService<ISourceHost>();
+        host.ResetLimitsForTests();
+        var windowBefore = host.SearchWindowCountForTests(_factory.TourvisorId);
+        var httpBeforePoll = _factory.Tourvisor.HttpCalls;
         await host.ExecuteAsync(_factory.TourvisorId, BudgetShareKind.Visitors, "PollSearch",
             SourceCapabilities.OnlineSearch,
             (a, ct) => a.PollSearchAsync(new SearchHandle("missing", TourvisorHostApiFactory.NoonMoscowUtc), ct),
             CancellationToken.None);
-        (_factory.Tourvisor.HttpCalls - before).Should().Be(2);
+        var pollHttp = _factory.Tourvisor.HttpCalls - httpBeforePoll;
+        pollHttp.Should().Be(2);
+        host.SearchWindowCountForTests(_factory.TourvisorId).Should().Be(windowBefore + pollHttp);
 
         _factory.Tourvisor.FailFirstStart = true;
         var query = new SourceSearchQuery("MOW", "TR", [], [], _factory.Today.AddDays(14), _factory.Today.AddDays(21),
             7, 10, 2, [], ["AI"], 3);
-        var httpBefore = _factory.Tourvisor.HttpCalls;
+        var windowBeforeRetry = host.SearchWindowCountForTests(_factory.TourvisorId);
+        var httpBeforeStart = _factory.Tourvisor.HttpCalls;
         var start = host.ExecuteAsync(_factory.TourvisorId, BudgetShareKind.Visitors, "StartSearch",
             SourceCapabilities.OnlineSearch, (a, ct) => a.StartSearchAsync(query, ct), CancellationToken.None, 1);
         await PumpClockAsync(start);
-        (_factory.Tourvisor.HttpCalls - httpBefore).Should().BeGreaterThanOrEqualTo(2);
+        var startHttp = _factory.Tourvisor.HttpCalls - httpBeforeStart;
+        startHttp.Should().BeGreaterThanOrEqualTo(2);
+        host.SearchWindowCountForTests(_factory.TourvisorId).Should().Be(windowBeforeRetry + startHttp);
     }
 
     [Fact]
@@ -330,6 +360,15 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         (await db.HotelMappings.CountAsync()).Should().BeGreaterThan(0);
         var mapping = await db.HotelMappings.FirstAsync();
         mapping.Should().NotBeNull();
+        mapping.Description.Should().BeNull();
+        mapping.DetailsLatitude.Should().BeNull();
+        mapping.DetailsLongitude.Should().BeNull();
+        mapping.RoomTypes.Should().BeNull();
+        (await ColumnNullableAsync(db, "hotel_mappings", "description")).Should().BeTrue();
+        (await ColumnNullableAsync(db, "hotel_mappings", "details_latitude")).Should().BeTrue();
+        (await ColumnNullableAsync(db, "hotel_mappings", "details_longitude")).Should().BeTrue();
+        (await ColumnNullableAsync(db, "hotel_mappings", "room_types")).Should().BeTrue();
+        (await TableExistsAsync(db, "hotel_mapping_photos")).Should().BeTrue();
     }
 
     [Fact]
@@ -403,10 +442,21 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         var hotels = await db.Hotels.CountAsync();
         var maps = await db.HotelMappings.CountAsync();
         var migrator = db.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
-        await migrator.MigrateAsync("20261230083929_AddShowcaseDirectionStaff");
-        (await db.Hotels.CountAsync()).Should().Be(hotels);
-        (await db.HotelMappings.CountAsync()).Should().Be(maps);
-        await migrator.MigrateAsync();
+        try
+        {
+            await migrator.MigrateAsync("20261230083929_AddShowcaseDirectionStaff");
+            (await db.Hotels.CountAsync()).Should().Be(hotels);
+            (await db.HotelMappings.CountAsync()).Should().Be(maps);
+            (await ColumnExistsAsync(db, "hotel_mappings", "description")).Should().BeFalse();
+            (await ColumnExistsAsync(db, "hotel_mappings", "details_latitude")).Should().BeFalse();
+            (await ColumnExistsAsync(db, "hotel_mappings", "details_longitude")).Should().BeFalse();
+            (await ColumnExistsAsync(db, "hotel_mappings", "room_types")).Should().BeFalse();
+            (await TableExistsAsync(db, "hotel_mapping_photos")).Should().BeFalse();
+        }
+        finally
+        {
+            await migrator.MigrateAsync();
+        }
     }
 
     [Fact]
@@ -454,7 +504,10 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         var actualize = await client.PostAsync($"/supply/offers/{offerId}/actualize", null);
         actualize.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.NotFound, HttpStatusCode.Conflict);
 
+        await MakeSchedulesDueAsync(_factory.TourvisorId);
+        var runsBeforeTick = await CountRunsAsync(_factory.TourvisorId);
         await TickSchedulerAsync();
+        (await CountRunsAsync(_factory.TourvisorId)).Should().Be(runsBeforeTick);
         using var admin = Client(AppRoles.Admin);
         var health = await admin.PostAsJsonAsync($"/supply/admin/sources/{_factory.TourvisorId}/runs",
             new StartRunRequest(JobKinds.Health));
@@ -510,14 +563,18 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         await WaitUntilAsync(async () =>
         {
             var page = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
-            return page is { Offers.Count: > 0 };
+            return page is { Offers.Count: >= 2 };
         });
+
+        var firstPage = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+        firstPage!.Offers.Select(o => o.RoomName).Should().Equal("A", "B");
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
         var offers = await db.SearchOffers.Where(o => o.SessionId == searchId).OrderBy(o => o.ArrivalSeq).ToListAsync();
-        offers.Should().HaveCountGreaterThanOrEqualTo(2);
-        offers.Select(o => o.ArrivalSeq).Should().BeInAscendingOrder();
+        offers.Should().HaveCount(2);
+        OfferRefs(offers).Should().Equal("ref-a", "ref-b");
+        offers.Select(o => o.PriceRub).Should().Equal(80_000m, 70_000m);
     }
 
     [Fact]
@@ -525,22 +582,54 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
     {
         await PrepareTourvisorOnlyAsync();
         _factory.Tourvisor.AccumulateOffers = true;
+        _factory.Tourvisor.HoldFromPoll(2);
         using var client = Anonymous();
         var started = await client.PostAsJsonAsync("/supply/searches", await TourvisorQueryAsync());
         var searchId = (await started.Content.ReadFromJsonAsync<SearchStartedDto>(Json))!.SearchId;
-        var page = await WaitCompletedAsync(client, searchId);
-        page.Offers.Should().NotBeEmpty();
 
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
-        var stored = await db.SearchOffers.Where(o => o.SessionId == searchId).OrderBy(o => o.ArrivalSeq).ToListAsync();
-        stored.Select(o => o.OfferId).Should().OnlyHaveUniqueItems();
-        stored.Select(o => o.ArrivalSeq).Should().BeInAscendingOrder();
-        var firstIds = stored.Take(2).Select(o => o.OfferId).ToList();
+        await WaitUntilAsync(async () => (await StoredOffersAsync(searchId)).Count == 2);
+        var afterFirst = await StoredOffersAsync(searchId);
+        afterFirst.Should().HaveCount(2);
+        OfferRefs(afterFirst).Should().Equal("ref-a", "ref-b");
+        var firstIds = afterFirst.Select(o => o.OfferId).ToList();
+        var firstSeq = afterFirst.Select(o => o.ArrivalSeq).ToList();
+        var firstReceived = afterFirst.ToDictionary(o => o.OfferId, o => o.ReceivedAt);
 
-        var reread = await ReadAllOffersAsync(client, searchId);
-        reread.Select(o => o.OfferId).Should().Contain(firstIds);
+        _factory.Tourvisor.HoldFromPoll(3);
+        _factory.Tourvisor.ReleasePolls();
+        await WaitUntilAsync(() => _factory.Tourvisor.PollSearchCalls >= 2);
+        await Task.Delay(40);
+        var afterSecond = await StoredOffersAsync(searchId);
+        afterSecond.Should().HaveCount(2);
+        afterSecond.Select(o => o.OfferId).Should().Equal(firstIds);
+        afterSecond.Select(o => o.ArrivalSeq).Should().Equal(firstSeq);
+        afterSecond.Select(o => o.PriceRub).Should().Equal(80_000m, 70_000m);
+        afterSecond.Should().OnlyContain(o => o.ReceivedAt == firstReceived[o.OfferId]);
+        var afterSecondPage = await ReadPagesAsync(client, searchId);
+        afterSecondPage.Select(o => o.OfferId).Should().Equal(firstIds);
+        afterSecondPage.Select(o => o.OfferId).Should().OnlyHaveUniqueItems();
+
+        _factory.Tourvisor.HoldFromPoll(4);
+        _factory.Tourvisor.ReleasePolls();
+        await WaitUntilAsync(async () => (await StoredOffersAsync(searchId)).Count == 3);
+        var afterThird = await StoredOffersAsync(searchId);
+        afterThird.Should().HaveCount(3);
+        OfferRefs(afterThird).Should().Equal("ref-a", "ref-b", "ref-c");
+        afterThird[0].OfferId.Should().Be(firstIds[0]);
+        afterThird[1].OfferId.Should().Be(firstIds[1]);
+        afterThird[0].ArrivalSeq.Should().Be(firstSeq[0]);
+        afterThird[1].ArrivalSeq.Should().Be(firstSeq[1]);
+        afterThird[0].PriceRub.Should().Be(80_000m);
+        afterThird[0].ReceivedAt.Should().Be(firstReceived[firstIds[0]]);
+        afterThird[1].PriceRub.Should().Be(65_000m);
+        afterThird[2].PriceRub.Should().Be(60_000m);
+        afterThird[2].ArrivalSeq.Should().BeGreaterThan(firstSeq[1]);
+
+        var reread = await ReadPagesAsync(client, searchId);
+        reread.Select(o => o.OfferId).Should().Equal(afterThird.Select(o => o.OfferId));
         reread.Select(o => o.OfferId).Should().OnlyHaveUniqueItems();
+        reread.Select(o => o.PriceRub).Should().Equal(80_000m, 65_000m, 60_000m);
+        _factory.Tourvisor.ReleasePolls();
     }
 
     [Fact]
@@ -707,6 +796,128 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
         db.HotelMappings.AddRange(mapA, mapB);
         await db.SaveChangesAsync();
         return (hotel.Id, mapA.Id, mapB.Id, sourceA, sourceB);
+    }
+
+    private async Task<List<SearchOffer>> StoredOffersAsync(Guid searchId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        return await db.SearchOffers.AsNoTracking()
+            .Where(o => o.SessionId == searchId)
+            .OrderBy(o => o.ArrivalSeq)
+            .ToListAsync();
+    }
+
+    private static List<string> OfferRefs(IEnumerable<SearchOffer> offers) =>
+        offers.Select(o => JsonSerializer.Deserialize<OfferStaffDto>(o.StaffJson, Json)!.SourceOfferRef).ToList();
+
+    private async Task<List<OfferPublicDto>> ReadPagesAsync(HttpClient client, Guid searchId)
+    {
+        var page = await client.GetFromJsonAsync<SearchPageDto>($"/supply/searches/{searchId}", Json);
+        page.Should().NotBeNull();
+        var offers = new List<OfferPublicDto>(page!.Offers);
+        var cursor = page.Cursor;
+        while (!string.IsNullOrWhiteSpace(cursor))
+        {
+            var next = await client.GetFromJsonAsync<SearchPageDto>(
+                $"/supply/searches/{searchId}?after={Uri.EscapeDataString(cursor)}", Json);
+            if (next is null || next.Offers.Count == 0)
+                break;
+            offers.AddRange(next.Offers);
+            if (string.Equals(next.Cursor, cursor, StringComparison.Ordinal))
+                break;
+            cursor = next.Cursor;
+        }
+
+        return offers;
+    }
+
+    private async Task MakeSchedulesDueAsync(Guid sourceId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        var schedules = await db.SourceSchedules.Where(s => s.SourceId == sourceId).ToListAsync();
+        if (schedules.Count == 0)
+        {
+            db.SourceSchedules.AddRange(
+                new SourceSchedule
+                {
+                    Id = Guid.NewGuid(),
+                    SourceId = sourceId,
+                    JobKind = JobKinds.Dictionaries,
+                    IntervalMinutes = 60,
+                    Enabled = true,
+                    NextRunAt = _factory.Clock.GetUtcNow().AddMinutes(-1)
+                },
+                new SourceSchedule
+                {
+                    Id = Guid.NewGuid(),
+                    SourceId = sourceId,
+                    JobKind = JobKinds.Hotels,
+                    IntervalMinutes = 60,
+                    Enabled = true,
+                    NextRunAt = _factory.Clock.GetUtcNow().AddMinutes(-1)
+                });
+        }
+        else
+        {
+            foreach (var schedule in schedules)
+            {
+                schedule.Enabled = true;
+                schedule.NextRunAt = _factory.Clock.GetUtcNow().AddMinutes(-1);
+            }
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<int> CountRunsAsync(Guid sourceId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SupplierDbContext>();
+        return await db.Runs.CountAsync(r => r.SourceId == sourceId);
+    }
+
+    private static async Task<bool> TableExistsAsync(SupplierDbContext db, string table)
+    {
+        var value = await ScalarAsync(db,
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = @name",
+            ("name", table));
+        return value is not null;
+    }
+
+    private static async Task<bool> ColumnExistsAsync(SupplierDbContext db, string table, string column)
+        => await ColumnNullableAsync(db, table, column) is not null;
+
+    private static async Task<bool?> ColumnNullableAsync(SupplierDbContext db, string table, string column)
+    {
+        var value = await ScalarAsync(db,
+            """
+            SELECT is_nullable FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = @table AND column_name = @column
+            """,
+            ("table", table),
+            ("column", column));
+        return value is string text ? string.Equals(text, "YES", StringComparison.OrdinalIgnoreCase) : null;
+    }
+
+    private static async Task<object?> ScalarAsync(
+        SupplierDbContext db, string sql, params (string Name, string Value)[] parameters)
+    {
+        var connection = db.Database.GetDbConnection();
+        if (connection.State != ConnectionState.Open)
+            await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+
+        return await command.ExecuteScalarAsync();
     }
 
     private async Task TickSchedulerAsync()
@@ -899,5 +1110,6 @@ public sealed class TourvisorHostScenarioTests : IClassFixture<TourvisorHostApiF
     private sealed record SearchPageDto(int Progress, bool Completed, List<OfferPublicDto> Offers, string? Cursor);
     private sealed record OfferPublicDto(Guid OfferId, Guid HotelId, string HotelName, DateOnly DepartureDate, int Nights,
         string RoomName, string Meal, bool FlightIncluded, decimal PriceRub, string Availability, bool InstantConfirm);
+    private sealed record OfferStaffDto(string SourceOfferRef);
     private sealed record DictionaryItemDto(Guid Id, string Name, Guid? ParentId);
 }
