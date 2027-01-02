@@ -32,6 +32,15 @@ public sealed class MediaFileRepository : IMediaFileRepository
             .Include(f => f.Thumbnails)
             .FirstOrDefaultAsync(f => f.Id == id, ct);
 
+    public async Task<MediaFile?> FindActiveHotelImageByHashAsync(string contentHash, CancellationToken ct = default) =>
+        await _db.MediaFiles
+            .Include(f => f.Thumbnails)
+            .FirstOrDefaultAsync(
+                f => f.Purpose == MediaPurposes.HotelImage
+                    && f.Status == MediaFileStatus.Active
+                    && f.ContentHash == contentHash,
+                ct);
+
     public async Task<MediaFile?> ReloadByIdAsync(Guid id, CancellationToken ct = default)
     {
         // EF.Property читает теневой ключ только в запросе к базе. В перечислении

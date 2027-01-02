@@ -1,5 +1,6 @@
 using Grpc.Core;
 using TravelAgency.Contracts.Grpc.Media;
+using TravelAgency.Media.Application.Features.HotelImages;
 using TravelAgency.Media.Domain;
 using TravelAgency.Media.Domain.Entities;
 using TravelAgency.Media.Domain.Enums;
@@ -7,7 +8,9 @@ using TravelAgency.Media.Domain.Interfaces;
 
 namespace TravelAgency.Media.Infrastructure.GrpcServices;
 
-public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaService.MediaServiceBase
+public sealed class MediaGrpcService(
+    IMediaFileRepository repository,
+    HotelImageUploadService hotelImages) : MediaService.MediaServiceBase
 {
     public const int MaxIdsPerCall = 100;
 
@@ -57,6 +60,38 @@ public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaSer
         return response;
     }
 
+    public override async Task<UploadHotelImageResponse> UploadHotelImage(
+        IAsyncStreamReader<UploadHotelImageRequest> requestStream,
+        ServerCallContext context)
+    {
+        if (!await requestStream.MoveNext(context.CancellationToken) || requestStream.Current.Header is null)
+        {
+            throw new RpcException(new Status(
+                StatusCode.InvalidArgument,
+                "Первое сообщение должно содержать заголовок загрузки."));
+        }
+
+        var first = requestStream.Current;
+        var header = first.Header;
+        await using var body = new ChunkConcatStream(requestStream, context.CancellationToken, first.Chunk);
+        try
+        {
+            var id = await hotelImages.UploadAsync(
+                header.FileName,
+                header.ContentType,
+                header.Source,
+                header.License,
+                header.Attribution,
+                body,
+                context.CancellationToken);
+            return new UploadHotelImageResponse { Id = id.ToString() };
+        }
+        catch (TravelAgency.Media.Application.Exceptions.ValidationException ex)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
+        }
+    }
+
     private static void EnsureBatchSize(int count)
     {
         if (count > MaxIdsPerCall)
@@ -95,8 +130,17 @@ public sealed class MediaGrpcService(IMediaFileRepository repository) : MediaSer
             ChatClientId = file.ChatClientId?.ToString() ?? string.Empty,
             OriginalFileName = file.OriginalFileName,
             SizeBytes = file.SizeBytes,
-            ChatAsFile = file.ChatAsFile
+            ChatAsFile = file.ChatAsFile,
+            Source = file.Source ?? string.Empty,
+            License = file.License ?? string.Empty,
+            Attribution = file.Attribution ?? string.Empty
         };
+
+        if (MediaPurposes.IsHotelImage(file.Purpose)
+            && file.Thumbnails.Any(t => string.Equals(t.SizeCode, HotelImageSizes.Original, StringComparison.Ordinal)))
+        {
+            info.AvailableSizes.Add(HotelImageSizes.Original);
+        }
 
         foreach (var (code, _) in TourImageSizes.All)
         {

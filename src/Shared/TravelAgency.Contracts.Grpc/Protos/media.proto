@@ -17,6 +17,11 @@ service MediaService {
   // Помечает вложения чата отправленными. Повтор безопасен.
   // Если хотя бы один id не активное вложение чата, не привязывается ни один.
   rpc BindChatAttachments (BindChatAttachmentsRequest) returns (BindChatAttachmentsResponse);
+
+  // Потоковая загрузка фото отеля от Supplier. Первое сообщение несёт заголовок,
+  // следующие — байты файла. Назначение hotel-image, файл сразу публичный.
+  // Повтор тех же байтов возвращает прежний идентификатор.
+  rpc UploadHotelImage (stream UploadHotelImageRequest) returns (UploadHotelImageResponse);
 }
 
 message GetMediaFilesRequest {
@@ -46,6 +51,29 @@ message MediaFileInfo {
   int64 size_bytes = 12;
   // Вложение чата отправлено «как файл». Ложь, если поле не передано.
   bool chat_as_file = 13;
+  // Источник фото отеля. Пусто у других назначений.
+  string source = 14;
+  // Лицензия фото отеля. Пусто у других назначений.
+  string license = 15;
+  // Указание авторства. Пусто, если лицензия его не требует.
+  string attribution = 16;
+}
+
+message UploadHotelImageRequest {
+  UploadHotelImageHeader header = 1;
+  bytes chunk = 2;
+}
+
+message UploadHotelImageHeader {
+  string file_name = 1;
+  string content_type = 2;
+  string source = 3;
+  string license = 4;
+  string attribution = 5;
+}
+
+message UploadHotelImageResponse {
+  string id = 1;
 }
 
 message MarkMediaFilesPublicRequest {

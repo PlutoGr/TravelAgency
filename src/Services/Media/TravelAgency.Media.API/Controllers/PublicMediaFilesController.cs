@@ -6,7 +6,7 @@ using TravelAgency.Media.Application.Features.Files;
 namespace TravelAgency.Media.API.Controllers;
 
 /// <summary>
-/// Anonymous previews of a public tour image, avatar or trip photo. Anything else is 404.
+/// Anonymous previews of a public tour image, avatar, trip photo or hotel image. Anything else is 404.
 /// </summary>
 [ApiController]
 [Route("media/files")]

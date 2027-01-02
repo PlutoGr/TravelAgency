@@ -75,6 +75,22 @@ public sealed class MediaFileConfiguration : IEntityTypeConfiguration<MediaFile>
             .IsRequired()
             .HasDefaultValue(false);
 
+        builder.Property(f => f.Source)
+            .HasMaxLength(2048);
+
+        builder.Property(f => f.License)
+            .HasMaxLength(128);
+
+        builder.Property(f => f.Attribution)
+            .HasMaxLength(1024);
+
+        builder.Property(f => f.ContentHash)
+            .HasMaxLength(64);
+
+        builder.HasIndex(f => f.ContentHash)
+            .IsUnique()
+            .HasFilter("\"Purpose\" = 'hotel-image' AND \"Status\" = 'Active' AND \"ContentHash\" IS NOT NULL");
+
         builder.Navigation(f => f.Thumbnails).HasField("_thumbnails");
 
         builder.OwnsMany(f => f.Thumbnails, tb =>

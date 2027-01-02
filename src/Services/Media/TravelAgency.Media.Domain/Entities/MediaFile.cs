@@ -57,6 +57,18 @@ public sealed class MediaFile
     /// </summary>
     public bool ChatAttached { get; private set; }
 
+    /// <summary>Источник фото отеля. Пусто у других назначений.</summary>
+    public string? Source { get; private set; }
+
+    /// <summary>Лицензия фото отеля. Пусто у других назначений.</summary>
+    public string? License { get; private set; }
+
+    /// <summary>Указание авторства. Пусто, если лицензия его не требует.</summary>
+    public string? Attribution { get; private set; }
+
+    /// <summary>SHA-256 содержимого hotel-image в hex. Пусто у других назначений.</summary>
+    public string? ContentHash { get; private set; }
+
     public IReadOnlyList<MediaFileThumbnail> Thumbnails => _thumbnails.AsReadOnly();
 
     private MediaFile() { }
@@ -94,6 +106,15 @@ public sealed class MediaFile
             ScanStatus = string.IsNullOrWhiteSpace(scanStatus) ? null : scanStatus,
             ChatAsFile = chatAsFile
         };
+    }
+
+    /// <summary>Записывает сведения о лицензии hotel-image. Повторная запись тех же байтов их не меняет.</summary>
+    public void SetHotelImageLicense(string source, string license, string? attribution, string contentHash)
+    {
+        Source = source;
+        License = license;
+        Attribution = string.IsNullOrWhiteSpace(attribution) ? null : attribution;
+        ContentHash = contentHash;
     }
 
     public void AddThumbnail(string storageKey, int width, int height, string? sizeCode = null)
